@@ -3,6 +3,8 @@
 // and adapts ocr() for React Native using Gemini Vision (when an API key is provided)
 // or pasted text fallback (since browser Tesseract/Canvas workers are not available in Hermes).
 
+import { ENV } from '@/config/env';
+
 let uid = 0;
 const nid = () => `i${++uid}`;
 const pad = (n) => String(n).padStart(2, '0');
@@ -33,10 +35,14 @@ const tidyTitle = (s) => {
   return toks.join(' ');
 };
 
-// Optional Gemini Vision extraction when the user supplies a Gemini API key in mobile import.
+// Optional Gemini Vision extraction when the user supplies a Gemini API key in mobile import or .env.
 export async function extractFromImageWithGemini(asset, { mode, apiKey, semStart, semEnd, onProgress }) {
-  if (!apiKey) {
+  const key = String(apiKey || ENV.GEMINI_API_KEY || '').trim();
+  if (!key) {
     throw new Error('Enter a Gemini API key or paste your timetable/holiday text below to import on mobile.');
+  }
+  if (!ENV.GEMINI_API_URL) {
+    throw new Error('GEMINI_API_URL is missing in .env.');
   }
   if (!asset?.base64) {
     throw new Error('Could not read base64 image data from the selected photo.');
@@ -57,7 +63,7 @@ Return ONLY valid JSON without markdown fences.`
 Semester range hint: ${semStart || 'current'} to ${semEnd || 'current'}. Return ONLY valid JSON without markdown fences.`;
 
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+    `${ENV.GEMINI_API_URL}?key=${encodeURIComponent(key)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

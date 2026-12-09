@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Navigate, OutletDataProvider } from '@/lib/router';
-import { setupsApi, errMsg } from '@/api/endpoints';
+import { resolveActiveSetup, errMsg } from '@/api/endpoints';
 import { Alert, Button, PageSpinner } from '@/components/Ui';
 
 const ActiveSetupRoute = ({ children }) => {
@@ -10,33 +10,20 @@ const ActiveSetupRoute = ({ children }) => {
 
   const load = useCallback(async () => {
     try {
-      const setup = await setupsApi.active();
-      setState({ loading: false, setup, redirect: '', error: '' });
+      const resolved = await resolveActiveSetup();
+      setState({
+        loading: false,
+        setup: resolved.setup,
+        redirect: resolved.noSetup ? resolved.redirectTo : '',
+        error: '',
+      });
     } catch (e) {
-      if (e?.response?.status !== 404) {
-        return setState({
-          loading: false,
-          setup: null,
-          redirect: '',
-          error: errMsg(e, 'Could not load your setup'),
-        });
-      }
-      try {
-        const any = await setupsApi.list();
-        setState({
-          loading: false,
-          setup: null,
-          redirect: any.length ? '/setups' : '/onboarding/setup',
-          error: '',
-        });
-      } catch (e2) {
-        setState({
-          loading: false,
-          setup: null,
-          redirect: '',
-          error: errMsg(e2, 'Could not load your setups'),
-        });
-      }
+      setState({
+        loading: false,
+        setup: null,
+        redirect: '',
+        error: errMsg(e, 'Could not load your setups'),
+      });
     }
   }, []);
 

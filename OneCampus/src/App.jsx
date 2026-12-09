@@ -33,6 +33,7 @@ import NotFound from '@/pages/NotFound';
 import Official from '@/pages/Official';
 import Calendar from '@/pages/Calendar';
 import AdminUsers from '@/pages/AdminUsers';
+import Support from '@/pages/Support';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -73,6 +74,7 @@ const withActiveSetup = (Component, hideFooter = false) =>
 const HomeScreen = withPublic(Home);
 const LoginScreen = withPublic(Login);
 const RegisterScreen = withPublic(Register);
+const SupportScreen = withPublic(Support);
 const NotFoundScreen = withPublic(NotFound);
 
 const OnboardingScreen = withProtected(Onboarding);
@@ -174,6 +176,7 @@ function NavigatorShell() {
         <Stack.Screen name="Home" component={HomeScreen} options={{ animation: 'fade' }} />
         <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="Register" component={RegisterScreen} />
+        <Stack.Screen name="Support" component={SupportScreen} />
         <Stack.Screen name="MainTabs" component={MainTabs} options={{ animation: 'fade' }} />
         <Stack.Screen name="Onboarding" component={OnboardingScreen} />
         <Stack.Screen

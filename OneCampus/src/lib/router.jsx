@@ -43,6 +43,7 @@ const STACK_PATHS = {
   Profile: '/profile',
   CRStudio: '/cr-studio',
   AdminUsers: '/admin/users',
+  Support: '/support',
 };
 
 function parseTo(to) {

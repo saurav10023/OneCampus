@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { CheckCheck, ChevronDown, ChevronUp, Megaphone, RefreshCw, RotateCcw } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
-import { Link, useNavigate } from '@/lib/router';
+import { Link, Navigate, useNavigate } from '@/lib/router';
 import { Alert, Badge, Button, Card } from '@/components/Ui';
 import OfficialJoin from '@/components/OfficialJoin';
 import { homeApi, msg } from '@/api/home';
+import { resolveActiveSetup } from '@/api/endpoints';
 import { officialApi } from '@/api/official';
 import { useThemeTokens } from '@/styles/darkTheme';
 
@@ -293,15 +294,16 @@ const Official = () => {
   const load = useCallback(async () => {
     setSt((p) => ({ ...p, loading: !p.setup, error: '' }));
     try {
-      let setup;
-      try {
-        setup = await homeApi.activeSetup();
-      } catch (e) {
-        if (e?.response?.status === 404) {
-          return setSt((p) => ({ ...p, loading: false, noSetup: true }));
-        }
-        throw e;
+      const resolved = await resolveActiveSetup();
+      if (resolved.noSetup || !resolved.setup) {
+        return setSt((p) => ({
+          ...p,
+          loading: false,
+          noSetup: true,
+          redirectTo: resolved.redirectTo,
+        }));
       }
+      const setup = resolved.setup;
       const id = setup._id;
       const status = await officialApi.status(id);
       const joined = Boolean(
@@ -355,6 +357,10 @@ const Official = () => {
   const schedule = status?.schedule ?? status?.officialSchedule;
   const syncText = status?.sync?.status;
 
+  if (noSetup) {
+    return <Navigate to={st.redirectTo || ROUTES.setup} replace />;
+  }
+
   return (
     <View style={styles.page}>
       <View style={styles.hdr}>
@@ -405,18 +411,6 @@ const Official = () => {
                 <Button variant="glass" size="sm" onPress={load}>
                   Try again
                 </Button>
-              </View>
-            </Card>
-          ) : null}
-
-          {noSetup ? (
-            <Card style={styles.centerCard}>
-              <Text style={[styles.centerTitle, { color: colors.ink }]}>Set up your semester first</Text>
-              <Text style={[styles.centerSub, { color: colors.muted }]}>
-                Official schedules are matched to your semester, branch and section.
-              </Text>
-              <View style={{ marginTop: 16 }}>
-                <Button onPress={() => navigate(ROUTES.setup)}>Create a setup</Button>
               </View>
             </Card>
           ) : null}

@@ -1,28 +1,56 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ENV } from '@/config/env';
 
 // ---------------------------------------------------------------------------
-// Base URL
-//
-// In local development:
-//   Android emulator -> http://10.0.2.2:8888
-//   iOS simulator    -> http://localhost:8888
-// For a physical device on the same Wi-Fi, replace with your machine LAN IP
-// (e.g. http://192.168.1.10:8888) or your production Render URL
-// (https://onecampus-0s7c.onrender.com).
+// Base URL (configured via .env)
 // ---------------------------------------------------------------------------
 
-export const BASE_URL = __DEV__
-  ? Platform.OS === 'android'
-    ? 'http://10.0.2.2:8888'
-    : 'http://localhost:8888'
-  : 'https://onecampus-0s7c.onrender.com';
+export const DEFAULT_BASE_URL =
+  ENV.API_URL ||
+  (__DEV__
+    ? Platform.OS === 'android'
+      ? ENV.ANDROID_EMULATOR_API_URL
+      : ENV.LOCAL_API_URL
+    : ENV.RENDER_API_URL);
+
+export const API_URL_PRESETS = [
+  ENV.RENDER_API_URL && { key: 'prod', label: 'Render (.env)', url: ENV.RENDER_API_URL },
+  ENV.LOCAL_API_URL && { key: 'usb', label: 'USB / ADB (localhost)', url: ENV.LOCAL_API_URL },
+  ENV.ANDROID_EMULATOR_API_URL && {
+    key: 'emulator',
+    label: 'Emulator (10.0.2.2)',
+    url: ENV.ANDROID_EMULATOR_API_URL,
+  },
+].filter(Boolean);
+
+export let BASE_URL = DEFAULT_BASE_URL;
 
 const API = axios.create({
   baseURL: BASE_URL,
   timeout: 60000, // a Render free-tier cold start can take close to a minute
 });
+
+const normBaseUrl = (u) => String(u || '').trim().replace(/\/+$/, '');
+
+export const getApiBaseUrl = () => API.defaults.baseURL || BASE_URL;
+
+export const setApiBaseUrl = async (nextUrl) => {
+  const clean = normBaseUrl(nextUrl) || DEFAULT_BASE_URL;
+  BASE_URL = clean;
+  API.defaults.baseURL = clean;
+  try {
+    if (clean === DEFAULT_BASE_URL) {
+      await AsyncStorage.removeItem('apiBaseUrl');
+    } else {
+      await AsyncStorage.setItem('apiBaseUrl', clean);
+    }
+  } catch {
+    /* ignore */
+  }
+  return clean;
+};
 
 // ---------------------------------------------------------------------------
 // Storage helpers (in-memory mirror + AsyncStorage persistence)
@@ -41,12 +69,20 @@ export const hydrateSession = async () => {
   if (!hydratePromise) {
     hydratePromise = (async () => {
       try {
-        const [storedUser, storedToken] = await Promise.all([
+        const [storedUser, storedToken, storedBaseUrl] = await Promise.all([
           AsyncStorage.getItem('user'),
           AsyncStorage.getItem('accessToken'),
+          AsyncStorage.getItem('apiBaseUrl'),
         ]);
         memCache.user = storedUser || null;
         memCache.accessToken = storedToken || null;
+        if (storedBaseUrl) {
+          const clean = normBaseUrl(storedBaseUrl);
+          if (clean) {
+            BASE_URL = clean;
+            API.defaults.baseURL = clean;
+          }
+        }
       } catch {
         /* ignore */
       } finally {
@@ -205,6 +241,91 @@ export const changePassword = async ({ currentPassword, newPassword }) => {
   const { accessToken } = res.data.data ?? {};
   if (accessToken) storage.set('accessToken', accessToken);
   return res.data.data;
+};
+
+// ---------------------------------------------------------------------------
+// Saved accounts on Android / device for One-Tap Login
+// ---------------------------------------------------------------------------
+
+const SAVED_ACCOUNTS_KEY = 'savedLoginAccounts';
+const MAX_SAVED_ACCOUNTS = 5;
+
+const normalizeSavedAccount = (item) => {
+  if (!item || typeof item !== 'object') return null;
+  const identifier = String(item.identifier || '').trim();
+  const password = String(item.password || '');
+  if (!identifier || !password) return null;
+  return {
+    identifier,
+    password,
+    fullName: String(item.fullName || '').trim(),
+    username: String(item.username || '').trim(),
+    role: String(item.role || '').trim(),
+    savedAt: item.savedAt || new Date().toISOString(),
+  };
+};
+
+export const getSavedAccounts = async () => {
+  try {
+    const raw = await AsyncStorage.getItem(SAVED_ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(normalizeSavedAccount).filter(Boolean).slice(0, MAX_SAVED_ACCOUNTS);
+  } catch {
+    return [];
+  }
+};
+
+export const saveLoginAccount = async ({ identifier, password, user } = {}) => {
+  const cleanId = String(identifier || user?.username || user?.mobile || '').trim();
+  const cleanPw = String(password || '');
+  if (!cleanId || !cleanPw) return getSavedAccounts();
+
+  const existing = await getSavedAccounts();
+  const idLower = cleanId.toLowerCase();
+  const usernameLower = String(user?.username || '').trim().toLowerCase();
+
+  const entry = {
+    identifier: cleanId,
+    password: cleanPw,
+    fullName: String(user?.fullName || '').trim(),
+    username: String(user?.username || '').trim(),
+    role: String(user?.role || '').trim(),
+    savedAt: new Date().toISOString(),
+  };
+
+  const next = [
+    entry,
+    ...existing.filter((a) => {
+      const aId = a.identifier.toLowerCase();
+      const aUser = a.username.toLowerCase();
+      return aId !== idLower && (!usernameLower || (aUser !== usernameLower && aId !== usernameLower));
+    }),
+  ].slice(0, MAX_SAVED_ACCOUNTS);
+
+  try {
+    await AsyncStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+  return next;
+};
+
+export const removeSavedAccount = async (identifier) => {
+  const target = String(identifier || '').trim().toLowerCase();
+  const existing = await getSavedAccounts();
+  const next = existing.filter((a) => a.identifier.toLowerCase() !== target);
+  try {
+    if (next.length) {
+      await AsyncStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+    } else {
+      await AsyncStorage.removeItem(SAVED_ACCOUNTS_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+  return next;
 };
 
 export { getStoredUser, clearSession };

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { homeApi, normOcc, normEvent, normAttendance, msg } from '@/api/home';
-import { occurrencesApi } from '@/api/endpoints';
+import { occurrencesApi, resolveActiveSetup } from '@/api/endpoints';
 import { toIso, addDays, pad } from './Shared';
 
 const mergeDays = (...lists) => {
@@ -181,7 +181,14 @@ export const useDemo = () => {
 };
 
 export const useLive = (enabled) => {
-  const [st, setSt] = useState({ loading: enabled, vm: null, noSetup: false, error: '' });
+  const [st, setSt] = useState({
+    loading: enabled,
+    vm: null,
+    noSetup: false,
+    hasSetups: false,
+    redirectTo: '',
+    error: '',
+  });
   const [note, setNote] = useState('');
   const vmRef = useRef(null);
   vmRef.current = st.vm;
@@ -189,13 +196,18 @@ export const useLive = (enabled) => {
   const load = useCallback(async () => {
     setSt((p) => ({ ...p, loading: !p.vm, error: '' }));
     try {
-      let setup;
-      try {
-        setup = await homeApi.activeSetup();
-      } catch (e) {
-        if (e?.response?.status === 404) return setSt({ loading: false, vm: null, noSetup: true, error: '' });
-        throw e;
+      const resolved = await resolveActiveSetup();
+      if (resolved.noSetup || !resolved.setup) {
+        return setSt({
+          loading: false,
+          vm: null,
+          noSetup: true,
+          hasSetups: resolved.hasSetups,
+          redirectTo: resolved.redirectTo,
+          error: '',
+        });
       }
+      const setup = resolved.setup;
       const id = setup._id;
       const r = await Promise.allSettled([
         homeApi.today(id),
@@ -218,6 +230,8 @@ export const useLive = (enabled) => {
       setSt({
         loading: false,
         noSetup: false,
+        hasSetups: true,
+        redirectTo: '',
         error: '',
         vm: {
           demo: false,

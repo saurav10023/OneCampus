@@ -74,10 +74,24 @@ const Onboarding = () => {
   const { scrollToTop } = useScroll();
 
   const [returning] = useState(() => Boolean(user?.activeSetupId));
+  const [hasSetups, setHasSetups] = useState(false);
   const [step, setStep] = useState(0);
   const [setupId, setSetupId] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    setupsApi
+      .list()
+      .then((list) => {
+        if (alive && list.length > 0) setHasSetups(true);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     scrollToTop(false);
@@ -108,7 +122,7 @@ const Onboarding = () => {
 
   return (
     <View style={styles.page}>
-      {returning && step === 0 ? (
+      {(returning || hasSetups) && step === 0 ? (
         <Link to="/setups" style={styles.backLink}>
           <ArrowLeft size={16} color={colors.muted} />
           <Text style={[styles.backText, { color: colors.muted }]}>Back to setups</Text>

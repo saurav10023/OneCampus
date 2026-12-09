@@ -25,6 +25,35 @@ export const errMsg = (e, fallback = 'Something went wrong') => {
   return `${d.message || fallback}${extra}`;
 };
 
+export const errDetails = (e, fallback = 'Something went wrong') => {
+  const cfg = e?.config || {};
+  const base = String(cfg.baseURL || '').replace(/\/+$/, '');
+  const path = String(cfg.url || '');
+  const url = path.startsWith('http') ? path : `${base}${path}` || '(unknown URL)';
+  const method = String(cfg.method || 'GET').toUpperCase();
+  const status = e?.response?.status
+    ? `${e.response.status}${e.response.statusText ? ` ${e.response.statusText}` : ''}`
+    : 'No HTTP response';
+  const nativeRaw =
+    typeof e?.request?._response === 'string' && e.request._response.trim()
+      ? e.request._response.trim()
+      : '';
+  const body =
+    e?.response?.data !== undefined
+      ? typeof e.response.data === 'string'
+        ? e.response.data
+        : JSON.stringify(e.response.data)
+      : '';
+
+  return {
+    message: errMsg(e, fallback),
+    code: e?.code || e?.name || 'ERROR',
+    status,
+    request: `${method} ${url}`,
+    raw: body || nativeRaw || e?.message || fallback,
+  };
+};
+
 // ---------------------------------------------------------------------------
 // Setups  (/setup)
 // ---------------------------------------------------------------------------
@@ -44,6 +73,30 @@ export const setupsApi = {
         data: { confirmName, ...(alsoUnpublish === undefined ? {} : { alsoUnpublish }) },
       })
     ),
+};
+
+/**
+ * Resolves the user's current active setup, or determines whether they have
+ * existing inactive setups (`/setups`) or none yet (`/onboarding/setup`).
+ */
+export const resolveActiveSetup = async () => {
+  try {
+    const setup = await setupsApi.active();
+    if (setup && setup._id) {
+      return { setup, noSetup: false, hasSetups: true, redirectTo: '' };
+    }
+  } catch (e) {
+    if (e?.response?.status !== 404) throw e;
+  }
+
+  const list = await setupsApi.list();
+  const hasSetups = list.length > 0;
+  return {
+    setup: null,
+    noSetup: true,
+    hasSetups,
+    redirectTo: hasSetups ? '/setups' : '/onboarding/setup',
+  };
 };
 
 // ---------------------------------------------------------------------------

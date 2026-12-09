@@ -205,6 +205,19 @@ const Setups = () => {
               </FadeIn>
             ) : null}
 
+            {!showHero ? (
+              <Card style={[styles.emptyCard, { marginBottom: 4 }]}>
+                <Text style={[styles.emptyTitle, { color: colors.ink }]}>No current setup active</Text>
+                <Text style={[styles.emptySub, { color: colors.muted, marginBottom: 14 }]}>
+                  Activate one of your setups below to open Today, Timetable, Attendance, and Calendar, or create a new semester setup.
+                </Text>
+                <Button size="sm" onPress={() => navigate(NEW_SETUP_PATH)}>
+                  <Plus size={14} color="#FFFFFF" />
+                  <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>Create new setup</Text>
+                </Button>
+              </Card>
+            ) : null}
+
             <Tabs
               size="sm"
               value={filter}

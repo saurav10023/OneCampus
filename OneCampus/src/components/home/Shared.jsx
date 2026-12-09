@@ -1,11 +1,14 @@
 import React from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChevronRight } from 'lucide-react-native';
 import { Card as UiCard } from '@/components/Ui';
+import { Link } from '@/lib/router';
 import { useThemeTokens } from '@/styles/darkTheme';
 
 export const ROUTES = {
   dashboard: '/dashboard',
   attendance: '/attendance',
+  timetable: '/timetable',
   calendar: '/calendar',
   official: '/official',
   setup: '/onboarding/setup',
@@ -15,18 +18,170 @@ export const ROUTES = {
   login: '/login',
 };
 
-export const Card = ({ style, ...p }) => <UiCard style={[{ borderRadius: 16 }, style]} {...p} />;
-export const Glass = ({ style, ...p }) => <UiCard style={[{ borderRadius: 16 }, style]} {...p} />;
+/* ---------- surfaces ---------- */
 
-export const Title = ({ children, right }) => {
+export const Card = ({ style, ...p }) => <UiCard style={[{ borderRadius: 20 }, style]} {...p} />;
+export const Glass = Card;
+
+export const Title = ({ children, sub, right }) => {
   const { colors } = useThemeTokens();
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
-      <Text style={{ fontSize: 16.5, fontWeight: '600', letterSpacing: -0.2, color: colors.ink }}>{children}</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14 }}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 16.5, fontWeight: '700', letterSpacing: -0.2, color: colors.ink }}>{children}</Text>
+        {sub ? <Text style={{ fontSize: 12.5, color: colors.muted, marginTop: 2 }}>{sub}</Text> : null}
+      </View>
       {right}
     </View>
   );
 };
+
+export const Eyebrow = ({ children }) => {
+  const { colors } = useThemeTokens();
+  return (
+    <Text style={{ fontSize: 12, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.accentSoft }}>
+      {children}
+    </Text>
+  );
+};
+
+/* ---------- small controls ---------- */
+
+export const Pill = ({ icon: Icon, iconColor, dot, bg, fg, children, style }) => {
+  const { colors } = useThemeTokens();
+  const color = fg || colors.ink;
+  return (
+    <View
+      style={[
+        {
+          alignSelf: 'flex-start',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          height: 28,
+          paddingHorizontal: 10,
+          borderRadius: 14,
+          backgroundColor: bg || colors.inset,
+        },
+        style,
+      ]}
+    >
+      {dot ? <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: dot }} /> : null}
+      {Icon ? <Icon size={13} color={iconColor || color} /> : null}
+      <Text style={{ fontSize: 12.5, fontWeight: '600', color }}>{children}</Text>
+    </View>
+  );
+};
+
+export const IconButton = ({ onPress, label, disabled, children, size = 38, style }) => {
+  const { colors } = useThemeTokens();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={4}
+      style={({ pressed }) => [
+        {
+          width: size,
+          height: size,
+          borderRadius: 12,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: pressed ? colors.line : colors.inset,
+          opacity: disabled ? 0.4 : 1,
+        },
+        style,
+      ]}
+    >
+      {children}
+    </Pressable>
+  );
+};
+
+export const SeeAll = ({ to, children }) => {
+  const { colors } = useThemeTokens();
+  return (
+    <Link to={to} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+      <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accentSoft }}>{children}</Text>
+      <ChevronRight size={14} color={colors.accentSoft} />
+    </Link>
+  );
+};
+
+export const CtaLink = ({ to, primary, onPress, icon: Icon, children, style }) => {
+  const { colors } = useThemeTokens();
+  const fg = primary ? '#FFFFFF' : colors.ink;
+  return (
+    <Link
+      to={to}
+      onPress={onPress}
+      style={[
+        {
+          height: 48,
+          borderRadius: 14,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+          backgroundColor: primary ? colors.accent : colors.surface,
+          borderWidth: primary ? 0 : 1,
+          borderColor: colors.line,
+        },
+        style,
+      ]}
+    >
+      <Text style={{ fontSize: 14.5, fontWeight: '600', color: fg }}>{children}</Text>
+      {Icon ? <Icon size={16} color={fg} /> : null}
+    </Link>
+  );
+};
+
+/* ---------- data display ---------- */
+
+export const StatRow = ({ items }) => {
+  const { colors } = useThemeTokens();
+  return (
+    <View style={{ flexDirection: 'row', borderRadius: 16, backgroundColor: colors.inset, paddingVertical: 12 }}>
+      {items.map((it, i) => (
+        <View
+          key={it.k}
+          style={{
+            flex: 1,
+            alignItems: 'center',
+            paddingHorizontal: 6,
+            borderLeftWidth: i ? StyleSheet.hairlineWidth : 0,
+            borderLeftColor: colors.line,
+          }}
+        >
+          <Text style={{ fontSize: 20, fontWeight: '700', letterSpacing: -0.3, color: it.color || colors.ink }}>{it.v}</Text>
+          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.body, marginTop: 3 }}>{it.k}</Text>
+          {it.s ? (
+            <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted, marginTop: 1 }}>
+              {it.s}
+            </Text>
+          ) : null}
+        </View>
+      ))}
+    </View>
+  );
+};
+
+export const Meter = ({ value, color, marker, height = 6 }) => {
+  const { colors } = useThemeTokens();
+  const w = Math.max(0, Math.min(100, value ?? 0));
+  return (
+    <View style={{ height, borderRadius: height / 2, backgroundColor: colors.track }}>
+      <View style={{ height: '100%', width: `${w}%`, borderRadius: height / 2, backgroundColor: color }} />
+      {marker != null && (
+        <View style={{ position: 'absolute', top: -2, bottom: -2, left: `${marker}%`, width: 2, backgroundColor: colors.tick }} />
+      )}
+    </View>
+  );
+};
+
+/* ---------- helpers ---------- */
 
 export const pad = (n) => String(n).padStart(2, '0');
 export const local = (s) => new Date(`${String(s).slice(0, 10)}T00:00:00`);
