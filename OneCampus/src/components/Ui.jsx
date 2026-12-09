@@ -1,0 +1,973 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Modal as RNModal,
+  PanResponder,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Calendar as CalendarIcon, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, X } from 'lucide-react-native';
+import { useThemeTokens } from '@/styles/darkTheme';
+
+export const cx = (...a) => a.filter(Boolean);
+
+export const Card = ({ style, children, ...rest }) => {
+  const { colors } = useThemeTokens();
+  return (
+    <View
+      style={[
+        {
+          borderRadius: 16,
+          backgroundColor: colors.surface,
+          borderWidth: 1,
+          borderColor: colors.line,
+          shadowColor: colors.dark ? '#000' : '#1B1F33',
+          shadowOpacity: colors.dark ? 0.35 : 0.05,
+          shadowRadius: 3,
+          shadowOffset: { width: 0, height: 1 },
+          elevation: 1,
+        },
+        style,
+      ]}
+      {...rest}
+    >
+      {children}
+    </View>
+  );
+};
+
+export const Spinner = ({ size = 'small', color }) => {
+  const { colors } = useThemeTokens();
+  return <ActivityIndicator size={size} color={color || colors.accent} />;
+};
+
+export const PageSpinner = () => {
+  const { colors } = useThemeTokens();
+  return (
+    <View style={{ minHeight: 260, alignItems: 'center', justifyContent: 'center' }}>
+      <ActivityIndicator size="large" color={colors.accent} />
+    </View>
+  );
+};
+
+export const Button = ({
+  variant = 'primary',
+  size = 'md',
+  loading = false,
+  disabled = false,
+  children,
+  style,
+  textStyle,
+  onPress,
+  onClick,
+  ...rest
+}) => {
+  const { colors } = useThemeTokens();
+  const isDisabled = Boolean(loading || disabled);
+
+  const bgMap = {
+    primary: colors.accent,
+    glass: colors.surface,
+    danger: colors.badBtn || '#E11D48',
+    ghost: 'transparent',
+  };
+  const borderMap = {
+    primary: colors.accent,
+    glass: colors.line,
+    danger: colors.badBtn || '#E11D48',
+    ghost: 'transparent',
+  };
+  const fgMap = {
+    primary: '#FFFFFF',
+    glass: colors.ink,
+    danger: '#FFFFFF',
+    ghost: colors.body,
+  };
+
+  const handlePress = onPress || onClick;
+
+  return (
+    <Pressable
+      onPress={handlePress}
+      disabled={isDisabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
+      style={({ pressed }) => [
+        {
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+          borderRadius: 12,
+          borderWidth: variant === 'ghost' ? 0 : 1,
+          borderColor: borderMap[variant] || colors.line,
+          backgroundColor: bgMap[variant] || colors.accent,
+          minHeight: size === 'sm' ? 38 : 44,
+          paddingHorizontal: size === 'sm' ? 14 : 18,
+          paddingVertical: 8,
+          opacity: isDisabled ? 0.55 : pressed ? 0.88 : 1,
+          transform: pressed && !isDisabled ? [{ scale: 0.985 }] : undefined,
+        },
+        style,
+      ]}
+      {...rest}
+    >
+      {loading && <ActivityIndicator size="small" color={fgMap[variant]} />}
+      {React.Children.map(children, (child) =>
+        typeof child === 'string' || typeof child === 'number' ? (
+          <Text
+            style={[
+              {
+                color: fgMap[variant],
+                fontSize: size === 'sm' ? 13 : 14.5,
+                fontWeight: '600',
+                textAlign: 'center',
+              },
+              textStyle,
+            ]}
+          >
+            {child}
+          </Text>
+        ) : (
+          child
+        )
+      )}
+    </Pressable>
+  );
+};
+
+/* ---------- Native-friendly Date & Time Picker Modals ---------- */
+
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+const SHORT_DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const ymdStr = (y, m, d) => `${y}-${pad2(m + 1)}-${pad2(d)}`;
+
+const DatePickerModal = ({ open, value, min, max, onSelect, onClose }) => {
+  const { colors } = useThemeTokens();
+  const init = useMemo(() => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value || '')) {
+      const [y, m] = value.split('-').map(Number);
+      return { y, m: m - 1 };
+    }
+    const now = new Date();
+    return { y: now.getFullYear(), m: now.getMonth() };
+  }, [value]);
+
+  const [view, setView] = useState(init);
+  useEffect(() => {
+    if (open) setView(init);
+  }, [open, init]);
+
+  const firstDow = (new Date(Date.UTC(view.y, view.m, 1)).getUTCDay() + 6) % 7;
+  const dim = new Date(Date.UTC(view.y, view.m + 1, 0)).getUTCDate();
+  const cells = [...Array(firstDow).fill(null), ...Array.from({ length: dim }, (_, i) => i + 1)];
+
+  const stepMonth = (delta) => {
+    const d = new Date(Date.UTC(view.y, view.m + delta, 1));
+    setView({ y: d.getUTCFullYear(), m: d.getUTCMonth() });
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title="Pick a date">
+      <View style={{ gap: 14 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Pressable
+            onPress={() => stepMonth(-1)}
+            style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.inset, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <ChevronLeft size={18} color={colors.ink} />
+          </Pressable>
+          <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>
+            {MONTHS[view.m]} {view.y}
+          </Text>
+          <Pressable
+            onPress={() => stepMonth(1)}
+            style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.inset, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <ChevronRight size={18} color={colors.ink} />
+          </Pressable>
+        </View>
+
+        <View style={{ flexDirection: 'row' }}>
+          {SHORT_DAYS.map((w, idx) => (
+            <Text key={idx} style={{ flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '600', color: colors.muted }}>
+              {w}
+            </Text>
+          ))}
+        </View>
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {cells.map((d, idx) => {
+            if (d == null) return <View key={`b-${idx}`} style={{ width: '14.285%', height: 42 }} />;
+            const iso = ymdStr(view.y, view.m, d);
+            const disabled = Boolean((min && iso < min) || (max && iso > max));
+            const selected = iso === value;
+            return (
+              <Pressable
+                key={iso}
+                disabled={disabled}
+                onPress={() => {
+                  onSelect(iso);
+                  onClose();
+                }}
+                style={{
+                  width: '14.285%',
+                  height: 42,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: 10,
+                  backgroundColor: selected ? colors.accent : 'transparent',
+                  opacity: disabled ? 0.3 : 1,
+                }}
+              >
+                <Text style={{ fontSize: 14, fontWeight: selected ? '700' : '500', color: selected ? '#fff' : colors.ink }}>
+                  {d}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Button
+          variant="glass"
+          size="sm"
+          onPress={() => {
+            const now = new Date();
+            const iso = ymdStr(now.getFullYear(), now.getMonth(), now.getDate());
+            if ((!min || iso >= min) && (!max || iso <= max)) {
+              onSelect(iso);
+              onClose();
+            } else {
+              setView({ y: now.getFullYear(), m: now.getMonth() });
+            }
+          }}
+        >
+          Today
+        </Button>
+      </View>
+    </Modal>
+  );
+};
+
+const TimePickerModal = ({ open, value, onSelect, onClose }) => {
+  const { colors } = useThemeTokens();
+  const [h, m] = useMemo(() => {
+    const parts = String(value || '09:00').split(':').map(Number);
+    return [Number.isFinite(parts[0]) ? parts[0] : 9, Number.isFinite(parts[1]) ? parts[1] : 0];
+  }, [value]);
+
+  const [hour, setHour] = useState(h);
+  const [minute, setMinute] = useState(m);
+
+  useEffect(() => {
+    if (open) {
+      setHour(h);
+      setMinute(m);
+    }
+  }, [open, h, m]);
+
+  const hours = Array.from({ length: 24 }, (_, i) => i);
+  const minutes = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Pick a time"
+      footer={
+        <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
+          <Button variant="glass" onPress={onClose} style={{ flex: 1 }}>Cancel</Button>
+          <Button
+            onPress={() => {
+              onSelect(`${pad2(hour)}:${pad2(minute)}`);
+              onClose();
+            }}
+            style={{ flex: 1 }}
+          >
+            Set {pad2(hour)}:{pad2(minute)}
+          </Button>
+        </View>
+      }
+    >
+      <View style={{ gap: 14 }}>
+        <View>
+          <Text style={{ fontSize: 13, fontWeight: '600', color: colors.body, marginBottom: 8 }}>Hour (24h)</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {hours.map((hr) => {
+              const on = hour === hr;
+              return (
+                <Pressable
+                  key={hr}
+                  onPress={() => setHour(hr)}
+                  style={{
+                    width: '15%',
+                    minWidth: 44,
+                    height: 38,
+                    borderRadius: 10,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: on ? colors.accent : colors.inset,
+                    borderWidth: 1,
+                    borderColor: on ? colors.accent : colors.line,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '600', color: on ? '#fff' : colors.ink }}>{pad2(hr)}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <View>
+          <Text style={{ fontSize: 13, fontWeight: '600', color: colors.body, marginBottom: 8 }}>Minute</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {minutes.map((mn) => {
+              const on = minute === mn;
+              return (
+                <Pressable
+                  key={mn}
+                  onPress={() => setMinute(mn)}
+                  style={{
+                    width: '23%',
+                    height: 38,
+                    borderRadius: 10,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: on ? colors.accent : colors.inset,
+                    borderWidth: 1,
+                    borderColor: on ? colors.accent : colors.line,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '600', color: on ? '#fff' : colors.ink }}>{pad2(mn)}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+};
+
+/* ---------- Field (text, textarea, select, date, time) ---------- */
+
+function extractSelectOptions(children) {
+  const out = [];
+  React.Children.forEach(children, (child) => {
+    if (!React.isValidElement(child)) return;
+    if (Array.isArray(child)) {
+      out.push(...extractSelectOptions(child));
+      return;
+    }
+    const val = child.props?.value ?? '';
+    const lbl = React.Children.toArray(child.props?.children)
+      .map((c) => (typeof c === 'string' || typeof c === 'number' ? String(c) : ''))
+      .join('');
+    out.push({ value: String(val), label: lbl || String(val), disabled: Boolean(child.props?.disabled) });
+  });
+  return out;
+}
+
+export const Field = ({
+  label,
+  hint,
+  error,
+  as = 'input',
+  type = 'text',
+  value,
+  onChange,
+  onChangeText,
+  placeholder,
+  disabled,
+  readOnly,
+  min,
+  max,
+  rows,
+  style,
+  containerStyle,
+  children,
+  ...props
+}) => {
+  const { colors } = useThemeTokens();
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const emit = (nextVal) => {
+    if (onChangeText) onChangeText(nextVal);
+    if (onChange) onChange({ target: { value: nextVal } });
+  };
+
+  const isDisabled = Boolean(disabled || readOnly);
+  const borderColor = error ? colors.badLine : colors.line;
+  const bgColor = isDisabled ? colors.inset : colors.surface;
+
+  const selectOptions = useMemo(() => (as === 'select' ? extractSelectOptions(children) : []), [as, children]);
+  const selectedLabel = useMemo(() => {
+    if (as !== 'select') return '';
+    const match = selectOptions.find((o) => String(o.value) === String(value ?? ''));
+    return match ? match.label : placeholder || 'Select...';
+  }, [as, selectOptions, value, placeholder]);
+
+  const keyboardType =
+    type === 'number'
+      ? 'numeric'
+      : type === 'tel'
+        ? 'phone-pad'
+        : type === 'email'
+          ? 'email-address'
+          : 'default';
+
+  const isTextarea = as === 'textarea';
+  const isPicker = as === 'select' || type === 'date' || type === 'time';
+
+  return (
+    <View style={[{ minWidth: 0 }, containerStyle]}>
+      {label ? (
+        <Text style={{ fontSize: 13, fontWeight: '500', color: colors.body, marginBottom: 6 }}>{label}</Text>
+      ) : null}
+
+      {isPicker ? (
+        <>
+          <Pressable
+            disabled={isDisabled}
+            onPress={() => setPickerOpen(true)}
+            style={[
+              {
+                minHeight: 44,
+                paddingHorizontal: 14,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor,
+                backgroundColor: bgColor,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                opacity: isDisabled ? 0.6 : 1,
+              },
+              style,
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              style={{
+                flex: 1,
+                fontSize: 14.5,
+                color: value ? colors.ink : colors.muted,
+              }}
+            >
+              {as === 'select' ? selectedLabel : value || placeholder || (type === 'date' ? 'YYYY-MM-DD' : 'HH:mm')}
+            </Text>
+            {type === 'date' ? (
+              <CalendarIcon size={17} color={colors.muted} />
+            ) : type === 'time' ? (
+              <Clock size={17} color={colors.muted} />
+            ) : (
+              <ChevronDown size={17} color={colors.muted} />
+            )}
+          </Pressable>
+
+          {as === 'select' && (
+            <Modal open={pickerOpen} onClose={() => setPickerOpen(false)} title={label || 'Select'}>
+              <View style={{ gap: 6 }}>
+                {selectOptions.map((opt) => {
+                  const on = String(opt.value) === String(value ?? '');
+                  return (
+                    <Pressable
+                      key={`${opt.value}-${opt.label}`}
+                      disabled={opt.disabled}
+                      onPress={() => {
+                        emit(opt.value);
+                        setPickerOpen(false);
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        paddingHorizontal: 14,
+                        paddingVertical: 12,
+                        borderRadius: 12,
+                        backgroundColor: on ? colors.brandBg : colors.inset,
+                        borderWidth: 1,
+                        borderColor: on ? colors.brandLine : 'transparent',
+                        opacity: opt.disabled ? 0.45 : 1,
+                      }}
+                    >
+                      <Text style={{ fontSize: 14.5, fontWeight: on ? '600' : '500', color: on ? colors.brandFg : colors.ink }}>
+                        {opt.label}
+                      </Text>
+                      {on && <Check size={16} color={colors.accent} />}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Modal>
+          )}
+
+          {type === 'date' && (
+            <DatePickerModal
+              open={pickerOpen}
+              value={value}
+              min={min}
+              max={max}
+              onSelect={emit}
+              onClose={() => setPickerOpen(false)}
+            />
+          )}
+
+          {type === 'time' && (
+            <TimePickerModal
+              open={pickerOpen}
+              value={value}
+              onSelect={emit}
+              onClose={() => setPickerOpen(false)}
+            />
+          )}
+        </>
+      ) : (
+        <TextInput
+          value={value == null ? '' : String(value)}
+          onChangeText={emit}
+          placeholder={placeholder}
+          placeholderTextColor={colors.faint}
+          editable={!isDisabled}
+          multiline={isTextarea}
+          numberOfLines={isTextarea ? rows || 3 : 1}
+          secureTextEntry={type === 'password'}
+          keyboardType={keyboardType}
+          autoCapitalize={props.autoCapitalize || (type === 'email' || type === 'password' ? 'none' : 'sentences')}
+          autoCorrect={props.autoCorrect}
+          maxLength={props.maxLength}
+          textAlignVertical={isTextarea ? 'top' : 'center'}
+          style={[
+            {
+              minHeight: isTextarea ? (rows ? rows * 24 + 24 : 96) : 44,
+              paddingHorizontal: 14,
+              paddingVertical: isTextarea ? 12 : 10,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor,
+              backgroundColor: bgColor,
+              color: colors.ink,
+              fontSize: 15,
+              opacity: isDisabled ? 0.6 : 1,
+            },
+            style,
+          ]}
+        />
+      )}
+
+      {error ? (
+        <Text style={{ fontSize: 12.5, color: colors.badFg, marginTop: 4 }}>{error}</Text>
+      ) : hint ? (
+        <Text style={{ fontSize: 12.5, color: colors.muted, marginTop: 4 }}>{hint}</Text>
+      ) : null}
+    </View>
+  );
+};
+
+export const Alert = ({ type = 'info', children, style }) => {
+  const { colors } = useThemeTokens();
+  if (!children) return null;
+
+  const map = {
+    error: { bg: colors.badBg, bd: colors.badLine, fg: colors.badFg },
+    success: { bg: colors.okBg, bd: colors.okLine, fg: colors.okFg },
+    warning: { bg: colors.warnBg, bd: colors.warnLine, fg: colors.warnFg },
+    info: { bg: colors.brandBg, bd: colors.brandLine, fg: colors.brandFg },
+  };
+  const s = map[type] || map.info;
+
+  return (
+    <View
+      style={[
+        {
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: s.bd,
+          backgroundColor: s.bg,
+          paddingHorizontal: 14,
+          paddingVertical: 11,
+        },
+        style,
+      ]}
+    >
+      {typeof children === 'string' ? (
+        <Text style={{ fontSize: 13.5, lineHeight: 19, color: s.fg }}>{children}</Text>
+      ) : (
+        children
+      )}
+    </View>
+  );
+};
+
+export const Warnings = ({ data }) => {
+  const { colors } = useThemeTokens();
+  const list = Array.isArray(data?.warnings) ? data.warnings : [];
+  if (!list.length) return null;
+  return (
+    <Alert type="warning" style={{ gap: 4 }}>
+      {list.map((w, i) => (
+        <Text key={i} style={{ fontSize: 13.5, color: colors.warnFg }}>
+          {typeof w === 'string' ? w : w.message || JSON.stringify(w)}
+        </Text>
+      ))}
+    </Alert>
+  );
+};
+
+export const Badge = ({ tone = 'neutral', children, style }) => {
+  const { colors } = useThemeTokens();
+  const tones = {
+    neutral: { bg: colors.inset, fg: colors.body, bd: colors.line },
+    brand: { bg: colors.brandBg, fg: colors.brandFg, bd: colors.brandLine },
+    green: { bg: colors.okBg, fg: colors.okFg, bd: colors.okLine },
+    amber: { bg: colors.warnBg, fg: colors.warnFg, bd: colors.warnLine },
+    red: { bg: colors.badBg, fg: colors.badFg, bd: colors.badLine },
+  };
+  const t = tones[tone] || tones.neutral;
+
+  return (
+    <View
+      style={[
+        {
+          flexDirection: 'row',
+          alignItems: 'center',
+          alignSelf: 'flex-start',
+          gap: 4,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: t.bd,
+          backgroundColor: t.bg,
+          paddingHorizontal: 10,
+          paddingVertical: 3,
+        },
+        style,
+      ]}
+    >
+      {React.Children.map(children, (c) =>
+        typeof c === 'string' || typeof c === 'number' ? (
+          <Text style={{ fontSize: 11.5, fontWeight: '600', color: t.fg }}>{c}</Text>
+        ) : (
+          c
+        )
+      )}
+    </View>
+  );
+};
+
+export const PageHeader = ({ title, subtitle, action }) => {
+  const { colors } = useThemeTokens();
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginBottom: 20 }}>
+      <View style={{ flex: 1, minWidth: 200 }}>
+        <Text style={{ fontSize: 26, fontWeight: '700', letterSpacing: -0.4, color: colors.ink }}>{title}</Text>
+        {subtitle ? <Text style={{ fontSize: 14, color: colors.muted, marginTop: 4 }}>{subtitle}</Text> : null}
+      </View>
+      {action}
+    </View>
+  );
+};
+
+export const EmptyState = ({ icon: Icon, title, text, action }) => {
+  const { colors } = useThemeTokens();
+  return (
+    <Card style={{ padding: 28, alignItems: 'center' }}>
+      {Icon && (
+        <View
+          style={{
+            width: 48,
+            height: 48,
+            borderRadius: 12,
+            backgroundColor: colors.brandBg,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: 14,
+          }}
+        >
+          <Icon size={24} color={colors.accentSoft} />
+        </View>
+      )}
+      <Text style={{ fontSize: 17, fontWeight: '600', color: colors.ink, textAlign: 'center' }}>{title}</Text>
+      {text ? (
+        <Text style={{ fontSize: 14, lineHeight: 20, color: colors.muted, marginTop: 6, textAlign: 'center' }}>{text}</Text>
+      ) : null}
+      {action ? <View style={{ marginTop: 18 }}>{action}</View> : null}
+    </Card>
+  );
+};
+
+export const Modal = ({ open, onClose, title, children, footer }) => {
+  const { colors } = useThemeTokens();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <RNModal visible={Boolean(open)} transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1, justifyContent: 'flex-end' }}
+      >
+        <Pressable
+          onPress={onClose}
+          style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.overlay }]}
+        />
+        <View
+          style={{
+            maxHeight: '90%',
+            backgroundColor: colors.surface,
+            borderTopLeftRadius: 24,
+            borderTopRightRadius: 24,
+            borderWidth: 1,
+            borderColor: colors.line,
+            overflow: 'hidden',
+          }}
+        >
+          <View
+            style={{
+              alignSelf: 'center',
+              marginTop: 10,
+              width: 40,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: colors.grabber,
+            }}
+          />
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              paddingHorizontal: 20,
+              paddingTop: 12,
+              paddingBottom: 12,
+            }}
+          >
+            <Text style={{ flex: 1, fontSize: 18, fontWeight: '600', color: colors.ink }}>{title}</Text>
+            <Pressable
+              onPress={onClose}
+              accessibilityLabel="Close"
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 12,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: colors.inset,
+              }}
+            >
+              <X size={20} color={colors.muted} />
+            </Pressable>
+          </View>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 20 }}
+          >
+            {children}
+          </ScrollView>
+          {footer ? (
+            <View
+              style={{
+                borderTopWidth: 1,
+                borderTopColor: colors.lineSoft,
+                backgroundColor: colors.surface,
+                paddingHorizontal: 20,
+                paddingTop: 12,
+                paddingBottom: Math.max(16, insets.bottom + 8),
+              }}
+            >
+              {footer}
+            </View>
+          ) : (
+            <View style={{ height: Math.max(8, insets.bottom) }} />
+          )}
+        </View>
+      </KeyboardAvoidingView>
+    </RNModal>
+  );
+};
+
+export const fmtDate = (d) => {
+  if (!d) return '-';
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return '-';
+  try {
+    return dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  } catch {
+    return String(d).slice(0, 10);
+  }
+};
+
+export const ProgressBar = ({ value = 0, target }) => {
+  const { colors } = useThemeTokens();
+  const v = Math.max(0, Math.min(100, Number(value) || 0));
+  const ok = target == null || v >= Number(target);
+  return (
+    <View style={{ height: 8, borderRadius: 999, backgroundColor: colors.track, position: 'relative', justifyContent: 'center' }}>
+      <View
+        style={{
+          height: '100%',
+          width: `${v}%`,
+          borderRadius: 999,
+          backgroundColor: ok ? colors.okSolid : colors.warnSolid,
+        }}
+      />
+      {target != null && (
+        <View
+          style={{
+            position: 'absolute',
+            top: -3,
+            bottom: -3,
+            left: `${Math.min(100, Number(target))}%`,
+            width: 2,
+            borderRadius: 1,
+            backgroundColor: colors.tickStrong,
+          }}
+        />
+      )}
+    </View>
+  );
+};
+
+const isPrim = (v) => ['string', 'number', 'boolean'].includes(typeof v);
+const prettyKey = (k) => k.replace(/([A-Z])/g, ' $1').replace(/[_.]/g, ' ').replace(/^./, (c) => c.toUpperCase());
+const showVal = (v) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v));
+const itemLabel = (it) => it?.name || it?.title || it?.label || it?.subjectName || it?.code;
+const MAX_CHIPS = 12;
+
+export const Summary = ({ data }) => {
+  const { colors } = useThemeTokens();
+  if (!data || typeof data !== 'object') return null;
+  const rows = [];
+  Object.entries(data).forEach(([k, v]) => {
+    if (k.startsWith('_') || k === '__v' || k === 'warnings') return;
+    if (isPrim(v)) rows.push({ k: prettyKey(k), v: showVal(v) });
+    else if (Array.isArray(v)) {
+      const labels = v.map(itemLabel).filter(Boolean);
+      rows.push({ k: prettyKey(k), v: `${v.length}`, chips: labels.slice(0, MAX_CHIPS), more: Math.max(0, labels.length - MAX_CHIPS) });
+    } else if (v && typeof v === 'object') {
+      Object.entries(v).forEach(([ck, cv]) => {
+        if (isPrim(cv) && !ck.startsWith('_')) rows.push({ k: `${prettyKey(k)} - ${prettyKey(ck)}`, v: showVal(cv) });
+      });
+    }
+  });
+  if (!rows.length) return null;
+
+  return (
+    <View style={{ gap: 8 }}>
+      {rows.map((r, i) => (
+        <View key={i} style={{ borderRadius: 12, backgroundColor: colors.inset, paddingHorizontal: 14, paddingVertical: 10 }}>
+          <Text style={{ fontSize: 12, color: colors.muted }}>{r.k}</Text>
+          <Text style={{ fontSize: 14.5, fontWeight: '600', color: colors.ink, marginTop: 2 }}>{r.v}</Text>
+          {r.chips?.length > 0 && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+              {r.chips.map((c, i2) => (
+                <Badge key={i2}>{c}</Badge>
+              ))}
+              {r.more > 0 && <Badge tone="brand">+{r.more} more</Badge>}
+            </View>
+          )}
+        </View>
+      ))}
+    </View>
+  );
+};
+
+export const Checkbox = ({ checked, onChange, label, disabled }) => {
+  const { colors } = useThemeTokens();
+  return (
+    <Pressable
+      disabled={disabled}
+      onPress={() => onChange(!checked)}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, opacity: disabled ? 0.55 : 1 }}
+    >
+      <View
+        style={{
+          width: 20,
+          height: 20,
+          borderRadius: 6,
+          borderWidth: 1.5,
+          borderColor: checked ? colors.accent : colors.lineStrong,
+          backgroundColor: checked ? colors.accent : colors.surface,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {checked && <Check size={13} color="#fff" strokeWidth={3} />}
+      </View>
+      {label ? <Text style={{ flex: 1, fontSize: 13.5, color: colors.ink }}>{label}</Text> : null}
+    </Pressable>
+  );
+};
+
+export const RangeSlider = ({ min = 0, max = 10, step = 1, value = 0, onChange, disabled }) => {
+  const { colors } = useThemeTokens();
+  const trackWidth = useRef(0);
+  const clamped = Math.max(min, Math.min(max, value));
+  const ratio = max > min ? (clamped - min) / (max - min) : 0;
+
+  const updateFromX = (x) => {
+    if (disabled || trackWidth.current <= 0 || max <= min) return;
+    const r = Math.max(0, Math.min(1, x / trackWidth.current));
+    const raw = min + r * (max - min);
+    const snapped = Math.round((raw - min) / step) * step + min;
+    onChange(Math.max(min, Math.min(max, snapped)));
+  };
+
+  const pan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => !disabled,
+      onMoveShouldSetPanResponder: () => !disabled,
+      onPanResponderGrant: (evt) => updateFromX(evt.nativeEvent.locationX),
+      onPanResponderMove: (evt) => updateFromX(evt.nativeEvent.locationX),
+    })
+  ).current;
+
+  return (
+    <View
+      onLayout={(e) => {
+        trackWidth.current = e.nativeEvent.layout.width;
+      }}
+      {...pan.panHandlers}
+      style={{
+        height: 40,
+        justifyContent: 'center',
+        opacity: disabled ? 0.45 : 1,
+      }}
+    >
+      <View style={{ height: 8, borderRadius: 999, backgroundColor: colors.track }}>
+        <View style={{ height: '100%', width: `${ratio * 100}%`, borderRadius: 999, backgroundColor: colors.accent }} />
+      </View>
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left: `${ratio * 100}%`,
+          marginLeft: -13,
+          width: 26,
+          height: 26,
+          borderRadius: 13,
+          backgroundColor: colors.surface,
+          borderWidth: 2.5,
+          borderColor: colors.accent,
+          shadowColor: '#000',
+          shadowOpacity: 0.15,
+          shadowRadius: 4,
+          shadowOffset: { width: 0, height: 2 },
+          elevation: 2,
+        }}
+      />
+    </View>
+  );
+};

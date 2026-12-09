@@ -1,0 +1,66 @@
+/* eslint-env jest */
+
+jest.mock('@react-native-async-storage/async-storage', () => {
+  const store = new Map();
+  return {
+    __esModule: true,
+    default: {
+      getItem: jest.fn((k) => Promise.resolve(store.has(k) ? store.get(k) : null)),
+      setItem: jest.fn((k, v) => {
+        store.set(k, String(v));
+        return Promise.resolve();
+      }),
+      removeItem: jest.fn((k) => {
+        store.delete(k);
+        return Promise.resolve();
+      }),
+      multiGet: jest.fn((keys) =>
+        Promise.resolve(keys.map((k) => [k, store.has(k) ? store.get(k) : null]))
+      ),
+      clear: jest.fn(() => {
+        store.clear();
+        return Promise.resolve();
+      }),
+    },
+  };
+});
+
+jest.mock('react-native-image-picker', () => ({
+  launchImageLibrary: jest.fn(() => Promise.resolve({ didCancel: true })),
+  launchCamera: jest.fn(() => Promise.resolve({ didCancel: true })),
+}));
+
+jest.mock('lucide-react-native', () => {
+  const React = require('react');
+  return new Proxy(
+    {},
+    {
+      get: (_target, prop) => {
+        if (prop === '__esModule') return true;
+        return (props) => React.createElement('Icon', { name: String(prop), ...props });
+      },
+    }
+  );
+});
+
+jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+
+jest.mock('react-native-screens', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  const Wrap = ({ children, ...props }) => React.createElement(View, props, children);
+  return {
+    enableScreens: jest.fn(),
+    screensEnabled: jest.fn(() => false),
+    compatibilityFlags: {},
+    Screen: Wrap,
+    ScreenContainer: Wrap,
+    ScreenStack: Wrap,
+    ScreenStackItem: Wrap,
+    ScreenStackHeaderConfig: Wrap,
+    ScreenStackHeaderSubview: Wrap,
+    NativeScreen: Wrap,
+    NativeScreenContainer: Wrap,
+    FullWindowOverlay: Wrap,
+  };
+});

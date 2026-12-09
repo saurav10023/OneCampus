@@ -1,0 +1,30 @@
+import React from 'react';
+import { Text, View } from 'react-native';
+import { Card, toIso } from './Shared';
+import NextUpHero from './NextUpHero';
+import ScheduleCard from './ScheduleCard';
+import AttendanceCard from './AttendanceCard';
+import SkipPlanner from './SkipPlanner';
+import { WeekCard, EventsCard, OfficialCard } from './CalendarPanels';
+import { useThemeTokens } from '@/styles/darkTheme';
+
+export default function DashboardView({ vm, remaining, note, onMark, onReadAll, onLoadDay }) {
+  const { colors } = useThemeTokens();
+  return (
+    <View style={{ gap: 12 }}>
+      <NextUpHero vm={vm} />
+      {vm.today ? (
+        <ScheduleCard today={vm.today} days={vm.days || []} events={vm.events || []} note={note} onMark={onMark} onLoadDay={onLoadDay} demo={vm.demo} />
+      ) : (
+        <Card style={{ padding: 18 }}>
+          <Text style={{ fontSize: 13.5, color: colors.muted }}>Today's classes could not be loaded.</Text>
+        </Card>
+      )}
+      <AttendanceCard att={vm.att} target={vm.target} demo={vm.demo} />
+      <SkipPlanner att={vm.att} target={vm.target} remaining={remaining} defaultOpen={!!vm.demo} />
+      {vm.week?.length > 0 && <WeekCard week={vm.week} demo={vm.demo} />}
+      <EventsCard events={vm.events || []} today={vm.today?.date || toIso(new Date())} demo={vm.demo} />
+      <OfficialCard official={vm.official} onReadAll={onReadAll} demo={vm.demo} />
+    </View>
+  );
+}
