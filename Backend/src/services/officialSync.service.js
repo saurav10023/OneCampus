@@ -444,11 +444,32 @@ const syncItems = async (ctx, items) => {
 
 // ---------- Entry point ----------
 
+// Cache official schedule metadata to prevent repetitive DB queries across parallel student reads
+const scheduleCache = new Map();
+const SCHEDULE_CACHE_TTL = 30 * 1000; // 30 seconds
+
+export const clearOfficialScheduleCache = (id) => {
+  if (id) scheduleCache.delete(String(id));
+};
+
 // Returns null (nothing to do), { status: 'unavailable' }, { status: 'current' } or { status: 'synced', ... }
 const syncSetup = async ({ setup }) => {
   if (!setup.officialScheduleId || setup.status === 'archived') return null;
 
-  const schedule = await OfficialSchedule.findById(setup.officialScheduleId).select('status contentRevision groups').lean();
+  const schedId = String(setup.officialScheduleId);
+  const now = Date.now();
+  const cached = scheduleCache.get(schedId);
+
+  let schedule;
+  if (cached && cached.expiresAt > now) {
+    schedule = cached.schedule;
+  } else {
+    schedule = await OfficialSchedule.findById(setup.officialScheduleId).select('status contentRevision groups').lean();
+    if (schedule) {
+      scheduleCache.set(schedId, { schedule, expiresAt: now + SCHEDULE_CACHE_TTL });
+    }
+  }
+
   if (!schedule || schedule.status !== SCHEDULE_STATUS.PUBLISHED) return { status: 'unavailable' };
 
   const target = schedule.contentRevision;

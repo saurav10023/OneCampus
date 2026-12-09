@@ -1,17 +1,28 @@
 import mongoose from "mongoose";
 
+const connectDB = async () => {
+  try {
+    const connectionInstance = await mongoose.connect(process.env.MONGODB_URI, {
+      maxPoolSize: 50, // Maximum simultaneous database connections
+      minPoolSize: 10, // Keep 10 connections warm to prevent cold start latency
+      serverSelectionTimeoutMS: 5000, // Timeout fast (5s) instead of hanging the user's browser
+      socketTimeoutMS: 45000, // Close inactive/stalled queries after 45s
+    });
 
-// async as it is in other continent
-const connectDB = async() => {
-    try {
-        // mongoose return object
-        const connectionInstance = await mongoose.connect(`${process.env.MONGODB_URI}`);
-        console.log(`\n MongoDB connected !! DB HOST: ${connectionInstance.connection.host}`);
-    }
-    catch(error){
-        console.log("MONGODB connection FAILED" , error)
-        process.exit(1);
-    }
-}
+    console.log(`\n MongoDB connected !! DB HOST: ${connectionInstance.connection.host}`);
 
-export default connectDB ;
+    // Log connection health events in production
+    mongoose.connection.on("error", (err) => {
+      console.error("[MongoDB Error]:", err.message);
+    });
+
+    mongoose.connection.on("disconnected", () => {
+      console.warn("[MongoDB Warning]: Lost connection. Attempting reconnection...");
+    });
+  } catch (error) {
+    console.error("MONGODB connection FAILED:", error);
+    process.exit(1);
+  }
+};
+
+export default connectDB;

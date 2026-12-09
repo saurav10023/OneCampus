@@ -5,6 +5,7 @@ import { formatDateOnly } from '../utils/date.util.js';
 import Setup from '../models/TimeTable/setup.model.js';
 import { User } from '../models/user.model.js';
 import SharedPublication from '../models/Sharing/sharedPublication.model.js';
+import { clearSetupCache } from '../middlewares/setup.middleware.js';
 import {
   applyStartDateChange,
   applyEndDateChange,
@@ -338,6 +339,7 @@ const updateSetup = asyncHandler(async (req, res) => {
 
   await setup.save();
 
+  clearSetupCache(setup._id);
   return res
     .status(200)
     .json(new ApiResponse(200, { setup, warnings }, 'Setup updated successfully'));
@@ -347,6 +349,7 @@ const archiveSetup = asyncHandler(async (req, res) => {
 
   setup.status = 'archived';
   await setup.save();
+  clearSetupCache(setup._id);
 
   // Clear the pointer only if it still targets this setup
   await User.updateOne(
@@ -451,6 +454,7 @@ const deleteSetup = asyncHandler(async (req, res) => {
   const summary = await deleteSetupWithChildren(setup, req.user._id, {
     alsoUnpublish: alsoUnpublish === true,
   });
+  clearSetupCache(setup._id);
 
   return res
     .status(200)
