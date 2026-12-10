@@ -3,7 +3,8 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { CheckCheck, ChevronDown, ChevronUp, Megaphone, RefreshCw, RotateCcw } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { Link, Navigate, useNavigate } from '@/lib/router';
-import { Alert, Badge, Button, Card } from '@/components/Ui';
+import { usePullToRefresh } from '@/ScrollToTop';
+import { Alert, Badge, Button, Card, PageSpinner } from '@/components/Ui';
 import OfficialJoin from '@/components/OfficialJoin';
 import { homeApi, msg } from '@/api/home';
 import { resolveActiveSetup } from '@/api/endpoints';
@@ -264,13 +265,6 @@ const Inbox = ({ updates, setupId, run, busy, colors }) => {
   );
 };
 
-const Skeleton = ({ colors }) => (
-  <View style={{ gap: 12 }}>
-    <View style={{ height: 104, borderRadius: 16, backgroundColor: colors.lineSoft }} />
-    <View style={{ height: 220, borderRadius: 16, backgroundColor: colors.lineSoft }} />
-  </View>
-);
-
 const Official = () => {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
@@ -330,6 +324,8 @@ const Official = () => {
     if (user) load();
   }, [user, load]);
 
+  usePullToRefresh(() => (user ? load() : null));
+
   const run = async (key, fn, { ok, reload = true, quiet = false } = {}) => {
     setBusy(key);
     setFlash(null);
@@ -347,7 +343,7 @@ const Official = () => {
   if (authLoading) {
     return (
       <View style={styles.page}>
-        <Skeleton colors={colors} />
+        <PageSpinner compact label="Official schedule" sub="Syncing class representative updates…" />
       </View>
     );
   }
@@ -399,7 +395,9 @@ const Official = () => {
             <Alert type={flash.tone === 'err' ? 'error' : 'success'}>{flash.text}</Alert>
           ) : null}
 
-          {loading && !setup ? <Skeleton colors={colors} /> : null}
+          {loading && !setup ? (
+            <PageSpinner compact label="Syncing schedule" sub="Loading rules, updates, and opt-outs…" />
+          ) : null}
 
           {error ? (
             <Card style={styles.card}>

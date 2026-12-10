@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   BookOpen,
   CalendarClock,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { Link } from '@/lib/router';
+import { usePullToRefresh } from '@/ScrollToTop';
 import { officialSchedulesApi, scheduleRolesApi, errMsg } from '@/api/endpoints';
 import { cleanGroups } from '@/lib/groups';
 import {
@@ -245,9 +247,13 @@ const CRStudio = () => {
     }
   }, [user?.role]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
+
+  usePullToRefresh(load);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -558,7 +564,9 @@ const CRStudio = () => {
     return archivedCount;
   };
 
-  if (loading) return <PageSpinner />;
+  if (loading) {
+    return <PageSpinner label="Opening CR Studio" sub="Loading your roles and official schedules…" />;
+  }
 
   const requestsCard = isAdmin ? (
     <Card style={styles.card}>

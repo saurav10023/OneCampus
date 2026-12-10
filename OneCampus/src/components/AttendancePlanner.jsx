@@ -1,19 +1,33 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  LayoutAnimation,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  UIManager,
+  View,
+} from 'react-native';
 import {
   AlertTriangle,
   ArrowRight,
   CalendarClock,
+  Calculator,
+  Check,
   CheckCircle2,
   ChevronDown,
+  ChevronUp,
   Info,
   Minus,
   Plus,
+  SlidersHorizontal,
   TrendingDown,
   TrendingUp,
   XCircle,
 } from 'lucide-react-native';
 import { Badge, Card, ProgressBar, RangeSlider } from './Ui';
+import { Segmented, SectionHead } from './FormKit';
 import {
   STATUS_META,
   afterAttend,
@@ -29,28 +43,132 @@ import {
 } from '@/lib/attendance';
 import { useThemeTokens } from '@/styles/darkTheme';
 
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
 const MAX = 10;
 const fmtPct = (n) => (n == null ? '-' : `${round1(n)}%`);
 const clamp = (v) => Math.max(0, Math.min(100, v));
+const animate = () => LayoutAnimation.configureNext(LayoutAnimation.create(160, 'easeInEaseOut', 'opacity'));
 
-const Stat = ({ label, value, subValue, hint, color, loading }) => {
+/* ───────── Collapsible panel ───────── */
+const Fold = ({ icon: Icon, title, summary, open, onToggle, children, flat }) => {
   const { colors } = useThemeTokens();
   return (
-    <View style={{ flex: 1, minWidth: '45%', borderRadius: 12, backgroundColor: colors.inset, paddingHorizontal: 14, paddingVertical: 12 }}>
-      <Text style={{ fontSize: 12.5, color: colors.muted }}>{label}</Text>
-      {loading ? (
-        <View style={{ height: 24, width: 48, borderRadius: 8, backgroundColor: colors.lineSoft, marginTop: 4 }} />
-      ) : (
-        <Text style={{ fontSize: 22, fontWeight: '700', color: color || colors.ink, marginTop: 2 }}>
-          {value}
-          {subValue ? <Text style={{ fontSize: 14, fontWeight: '500', color: colors.muted }}>{subValue}</Text> : null}
+    <View
+      style={[
+        styles.fold,
+        flat
+          ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineSoft }
+          : { backgroundColor: colors.inset, borderRadius: 14 },
+      ]}
+    >
+      <Pressable
+        onPress={() => {
+          animate();
+          onToggle();
+        }}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        style={styles.foldHead}
+      >
+        {Icon ? <Icon size={15} color={colors.accent} /> : null}
+        <Text numberOfLines={1} style={[styles.foldTitle, { color: colors.ink }]}>
+          {title}
         </Text>
-      )}
-      {hint ? <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>{hint}</Text> : null}
+        {summary && !open ? (
+          <Text numberOfLines={1} style={[styles.foldSummary, { color: colors.muted }]}>
+            {summary}
+          </Text>
+        ) : (
+          <View style={styles.flex1} />
+        )}
+        {open ? <ChevronUp size={16} color={colors.faint} /> : <ChevronDown size={16} color={colors.faint} />}
+      </Pressable>
+      {open ? <View style={styles.foldBody}>{children}</View> : null}
     </View>
   );
 };
 
+/* ───────── Small stat cell ───────── */
+const Stat = ({ label, value, subValue, color, first }) => {
+  const { colors } = useThemeTokens();
+  return (
+    <View style={[styles.stat, !first && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.line }]}>
+      <Text numberOfLines={1} style={[styles.statLabel, { color: colors.muted }]}>
+        {label}
+      </Text>
+      <Text numberOfLines={1} style={[styles.statValue, { color: color || colors.ink }]}>
+        {value}
+        {subValue ? <Text style={[styles.statSub, { color: colors.muted }]}>{subValue}</Text> : null}
+      </Text>
+    </View>
+  );
+};
+
+/* ───────── Big hero tile (Can skip / Classes left) ───────── */
+const BigTile = ({ label, value, sub, box, loading }) => {
+  const { colors } = useThemeTokens();
+  const b = box || {};
+  return (
+    <View
+      style={[
+        styles.bigTile,
+        { backgroundColor: b.backgroundColor || colors.inset, borderColor: b.borderColor || colors.lineSoft },
+      ]}
+    >
+      <Text numberOfLines={1} style={[styles.bigLabel, { color: b.color || colors.muted }]}>
+        {label}
+      </Text>
+      <View style={styles.bigLine}>
+        {loading ? (
+          <View style={[styles.bigSkel, { backgroundColor: colors.line }]} />
+        ) : (
+          <Text numberOfLines={1} style={[styles.bigValue, { color: b.color || colors.ink }]}>
+            {value}
+          </Text>
+        )}
+        {sub ? (
+          <Text numberOfLines={1} style={[styles.bigSub, { color: b.color || colors.muted }]}>
+            {sub}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+};
+
+/* ───────── Split bar: must attend vs can skip ───────── */
+const SplitBar = ({ must, skip }) => {
+  const { colors } = useThemeTokens();
+  const total = must + skip;
+  if (!total) return null;
+  return (
+    <View style={{ gap: 6 }}>
+      <View style={[styles.split, { backgroundColor: colors.track }]}>
+        {must > 0 ? <View style={{ flex: must, backgroundColor: colors.accent, borderRadius: 999 }} /> : null}
+        {skip > 0 ? <View style={{ flex: skip, backgroundColor: colors.okSolid, borderRadius: 999 }} /> : null}
+      </View>
+      <View style={styles.splitLegend}>
+        <View style={styles.legendItem}>
+          <View style={[styles.sq, { backgroundColor: colors.accent }]} />
+          <Text numberOfLines={1} style={[styles.smallText, { color: colors.muted }]}>
+            Must attend <Text style={{ fontWeight: '700', color: colors.ink }}>{must}</Text>
+          </Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.sq, { backgroundColor: colors.okSolid }]} />
+          <Text numberOfLines={1} style={[styles.smallText, { color: colors.muted }]}>
+            Can skip <Text style={{ fontWeight: '700', color: colors.ink }}>{skip}</Text>
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+};
+
+/* ───────── Semester outlook bar ───────── */
 const Outlook = ({ plan, now, t }) => {
   const { colors } = useThemeTokens();
   const low = Math.min(plan.worst, t, now ?? 100);
@@ -60,8 +178,8 @@ const Outlook = ({ plan, now, t }) => {
   const to = pos(plan.best);
 
   return (
-    <View>
-      <View style={{ height: 12, borderRadius: 999, backgroundColor: colors.track, marginTop: 12, position: 'relative', justifyContent: 'center' }}>
+    <View style={styles.outWrap}>
+      <View style={[styles.outTrack, { backgroundColor: colors.track }]}>
         <View
           style={{
             position: 'absolute',
@@ -100,22 +218,22 @@ const Outlook = ({ plan, now, t }) => {
           />
         )}
       </View>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
-        <Text style={{ fontSize: 11.5, color: colors.muted }}>{lo}%</Text>
-        <Text style={{ fontSize: 11.5, color: colors.muted }}>100%</Text>
+      <View style={styles.outScale}>
+        <Text style={[styles.smallText, { color: colors.muted }]}>{lo}%</Text>
+        <Text style={[styles.smallText, { color: colors.muted }]}>100%</Text>
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 8 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: colors.surface, borderWidth: 3, borderColor: colors.ink }} />
-          <Text style={{ fontSize: 12, color: colors.muted }}>You now</Text>
+      <View style={styles.legendRow}>
+        <View style={styles.legendItem}>
+          <View style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: colors.surface, borderWidth: 3, borderColor: colors.ink }} />
+          <Text style={[styles.smallText, { color: colors.muted }]}>You now</Text>
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <View style={{ width: 2, height: 12, borderRadius: 1, backgroundColor: colors.tickStrong }} />
-          <Text style={{ fontSize: 12, color: colors.muted }}>Target</Text>
+        <View style={styles.legendItem}>
+          <View style={{ width: 2, height: 11, borderRadius: 1, backgroundColor: colors.tickStrong }} />
+          <Text style={[styles.smallText, { color: colors.muted }]}>Target</Text>
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <View style={{ width: 16, height: 8, borderRadius: 4, backgroundColor: colors.accent }} />
-          <Text style={{ fontSize: 12, color: colors.muted }}>Where you can finish</Text>
+        <View style={styles.legendItem}>
+          <View style={{ width: 16, height: 7, borderRadius: 4, backgroundColor: colors.accent }} />
+          <Text style={[styles.smallText, { color: colors.muted }]}>Where you can finish</Text>
         </View>
       </View>
     </View>
@@ -207,12 +325,23 @@ const buildVerdict = ({ hasData, now, t, known, left, plan, budget, need, a, h }
   };
 };
 
+const HOW_LINES = [
+  'Percentage = classes attended / classes held x 100. Counts are in class units, so a 2-unit lab counts twice.',
+  'Only classes marked present or absent are counted. Pending, excused and cancelled classes do not change your percentage.',
+  'Classes left = classes still pending from today to the end of the semester. Holidays and cancelled classes are already removed.',
+  'Best finish = you attend every class left. Worst finish = you skip every class left.',
+  'You must attend = the fewest of the classes left that still gets you to your target by the end. You can skip = the rest.',
+  'If a class you planned to skip is later cancelled, it will not count against you either way.',
+];
+
 const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remainingStatus = 'ready', remainingMessage = '' }) => {
   const { colors } = useThemeTokens();
   const palette = getTonePalette(colors);
   const [mode, setMode] = useState('skip');
   const [rawCount, setCount] = useState(2);
-  const [howOpen, setHowOpen] = useState(false);
+  const [open, setOpen] = useState({ picker: false, outlook: false, scenario: true, strip: false, how: false });
+  const flip = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }));
+  const txt = (tone) => (tone === 'neutral' || !palette.text[tone] ? colors.ink : palette.text[tone]);
 
   const options = [
     { id: '', name: 'All subjects', color: '', held: overall?.held ?? 0, attended: overall?.attended ?? 0, pct: overall?.pct ?? null, target, left: overall?.left ?? null },
@@ -228,7 +357,7 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
   const hasData = h > 0;
 
   const now = pctOf(a, h);
-  const nowStatus = statusOf(now, t);
+  const nowTone = STATUS_META[statusOf(now, t)].tone;
   const budget = skipBudget(a, h, t);
   const need = needToAttend(a, h, t);
   const plan = known && hasData ? semesterPlan(a, h, left, t) : null;
@@ -254,316 +383,469 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
   const VerdictIcon = verdict.icon;
   const vBox = palette.box[verdict.tone] || palette.box.neutral;
 
-  const thirdStat = !hasData
-    ? { label: 'Safe skips left', value: '-' }
-    : plan
-      ? { label: 'You can skip', value: plan.canReach ? plan.canSkip : '-', hint: plan.canReach ? `of ${left} left` : 'target out of reach' }
-      : now >= t
-        ? { label: 'Safe skips left', value: budget === Infinity ? 'Any' : budget }
-        : { label: 'Classes to recover', value: Number.isFinite(need) ? need : '-' };
+  /* hero tiles */
+  let skipTile;
+  if (!hasData) skipTile = { label: 'Can skip', value: '-', tone: 'neutral' };
+  else if (plan) {
+    skipTile = plan.canReach
+      ? { label: 'Can skip', value: plan.canSkip, sub: `of ${left} left`, tone: plan.canSkip > 0 ? 'green' : 'amber' }
+      : { label: 'Can skip', value: '-', sub: 'out of reach', tone: 'red' };
+  } else if (now >= t) {
+    skipTile = { label: 'Can skip', value: budget === Infinity ? 'Any' : budget, sub: 'in a row', tone: budget > 0 ? 'green' : 'amber' };
+  } else {
+    skipTile = { label: 'To recover', value: Number.isFinite(need) ? need : '-', sub: 'in a row', tone: 'red' };
+  }
+  const skipBox = palette.box[skipTile.tone] || palette.box.neutral;
+  const leftBox = palette.box.neutral;
 
-  return (
-    <Card style={{ padding: 18 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 18, fontWeight: '600', color: colors.ink }}>Attendance planner</Text>
-          <Text style={{ fontSize: 13.5, color: colors.muted, marginTop: 4, lineHeight: 19 }}>
-            Thinking of skipping a class? Pick a subject and see what happens to your percentage, now and by the end of the semester.
-          </Text>
-        </View>
-        <Badge tone="brand">Target {t}%</Badge>
-      </View>
-
-      <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink, marginTop: 20, marginBottom: 8 }}>1. Choose a subject</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
-        {options.map((o) => {
-          const on = String(o.id) === String(cur.id);
-          const tone = STATUS_META[statusOf(o.pct, Number(o.target ?? target ?? 75))].tone;
-          return (
-            <Pressable
-              key={o.id || 'all'}
-              onPress={() => onSelect(o.id)}
-              style={{
-                height: 40,
-                paddingHorizontal: 14,
-                borderRadius: 999,
-                borderWidth: 1,
-                borderColor: on ? colors.accent : colors.line,
-                backgroundColor: on ? colors.accent : colors.surface,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              {o.color ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: o.color }} /> : null}
-              <Text numberOfLines={1} style={{ maxWidth: 150, fontSize: 13, fontWeight: '600', color: on ? '#fff' : colors.body }}>
+  const pickerList = (
+    <ScrollView nestedScrollEnabled style={styles.pickerList} showsVerticalScrollIndicator={false}>
+      {options.map((o) => {
+        const on = String(o.id) === String(cur.id);
+        const tone = STATUS_META[statusOf(o.pct, Number(o.target ?? target ?? 75))].tone;
+        return (
+          <Pressable
+            key={o.id || 'all'}
+            onPress={() => {
+              animate();
+              onSelect(o.id);
+              setOpen((s) => ({ ...s, picker: false }));
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: on }}
+            style={({ pressed }) => [
+              styles.pickRow,
+              { backgroundColor: on ? colors.brandBg : pressed ? colors.inset : 'transparent' },
+            ]}
+          >
+            <View style={[styles.pickDot, { backgroundColor: o.color || colors.accent }]} />
+            <View style={styles.flex1}>
+              <Text numberOfLines={1} style={[styles.pickName, { color: colors.ink }]}>
                 {o.name}
               </Text>
-              {o.pct != null && (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: on ? 'rgba(255,255,255,0.85)' : palette.dot[tone] }} />
-                  <Text style={{ fontSize: 12, color: on ? 'rgba(255,255,255,0.85)' : colors.muted }}>{Math.round(o.pct)}%</Text>
-                </View>
-              )}
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+              <Text numberOfLines={1} style={[styles.smallText, { color: colors.muted }]}>
+                {o.attended}/{o.held} attended{o.left != null ? `  ·  ${o.left} left` : ''}
+              </Text>
+            </View>
+            {o.pct != null ? (
+              <Text style={[styles.pickPct, { color: txt(tone) }]}>{Math.round(o.pct)}%</Text>
+            ) : (
+              <Text style={[styles.pickPct, { color: colors.faint }]}>-</Text>
+            )}
+            {on ? <Check size={16} color={colors.accent} /> : <View style={{ width: 16 }} />}
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 16 }}>
-        <Stat
-          label="Right now"
-          value={fmtPct(now)}
-          color={STATUS_META[nowStatus].tone === 'neutral' ? colors.ink : palette.text[STATUS_META[nowStatus].tone]}
-        />
-        <Stat label="Classes counted" value={String(a)} subValue={` of ${h}`} />
-        <Stat
-          label="Classes left"
-          value={known ? String(left) : '-'}
-          hint={known ? 'holidays excluded' : remainingStatus === 'error' ? "couldn't load" : undefined}
-          loading={remainingStatus === 'loading' && !known}
-        />
-        <Stat label={thirdStat.label} value={String(thirdStat.value)} hint={thirdStat.hint} />
+  return (
+    <Card style={styles.card}>
+      <SectionHead
+        icon={Calculator}
+        title="Attendance planner"
+        sub="See what skipping a class does to your percentage."
+        right={<Badge tone="brand">Target {t}%</Badge>}
+      />
+
+      {/* Subject selector */}
+      <View style={[styles.picker, { borderColor: open.picker ? colors.accent : colors.lineSoft, backgroundColor: colors.surface }]}>
+        <Pressable
+          onPress={() => {
+            animate();
+            flip('picker');
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Choose subject"
+          accessibilityState={{ expanded: open.picker }}
+          style={styles.pickerHead}
+        >
+          <View style={[styles.pickDot, { backgroundColor: cur.color || colors.accent, width: 12, height: 12, borderRadius: 6 }]} />
+          <View style={styles.flex1}>
+            <Text style={[styles.eyebrow, { color: colors.muted }]}>SUBJECT</Text>
+            <Text numberOfLines={1} style={[styles.pickerName, { color: colors.ink }]}>
+              {cur.name}
+            </Text>
+          </View>
+          <View style={styles.pickerRight}>
+            <Text numberOfLines={1} style={[styles.pickerPct, { color: txt(nowTone) }]}>
+              {fmtPct(now)}
+            </Text>
+            <Text numberOfLines={1} style={[styles.smallText, { color: colors.muted }]}>
+              {a}/{h} attended
+            </Text>
+          </View>
+          {open.picker ? <ChevronUp size={18} color={colors.faint} /> : <ChevronDown size={18} color={colors.faint} />}
+        </Pressable>
+        {open.picker ? (
+          <View style={[styles.pickerBody, { borderTopColor: colors.lineSoft }]}>{pickerList}</View>
+        ) : null}
       </View>
 
+      {/* Hero tiles */}
+      <View style={styles.bigRow}>
+        <BigTile label={skipTile.label.toUpperCase()} value={String(skipTile.value)} sub={skipTile.sub} box={skipBox} />
+        <BigTile
+          label="CLASSES LEFT"
+          value={known ? String(left) : '-'}
+          sub={known ? 'no holidays' : remainingStatus === 'error' ? "couldn't load" : undefined}
+          box={leftBox}
+          loading={remainingStatus === 'loading' && !known}
+        />
+      </View>
+
+      {plan && plan.canReach && left > 0 ? <SplitBar must={plan.mustAttend} skip={plan.canSkip} /> : null}
+
       {remainingStatus === 'error' && (
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 12 }}>
-          <AlertTriangle size={15} color={colors.warnFg} style={{ marginTop: 2 }} />
-          <Text style={{ flex: 1, fontSize: 12.5, color: colors.warnFg }}>
+        <View style={styles.warnRow}>
+          <AlertTriangle size={14} color={colors.warnFg} style={{ marginTop: 2 }} />
+          <Text style={[styles.warnText, { color: colors.warnFg }]}>
             Couldn't load your upcoming classes{remainingMessage ? ` (${remainingMessage})` : ''}, so these predictions only use your current numbers.
           </Text>
         </View>
       )}
 
-      <View
-        style={{
-          marginTop: 14,
-          borderRadius: 14,
-          borderWidth: 1,
-          borderColor: vBox.borderColor,
-          backgroundColor: vBox.backgroundColor,
-          padding: 14,
-          flexDirection: 'row',
-          gap: 12,
-        }}
-      >
-        <VerdictIcon size={20} color={vBox.color} style={{ marginTop: 2 }} />
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 15, fontWeight: '600', color: vBox.color }}>{verdict.title}</Text>
-          <Text style={{ fontSize: 13.5, lineHeight: 19, color: vBox.color, marginTop: 3 }}>{verdict.text}</Text>
+      {/* Verdict */}
+      <View style={[styles.verdict, { borderColor: vBox.borderColor, backgroundColor: vBox.backgroundColor }]}>
+        <View style={[styles.verdictTile, { backgroundColor: colors.surface }]}>
+          <VerdictIcon size={16} color={vBox.color} />
+        </View>
+        <View style={styles.flex1}>
+          <Text style={[styles.verdictTitle, { color: vBox.color }]}>{verdict.title}</Text>
+          <Text style={[styles.verdictText, { color: vBox.color }]}>{verdict.text}</Text>
         </View>
       </View>
 
-      {plan && left > 0 && (
-        <View style={{ marginTop: 14, borderRadius: 14, backgroundColor: colors.inset, padding: 14 }}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <CalendarClock size={16} color={colors.accentSoft} />
-              <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink }}>The rest of the semester</Text>
-            </View>
-            <Text style={{ fontSize: 13, color: colors.muted }}>
-              {plural(left, 'class')} left, finishing between{' '}
-              <Text style={{ fontWeight: '700', color: colors.ink }}>{fmtPct(plan.worst)}</Text> and{' '}
-              <Text style={{ fontWeight: '700', color: colors.ink }}>{fmtPct(plan.best)}</Text>
-            </Text>
-          </View>
-          <Outlook plan={plan} now={now} t={t} />
-        </View>
-      )}
+      {/* Quick numbers */}
+      <View style={[styles.statsRow, { backgroundColor: colors.inset }]}>
+        <Stat first label="RIGHT NOW" value={fmtPct(now)} color={txt(nowTone)} />
+        <Stat label="COUNTED" value={String(a)} subValue={` of ${h}`} />
+        <Stat label="TARGET" value={`${t}%`} />
+      </View>
 
+      {/* Scenario */}
       {showSim && (
-        <View style={{ marginTop: 22 }}>
-          <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink, marginBottom: 8 }}>2. Try a scenario</Text>
+        <Fold
+          icon={SlidersHorizontal}
+          title="Try a scenario"
+          summary={`${mode === 'skip' ? 'Skip' : 'Attend'} ${count} → ${fmtPct(after)}`}
+          open={open.scenario}
+          onToggle={() => flip('scenario')}
+        >
+          <Segmented
+            value={mode}
+            onChange={setMode}
+            options={[
+              { key: 'skip', label: 'If I skip', icon: TrendingDown },
+              { key: 'attend', label: 'If I attend', icon: TrendingUp },
+            ]}
+          />
 
-          <View
-            style={{
-              alignSelf: 'flex-start',
-              flexDirection: 'row',
-              padding: 4,
-              borderRadius: 999,
-              backgroundColor: colors.inset,
-              borderWidth: 1,
-              borderColor: colors.line,
-              gap: 4,
-            }}
-          >
-            {[
-              { k: 'skip', l: 'If I skip', icon: TrendingDown },
-              { k: 'attend', l: 'If I attend', icon: TrendingUp },
-            ].map(({ k, l, icon: Icon }) => {
-              const on = mode === k;
-              return (
-                <Pressable
-                  key={k}
-                  onPress={() => setMode(k)}
-                  style={{
-                    height: 38,
-                    paddingHorizontal: 14,
-                    borderRadius: 999,
-                    backgroundColor: on ? colors.accent : 'transparent',
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 6,
-                  }}
-                >
-                  <Icon size={15} color={on ? '#fff' : colors.body} />
-                  <Text style={{ fontSize: 13.5, fontWeight: '600', color: on ? '#fff' : colors.body }}>{l}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14 }}>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                borderRadius: 999,
-                backgroundColor: colors.surface,
-                borderWidth: 1,
-                borderColor: colors.line,
-                padding: 4,
-              }}
-            >
+          {/* Stepper + quick picks: single row, never wraps */}
+          <View style={styles.stepperRow}>
+            <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.lineSoft }]}>
               <Pressable
                 onPress={() => setCountSafe(count - 1)}
                 disabled={count <= 1}
-                style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', opacity: count <= 1 ? 0.35 : 1 }}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="One fewer class"
+                style={({ pressed }) => [
+                  styles.stepBtn,
+                  { opacity: count <= 1 ? 0.35 : 1, backgroundColor: pressed ? colors.inset : 'transparent' },
+                ]}
               >
-                <Minus size={16} color={colors.ink} />
+                <Minus size={15} color={colors.ink} />
               </Pressable>
-              <Text style={{ minWidth: 84, textAlign: 'center', fontSize: 14, fontWeight: '600', color: colors.ink }}>
+              <Text numberOfLines={1} style={[styles.stepCount, { color: colors.ink }]}>
                 {plural(count, 'class')}
               </Text>
               <Pressable
                 onPress={() => setCountSafe(count + 1)}
                 disabled={count >= cap}
-                style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', opacity: count >= cap ? 0.35 : 1 }}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="One more class"
+                style={({ pressed }) => [
+                  styles.stepBtn,
+                  { opacity: count >= cap ? 0.35 : 1, backgroundColor: pressed ? colors.inset : 'transparent' },
+                ]}
               >
-                <Plus size={16} color={colors.ink} />
+                <Plus size={15} color={colors.ink} />
               </Pressable>
             </View>
-            <View style={{ flex: 1 }}>
-              <RangeSlider min={1} max={cap} step={1} value={count} disabled={cap === 1} onChange={setCountSafe} />
+            <View style={styles.quickRow}>
+              {[1, 2, 3, 5]
+                .filter((n) => n <= cap)
+                .map((n) => {
+                  const on = n === count;
+                  return (
+                    <Pressable
+                      key={n}
+                      onPress={() => setCountSafe(n)}
+                      hitSlop={4}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on }}
+                      style={[
+                        styles.quick,
+                        on
+                          ? { backgroundColor: colors.accent, borderColor: colors.accent }
+                          : { backgroundColor: colors.surface, borderColor: colors.lineSoft },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: on ? '#FFFFFF' : colors.body }}>{n}</Text>
+                    </Pressable>
+                  );
+                })}
             </View>
           </View>
 
+          <RangeSlider min={1} max={cap} step={1} value={count} disabled={cap === 1} onChange={setCountSafe} />
+
           {known && left > MAX && (
-            <Text style={{ fontSize: 12, color: colors.muted, marginTop: 6 }}>
-              Scenarios go up to {MAX} classes. Your whole semester outlook is shown above.
+            <Text style={[styles.smallText, { color: colors.muted }]}>
+              Scenarios go up to {MAX} classes. See the whole-semester outlook below.
             </Text>
           )}
 
-          <View style={{ marginTop: 14, borderRadius: 14, backgroundColor: colors.inset, padding: 16 }}>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>
-              <View>
-                <Text style={{ fontSize: 12.5, color: colors.muted }}>Before</Text>
-                <Text style={{ fontSize: 26, fontWeight: '700', color: colors.ink }}>{fmtPct(now)}</Text>
+          {/* Result card */}
+          <View style={[styles.result, { backgroundColor: colors.surface, borderColor: palette.box[afterTone]?.borderColor || colors.lineSoft }]}>
+            <View style={styles.resultTop}>
+              <View style={styles.resultCol}>
+                <Text style={[styles.eyebrow, { color: colors.muted }]}>BEFORE</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.resultBig, { color: colors.muted }]}>
+                  {fmtPct(now)}
+                </Text>
               </View>
-              <ArrowRight size={20} color={colors.faint} />
-              <View>
-                <Text style={{ fontSize: 12.5, color: colors.muted }}>After</Text>
-                <Text style={{ fontSize: 26, fontWeight: '700', color: palette.text[afterTone] || colors.ink }}>{fmtPct(after)}</Text>
+              <ArrowRight size={16} color={colors.faint} />
+              <View style={styles.resultCol}>
+                <Text style={[styles.eyebrow, { color: colors.muted }]}>AFTER</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.resultBig, { color: txt(afterTone) }]}>
+                  {fmtPct(after)}
+                </Text>
               </View>
               {delta != null && (
-                <Badge tone={delta < 0 ? 'red' : delta > 0 ? 'green' : 'neutral'}>
-                  {delta > 0 ? '+' : ''}
-                  {round1(delta)} pts
-                </Badge>
+                <View style={styles.deltaWrap}>
+                  <Badge tone={delta < 0 ? 'red' : delta > 0 ? 'green' : 'neutral'}>
+                    {delta > 0 ? '+' : ''}
+                    {round1(delta)} pts
+                  </Badge>
+                </View>
               )}
             </View>
 
-            <View style={{ marginTop: 14 }}>
+            <View style={{ marginTop: 10 }}>
               <ProgressBar value={after || 0} target={t} />
-              <Text style={{ fontSize: 12, color: colors.muted, marginTop: 6 }}>The dark tick marks your {t}% target.</Text>
+              <Text style={[styles.smallText, { color: colors.muted, marginTop: 5 }]}>
+                {after >= t
+                  ? `${round1(after - t)} points above your ${t}% target (dark tick)`
+                  : `${round1(t - after)} points below your ${t}% target (dark tick)`}
+              </Text>
             </View>
 
-            <Text style={{ fontSize: 14, color: colors.ink, marginTop: 12, lineHeight: 20 }}>
+            {planAfter ? (
+              left - count === 0 ? (
+                <Text style={[styles.resultSub, { color: colors.body }]}>That would use up every remaining class.</Text>
+              ) : planAfter.canReach ? (
+                <View style={styles.afterRow}>
+                  <View style={[styles.afterCell, { backgroundColor: colors.inset }]}>
+                    <Text numberOfLines={1} style={[styles.afterVal, { color: colors.ink }]}>{left - count}</Text>
+                    <Text numberOfLines={1} style={[styles.smallText, { color: colors.muted }]}>left after</Text>
+                  </View>
+                  <View style={[styles.afterCell, { backgroundColor: colors.inset }]}>
+                    <Text numberOfLines={1} style={[styles.afterVal, { color: colors.accent }]}>{planAfter.mustAttend}</Text>
+                    <Text numberOfLines={1} style={[styles.smallText, { color: colors.muted }]}>must attend</Text>
+                  </View>
+                  <View style={[styles.afterCell, { backgroundColor: colors.inset }]}>
+                    <Text numberOfLines={1} style={[styles.afterVal, { color: colors.okFg }]}>{planAfter.canSkip}</Text>
+                    <Text numberOfLines={1} style={[styles.smallText, { color: colors.muted }]}>can skip</Text>
+                  </View>
+                </View>
+              ) : (
+                <Text style={[styles.resultSub, { color: colors.badFg }]}>
+                  After that, even attending all {plural(left - count, 'remaining class')} would leave you at {fmtPct(planAfter.best)}, below {t}%.
+                </Text>
+              )
+            ) : null}
+
+            <Text style={[styles.resultSub, { color: colors.body }]}>
               {mode === 'skip'
-                ? `If you skip the next ${plural(count, 'class')}, you will have attended ${a} of ${h + count} = ${fmtPct(after)}. `
-                : `If you attend the next ${plural(count, 'class')}, you will have attended ${a + count} of ${h + count} = ${fmtPct(after)}. `}
-              {after >= t ? `That is ${round1(after - t)} points above your target.` : `That is ${round1(t - after)} points below your target.`}
+                ? `Skip the next ${plural(count, 'class')}: ${a} of ${h + count} attended.`
+                : `Attend the next ${plural(count, 'class')}: ${a + count} of ${h + count} attended.`}
             </Text>
-
-            {planAfter && (
-              <Text style={{ fontSize: 13, color: colors.body, marginTop: 6, lineHeight: 19 }}>
-                {left - count === 0
-                  ? 'That would use up every remaining class.'
-                  : planAfter.canReach
-                    ? `After that, ${plural(left - count, 'class')} would be left. You would need to attend ${planAfter.mustAttend} of them and could skip ${planAfter.canSkip}.`
-                    : `After that, even attending all ${plural(left - count, 'remaining class')} would leave you at ${fmtPct(planAfter.best)}, below ${t}%.`}
-              </Text>
-            )}
           </View>
 
-          <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink, marginTop: 18, marginBottom: 8 }}>
-            {mode === 'skip' ? 'What each extra skip costs' : 'How fast attending helps'}
-          </Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {strip.map(({ k, p, s }) => {
-              const b = palette.box[STATUS_META[s].tone];
-              const selected = k === count;
-              return (
-                <Pressable
-                  key={k}
-                  onPress={() => setCountSafe(k)}
-                  style={{
-                    width: '18.5%',
-                    borderRadius: 12,
-                    borderWidth: selected ? 2 : 1,
-                    borderColor: selected ? colors.accent : b.borderColor,
-                    backgroundColor: b.backgroundColor,
-                    paddingVertical: 8,
-                    alignItems: 'center',
-                  }}
-                >
-                  <Text style={{ fontSize: 11, color: b.color, opacity: 0.75 }}>{k}</Text>
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: b.color }}>{p == null ? '-' : `${Math.round(p)}%`}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 10 }}>
-            {[
-              { c: colors.okSolid, l: 'At or above target' },
-              { c: colors.warnSolid, l: 'Within 3 points of it' },
-              { c: colors.badSolid, l: 'Below target' },
-            ].map((it) => (
-              <View key={it.l} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: it.c }} />
-                <Text style={{ fontSize: 12, color: colors.muted }}>{it.l}</Text>
-              </View>
-            ))}
-          </View>
-        </View>
+          {/* Per-class strip */}
+          <Fold
+            flat
+            title={mode === 'skip' ? 'What each extra skip costs' : 'How fast attending helps'}
+            open={open.strip}
+            onToggle={() => flip('strip')}
+          >
+            <View style={styles.strip}>
+              {strip.map(({ k, p, s }) => {
+                const b = palette.box[STATUS_META[s].tone];
+                const selected = k === count;
+                return (
+                  <Pressable
+                    key={k}
+                    onPress={() => setCountSafe(k)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`${k} classes, ${p == null ? 'no value' : `${Math.round(p)} percent`}`}
+                    style={[
+                      styles.stripTile,
+                      {
+                        borderWidth: selected ? 2 : StyleSheet.hairlineWidth,
+                        borderColor: selected ? colors.accent : b.borderColor,
+                        backgroundColor: b.backgroundColor,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 10, color: b.color, opacity: 0.75 }}>{k}</Text>
+                    <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 12, fontWeight: '700', color: b.color }}>
+                      {p == null ? '-' : `${Math.round(p)}%`}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.legendRow}>
+              {[
+                { c: colors.okSolid, l: 'At or above target' },
+                { c: colors.warnSolid, l: 'Within 3 points' },
+                { c: colors.badSolid, l: 'Below target' },
+              ].map((it) => (
+                <View key={it.l} style={styles.legendItem}>
+                  <View style={[styles.sq, { backgroundColor: it.c, borderRadius: 4 }]} />
+                  <Text style={[styles.smallText, { color: colors.muted }]}>{it.l}</Text>
+                </View>
+              ))}
+            </View>
+          </Fold>
+        </Fold>
       )}
 
-      <Pressable
-        onPress={() => setHowOpen((v) => !v)}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 18, paddingVertical: 8 }}
-      >
-        <Info size={15} color={colors.accentSoft} />
-        <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accentSoft }}>How is this calculated?</Text>
-        <ChevronDown size={15} color={colors.accentSoft} style={{ transform: [{ rotate: howOpen ? '180deg' : '0deg' }] }} />
-      </Pressable>
-      {howOpen && (
-        <View style={{ gap: 6, marginTop: 6, paddingLeft: 6 }}>
-          {[
-            'Percentage = classes attended / classes held x 100. Counts are in class units, so a 2-unit lab counts twice.',
-            'Only classes marked present or absent are counted. Pending, excused and cancelled classes do not change your percentage.',
-            'Classes left = classes still pending from today to the end of the semester. Holidays and cancelled classes are already removed.',
-            'Best finish = you attend every class left. Worst finish = you skip every class left.',
-            'You must attend = the fewest of the classes left that still gets you to your target by the end. You can skip = the rest.',
-            'If a class you planned to skip is later cancelled, it will not count against you either way.',
-          ].map((line, i) => (
-            <Text key={i} style={{ fontSize: 13, color: colors.body, lineHeight: 19 }}>
-              • {line}
-            </Text>
+      {/* Rest of semester */}
+      {plan && left > 0 && (
+        <Fold
+          icon={CalendarClock}
+          title="Rest of the semester"
+          summary={`${fmtPct(plan.worst)} to ${fmtPct(plan.best)}`}
+          open={open.outlook}
+          onToggle={() => flip('outlook')}
+        >
+          <Text style={[styles.panelSub, { color: colors.muted }]}>
+            {plural(left, 'class')} left, finishing between{' '}
+            <Text style={{ fontWeight: '700', color: colors.ink }}>{fmtPct(plan.worst)}</Text> and{' '}
+            <Text style={{ fontWeight: '700', color: colors.ink }}>{fmtPct(plan.best)}</Text>
+          </Text>
+          <Outlook plan={plan} now={now} t={t} />
+        </Fold>
+      )}
+
+      {/* How it works */}
+      <Fold flat icon={Info} title="How is this calculated?" open={open.how} onToggle={() => flip('how')}>
+        <View style={{ gap: 7 }}>
+          {HOW_LINES.map((line, i) => (
+            <View key={i} style={styles.howRow}>
+              <View style={[styles.howDot, { backgroundColor: colors.brandDot }]} />
+              <Text style={[styles.howText, { color: colors.body }]}>{line}</Text>
+            </View>
           ))}
         </View>
-      )}
+      </Fold>
     </Card>
   );
 };
+
+const styles = StyleSheet.create({
+  card: { padding: 14, borderRadius: 22, gap: 10, overflow: 'hidden' },
+  flex1: { flex: 1, minWidth: 0 },
+  smallText: { fontSize: 11.5 },
+  eyebrow: { fontSize: 9.5, fontWeight: '700', letterSpacing: 0.7 },
+  sq: { width: 9, height: 9, borderRadius: 3 },
+
+  /* collapsible */
+  fold: { overflow: 'hidden' },
+  foldHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 12 },
+  foldTitle: { fontSize: 13.5, fontWeight: '700', flexShrink: 0, maxWidth: '70%' },
+  foldSummary: { flex: 1, minWidth: 0, fontSize: 12.5, textAlign: 'right' },
+  foldBody: { paddingHorizontal: 12, paddingBottom: 12, gap: 10 },
+
+  /* subject picker */
+  picker: { borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
+  pickerHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, paddingHorizontal: 12, paddingVertical: 8 },
+  pickerName: { fontSize: 15, fontWeight: '700', marginTop: 1 },
+  pickerRight: { alignItems: 'flex-end', flexShrink: 0, maxWidth: '40%' },
+  pickerPct: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3 },
+  pickerBody: { borderTopWidth: StyleSheet.hairlineWidth, padding: 6 },
+  pickerList: { maxHeight: 264 },
+  pickRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 12 },
+  pickDot: { width: 10, height: 10, borderRadius: 5, flexShrink: 0 },
+  pickName: { fontSize: 14, fontWeight: '600' },
+  pickPct: { fontSize: 14, fontWeight: '800', minWidth: 40, textAlign: 'right', flexShrink: 0 },
+
+  /* hero tiles */
+  bigRow: { flexDirection: 'row', gap: 8 },
+  bigTile: { flex: 1, minWidth: 0, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 7 },
+  bigLabel: { fontSize: 9.5, fontWeight: '700', letterSpacing: 0.7 },
+  bigLine: { flexDirection: 'row', alignItems: 'baseline', gap: 6, minWidth: 0 },
+  bigValue: { fontSize: 26, fontWeight: '800', letterSpacing: -0.6, lineHeight: 30, flexShrink: 0 },
+  bigSub: { flex: 1, minWidth: 0, fontSize: 11, opacity: 0.85 },
+  bigSkel: { height: 22, width: 40, borderRadius: 8, marginVertical: 4 },
+  split: { height: 8, borderRadius: 999, overflow: 'hidden', flexDirection: 'row', gap: 2 },
+  splitLegend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 2 },
+  legendRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 4, marginTop: 8 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+
+  warnRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  warnText: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 17 },
+
+  /* verdict */
+  verdict: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 10, flexDirection: 'row', gap: 10 },
+  verdictTile: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  verdictTitle: { fontSize: 14, fontWeight: '700' },
+  verdictText: { fontSize: 12.5, lineHeight: 17, marginTop: 2 },
+
+  /* stats row */
+  statsRow: { flexDirection: 'row', borderRadius: 14, paddingVertical: 9 },
+  stat: { flex: 1, minWidth: 0, paddingHorizontal: 12 },
+  statLabel: { fontSize: 9.5, fontWeight: '700', letterSpacing: 0.7 },
+  statValue: { fontSize: 17, fontWeight: '800', letterSpacing: -0.4, marginTop: 1 },
+  statSub: { fontSize: 12, fontWeight: '500', letterSpacing: 0 },
+
+  /* outlook */
+  panelSub: { fontSize: 13, lineHeight: 18 },
+  outWrap: { paddingHorizontal: 8 },
+  outTrack: { height: 10, borderRadius: 999, marginTop: 12, justifyContent: 'center' },
+  outScale: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 7 },
+
+  /* scenario */
+  stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stepper: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, padding: 2, flexShrink: 0 },
+  stepBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  stepCount: { minWidth: 64, textAlign: 'center', fontSize: 13, fontWeight: '700' },
+  quickRow: { flex: 1, minWidth: 0, flexDirection: 'row', justifyContent: 'flex-end', gap: 5 },
+  quick: { width: 32, height: 34, borderRadius: 11, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+
+  result: { borderRadius: 16, borderWidth: 1, padding: 12 },
+  resultTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  resultCol: { flexShrink: 1, minWidth: 0 },
+  resultBig: { fontSize: 24, fontWeight: '800', letterSpacing: -0.6 },
+  deltaWrap: { marginLeft: 'auto', flexShrink: 0 },
+  resultSub: { fontSize: 12.5, lineHeight: 18, marginTop: 8 },
+  afterRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  afterCell: { flex: 1, minWidth: 0, borderRadius: 12, paddingVertical: 8, paddingHorizontal: 4, alignItems: 'center' },
+  afterVal: { fontSize: 19, fontWeight: '800' },
+
+  strip: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 5, rowGap: 5 },
+  stripTile: { width: '17.6%', borderRadius: 10, paddingVertical: 5, paddingHorizontal: 2, alignItems: 'center', minHeight: 40 },
+
+  /* how it works */
+  howRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
+  howDot: { width: 5, height: 5, borderRadius: 3, marginTop: 7, flexShrink: 0 },
+  howText: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 18 },
+});
 
 export default AttendancePlanner;

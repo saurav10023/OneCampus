@@ -16,12 +16,14 @@ import {
 import { officialSchedulesApi, scheduleRolesApi, errMsg, toDateInput } from '@/api/endpoints';
 import { fromApiGroups, cleanGroups } from '@/lib/groups';
 import { Link, useParams } from '@/lib/router';
+import { usePullToRefresh } from '@/ScrollToTop';
 import { Alert, Badge, Button, Card, Field, PageSpinner, fmtDate } from '@/components/Ui';
 import { FormModal } from '@/components/FormKit';
 import ActionDialog from '@/components/ActionDialog';
 import GroupsEditor from '@/components/GroupsEditor';
 import SemesterMeter from '@/components/SemesterMeter';
 import ImportFromImages from '@/components/ImportFromImages';
+import { BetaBadge } from '@/components/ImportBetaWarning';
 import SubjectsPanel from './cr/SubjectsPanel';
 import OfficialRules from './cr/OfficialRules';
 import ItemsPanel from './cr/ItemsPanel';
@@ -150,6 +152,11 @@ const CRSchedule = () => {
     load();
   }, [load]);
 
+  usePullToRefresh(async () => {
+    await load();
+    setImportKey((k) => k + 1);
+  });
+
   const changed = () => setVersion((v) => v + 1);
 
   const openLife = (kind) => {
@@ -241,7 +248,9 @@ const CRSchedule = () => {
     }
   };
 
-  if (loading) return <PageSpinner />;
+  if (loading) {
+    return <PageSpinner label="Loading schedule" sub="Fetching subjects, rules, and updates…" />;
+  }
 
   if (!schedule) {
     return (
@@ -319,7 +328,8 @@ const CRSchedule = () => {
             </Button>
             <Button variant="glass" size="sm" onPress={() => setImportOpen(true)}>
               <ImagePlus size={14} color={colors.ink} />
-              <Text style={{ color: colors.ink, fontSize: 13, fontWeight: '600' }}>Import</Text>
+              <Text style={{ color: colors.ink, fontSize: 13, fontWeight: '600' }}>Import images</Text>
+              <BetaBadge />
             </Button>
             <Button variant="ghost" size="sm" onPress={() => openLife('archive')}>
               <Archive size={14} color={colors.body} />

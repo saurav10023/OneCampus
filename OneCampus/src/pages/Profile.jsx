@@ -1,26 +1,49 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { launchImageLibrary } from 'react-native-image-picker';
-import { Camera, GraduationCap, ShieldCheck, Trash2 } from 'lucide-react-native';
+import {
+  AtSign,
+  Building2,
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  GraduationCap,
+  Hash,
+  KeyRound,
+  Lock,
+  Mail,
+  Phone,
+  ShieldCheck,
+  Trash2,
+  User,
+  UserRound,
+} from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { useNavigate } from '@/lib/router';
+import { usePullToRefresh } from '@/ScrollToTop';
 import { changePassword } from '@/api/axios';
 import { profileApi, errMsg } from '@/api/endpoints';
-import { Alert, Badge, Button, Card, Field, Modal, PageHeader, fmtDate } from '@/components/Ui';
+import { Alert, Badge, Button, Card, Modal, fmtDate } from '@/components/Ui';
+import { AuthInput, FadeIn } from '@/components/AuthKit';
 import { useThemeTokens } from '@/styles/darkTheme';
 
+const BRANCHES = ['CSE', 'IT', 'ECE', 'EEE', 'ME', 'CE'];
+const SECTIONS = ['A', 'B', 'C', 'D'];
+
+// Text fields only. Branch and section are chip pickers below.
 const FIELDS = [
-  { name: 'fullName', label: 'Full name', type: 'text', placeholder: 'Your name', required: true },
-  { name: 'username', label: 'Username', type: 'text', placeholder: 'yourname', required: true },
-  { name: 'mobile', label: 'Mobile number', type: 'tel', placeholder: '9876543210', required: true, hint: '10-digit Indian mobile number' },
-  { name: 'email', label: 'Email', type: 'email', placeholder: 'you@college.edu' },
-  { name: 'branch', label: 'Branch', type: 'text', placeholder: 'CSE' },
-  { name: 'section', label: 'Section', type: 'text', placeholder: 'A' },
-  { name: 'rollNo', label: 'Roll number', type: 'text', placeholder: '2023UGCS001' },
+  { name: 'fullName', label: 'Full name', placeholder: 'Your name', icon: User, autoCapitalize: 'words' },
+  { name: 'username', label: 'Username', placeholder: 'yourname', icon: AtSign, autoCapitalize: 'none' },
+  { name: 'mobile', label: 'Mobile number', placeholder: '9876543210', icon: Phone, keyboardType: 'phone-pad', hint: '10-digit Indian mobile number' },
+  { name: 'email', label: 'Email', placeholder: 'you@college.edu', icon: Mail, keyboardType: 'email-address', autoCapitalize: 'none', optional: true },
+  { name: 'rollNo', label: 'Roll number', placeholder: '2023UGCS001', icon: Hash, autoCapitalize: 'characters', optional: true },
 ];
+const ALL_NAMES = [...FIELDS.map((f) => f.name), 'branch', 'section'];
 
 const fromUser = (u) =>
-  Object.fromEntries(FIELDS.map((f) => [f.name, u?.[f.name] != null ? String(u[f.name]) : '']));
+  Object.fromEntries(ALL_NAMES.map((n) => [n, u?.[n] != null ? String(u[n]) : '']));
 
 const avatarOf = (u) => (typeof u?.avatar === 'string' ? u.avatar : u?.avatar?.url) || '';
 
@@ -31,17 +54,100 @@ const roleLabel = {
   admin: 'Admin',
 };
 
+const strengthOf = (pw) => {
+  if (!pw) return { level: 0, label: '' };
+  if (pw.length < 8) return { level: 1, label: 'Too short' };
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(pw)).length;
+  if (pw.length >= 12 && kinds >= 3) return { level: 4, label: 'Strong' };
+  if (pw.length >= 10 || kinds >= 3) return { level: 3, label: 'Good' };
+  return { level: 2, label: 'Okay' };
+};
+
+const SectionHead = ({ icon: Icon, title, sub, tone = 'brand', right, colors }) => (
+  <View style={styles.sectionHead}>
+    <View
+      style={[
+        styles.headTile,
+        { backgroundColor: tone === 'bad' ? colors.inset : colors.brandBg },
+      ]}
+    >
+      <Icon size={18} color={tone === 'bad' ? colors.badIcon : colors.accent} />
+    </View>
+    <View style={styles.headMeta}>
+      <Text
+        style={[styles.secHeading, { color: tone === 'bad' ? colors.badFg : colors.ink }]}
+        numberOfLines={1}
+      >
+        {title}
+      </Text>
+      {sub ? (
+        <Text style={[styles.secSub, { color: colors.muted }]} numberOfLines={1}>
+          {sub}
+        </Text>
+      ) : null}
+    </View>
+    {right}
+  </View>
+);
+
+const Chip = ({ label, selected, onPress, colors, flex }) => (
+  <Pressable
+    onPress={onPress}
+    accessibilityRole="button"
+    accessibilityState={{ selected }}
+    accessibilityLabel={label}
+    style={({ pressed }) => [
+      styles.chip,
+      flex && { flex: 1, minWidth: 0 },
+      selected
+        ? { backgroundColor: colors.accent, borderColor: colors.accent }
+        : { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line },
+    ]}
+  >
+    {selected ? <Check size={14} color="#FFFFFF" /> : null}
+    <Text style={[styles.chipText, { color: selected ? '#FFFFFF' : colors.body }]}>{label}</Text>
+  </Pressable>
+);
+
+const Req = ({ ok, label, colors }) => (
+  <View style={styles.reqRow}>
+    <View
+      style={[
+        styles.reqDot,
+        ok
+          ? { backgroundColor: colors.okSolid }
+          : { backgroundColor: colors.inset, borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth },
+      ]}
+    >
+      {ok ? <Check size={11} color="#FFFFFF" /> : null}
+    </View>
+    <Text style={[styles.reqText, { color: ok ? colors.ink : colors.muted }]}>{label}</Text>
+  </View>
+);
+
 const Profile = () => {
   const { user, refreshUser, logout } = useAuth();
   const navigate = useNavigate();
   const { colors } = useThemeTokens();
+
+  usePullToRefresh(refreshUser);
 
   const base = useMemo(() => fromUser(user), [user]);
   const [form, setForm] = useState(base);
   const [avatarFile, setAvatarFile] = useState(null);
   const [removeAvatar, setRemoveAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [mobileTouched, setMobileTouched] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
+
+  const usernameRef = useRef(null);
+  const mobileRef = useRef(null);
+  const emailRef = useRef(null);
+  const rollRef = useRef(null);
+  const newPwRef = useRef(null);
+  const confirmPwRef = useRef(null);
+  const fieldRefs = { username: usernameRef, mobile: mobileRef, email: emailRef, rollNo: rollRef };
+  const fieldNext = { fullName: usernameRef, username: mobileRef, mobile: emailRef, email: rollRef };
 
   useEffect(() => {
     setForm(base);
@@ -51,7 +157,7 @@ const Profile = () => {
 
   const changes = useMemo(() => {
     const out = {};
-    FIELDS.forEach(({ name }) => {
+    ALL_NAMES.forEach((name) => {
       const v = (form[name] || '').trim();
       if (v !== base[name]) out[name] = v;
     });
@@ -59,6 +165,9 @@ const Profile = () => {
   }, [form, base]);
 
   const dirty = Object.keys(changes).length > 0 || Boolean(avatarFile) || removeAvatar;
+
+  const mobileDigits = (form.mobile || '').replace(/[\s-]/g, '').replace(/^(\+91|91)(?=\d{10}$)/, '');
+  const mobileBad = mobileTouched && form.mobile !== '' && !/^\d{10}$/.test(mobileDigits);
 
   const pickFile = async () => {
     try {
@@ -101,6 +210,7 @@ const Profile = () => {
     if ('mobile' in nextChanges) {
       const digits = nextChanges.mobile.replace(/[\s-]/g, '').replace(/^(\+91|91)(?=\d{10}$)/, '');
       if (!/^\d{10}$/.test(digits)) {
+        setMobileTouched(true);
         setMsg({ type: 'error', text: 'Enter a valid 10-digit mobile number.' });
         return;
       }
@@ -128,12 +238,22 @@ const Profile = () => {
     setForm(base);
     setAvatarFile(null);
     setRemoveAvatar(false);
+    setMobileTouched(false);
     setMsg({ type: '', text: '' });
   };
 
+  // Password
+  const [pwOpen, setPwOpen] = useState(false);
+  const [showPw, setShowPw] = useState(false);
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
   const [pwSaving, setPwSaving] = useState(false);
   const [pwMsg, setPwMsg] = useState({ type: '', text: '' });
+
+  const pwStrength = strengthOf(pw.next);
+  const pwLenOk = pw.next.length >= 8;
+  const pwMatchOk = pw.confirm !== '' && pw.next === pw.confirm;
+  const pwMismatch = pw.confirm !== '' && pw.next !== pw.confirm;
+  const strengthColors = [colors.track, colors.badSolid, colors.warnSolid, colors.okSolid, colors.okSolid];
 
   const savePassword = async () => {
     setPwMsg({ type: '', text: '' });
@@ -154,6 +274,8 @@ const Profile = () => {
     }
   };
 
+  // Delete
+  const [dangerOpen, setDangerOpen] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
   const [delConfirm, setDelConfirm] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -173,40 +295,114 @@ const Profile = () => {
 
   const shownAvatar = removeAvatar ? '' : avatarFile?.uri || avatarOf(user);
   const name = user?.fullName || user?.username || 'Student';
+  const hasPhoto = Boolean(avatarOf(user) || avatarFile) && !removeAvatar;
+
+  const eye = (
+    <Pressable
+      onPress={() => setShowPw((s) => !s)}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityLabel={showPw ? 'Hide passwords' : 'Show passwords'}
+      style={({ pressed }) => [styles.eyeBtn, pressed && { backgroundColor: colors.inset }]}
+    >
+      <Text style={[styles.eyeText, { color: colors.accent }]}>{showPw ? 'Hide' : 'Show'}</Text>
+    </Pressable>
+  );
+
+  // Branch / section: keep an unusual saved value selectable.
+  const branchOptions = form.branch && !BRANCHES.includes(form.branch) ? [...BRANCHES, form.branch] : BRANCHES;
+  const sectionOptions = form.section && !SECTIONS.includes(form.section) ? [...SECTIONS, form.section] : SECTIONS;
 
   return (
     <View style={styles.page}>
-      <PageHeader title="Your account" subtitle="Update your details, photo and password." />
+      <FadeIn>
+        <View style={styles.header}>
+          <Text style={[styles.title, { color: colors.ink }]}>Your account</Text>
+          <Text style={[styles.subtitle, { color: colors.muted }]}>
+            Update your details, photo and password.
+          </Text>
+        </View>
+      </FadeIn>
 
       <View style={styles.stack}>
-        <Card style={styles.card}>
-          <View style={styles.identityRow}>
-            <View style={styles.avatarWrap}>
-              {shownAvatar ? (
-                <Image
-                  source={{ uri: shownAvatar }}
-                  style={[styles.avatarImg, { borderColor: colors.line }]}
-                />
-              ) : (
-                <View style={[styles.avatarFallback, { backgroundColor: colors.accent }]}>
-                  <Text style={styles.avatarLetter}>{name.charAt(0).toUpperCase()}</Text>
-                </View>
-              )}
-              <TouchableOpacity
-                onPress={pickFile}
-                activeOpacity={0.8}
-                accessibilityLabel="Change photo"
-                style={[styles.camBtn, { backgroundColor: colors.ink, borderColor: colors.surface }]}
-              >
-                <Camera size={16} color={colors.surface} />
-              </TouchableOpacity>
+        {/* Identity */}
+        <FadeIn delay={50}>
+          <Card style={styles.identityCard}>
+            <View style={[styles.cover, { backgroundColor: colors.brandBg }]}>
+              <View pointerEvents="none" style={[styles.ring, styles.ringA, { borderColor: colors.brandRing }]} />
+              <View pointerEvents="none" style={[styles.ring, styles.ringB, { borderColor: colors.brandRing }]} />
+              <View pointerEvents="none" style={[styles.ring, styles.ringC, { borderColor: colors.brandRing }]} />
             </View>
 
-            <View style={styles.identityMeta}>
+            <View style={styles.identityBody}>
+              <View style={styles.avatarRow}>
+                <Pressable
+                  onPress={pickFile}
+                  accessibilityRole="button"
+                  accessibilityLabel="Change photo"
+                  style={styles.avatarWrap}
+                >
+                  {shownAvatar ? (
+                    <Image
+                      source={{ uri: shownAvatar }}
+                      style={[styles.avatarImg, { borderColor: colors.surface }]}
+                    />
+                  ) : (
+                    <View
+                      style={[
+                        styles.avatarFallback,
+                        { backgroundColor: colors.accent, borderColor: colors.surface },
+                      ]}
+                    >
+                      <Text style={styles.avatarLetter}>{name.charAt(0).toUpperCase()}</Text>
+                    </View>
+                  )}
+                  <View style={[styles.camBtn, { backgroundColor: colors.ink, borderColor: colors.surface }]}>
+                    <Camera size={15} color={colors.surface} />
+                  </View>
+                </Pressable>
+
+                <View style={styles.photoActions}>
+                  {hasPhoto ? (
+                    <Pressable
+                      onPress={() => {
+                        setAvatarFile(null);
+                        setRemoveAvatar(true);
+                      }}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.photoBtn,
+                        { borderColor: colors.line, backgroundColor: pressed ? colors.inset : colors.surface },
+                      ]}
+                    >
+                      <Text style={[styles.photoBtnText, { color: colors.badFg }]}>Remove photo</Text>
+                    </Pressable>
+                  ) : null}
+                  {removeAvatar ? (
+                    <Pressable
+                      onPress={() => setRemoveAvatar(false)}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.photoBtn,
+                        { borderColor: colors.line, backgroundColor: pressed ? colors.inset : colors.surface },
+                      ]}
+                    >
+                      <Text style={[styles.photoBtnText, { color: colors.accent }]}>Keep current photo</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+
               <Text style={[styles.nameText, { color: colors.ink }]} numberOfLines={1}>
                 {name}
               </Text>
               <Text style={[styles.handleText, { color: colors.muted }]}>@{user?.username}</Text>
+              {avatarFile ? (
+                <Text style={[styles.pendingText, { color: colors.brandFg }]}>
+                  New photo selected. Save to apply it.
+                </Text>
+              ) : null}
+
               <View style={styles.badges}>
                 <Badge tone="brand">{roleLabel[user?.role] || 'Student'}</Badge>
                 {user?.college ? (
@@ -217,158 +413,311 @@ const Profile = () => {
                 ) : null}
                 {user?.createdAt ? <Badge>Joined {fmtDate(user.createdAt)}</Badge> : null}
               </View>
-
-              {(avatarOf(user) || avatarFile) && !removeAvatar ? (
-                <TouchableOpacity
-                  onPress={() => {
-                    setAvatarFile(null);
-                    setRemoveAvatar(true);
-                  }}
-                  style={styles.photoLink}
-                >
-                  <Text style={[styles.removePhoto, { color: colors.badFg }]}>Remove photo</Text>
-                </TouchableOpacity>
-              ) : null}
-
-              {removeAvatar ? (
-                <TouchableOpacity onPress={() => setRemoveAvatar(false)} style={styles.photoLink}>
-                  <Text style={[styles.keepPhoto, { color: colors.accent }]}>Keep current photo</Text>
-                </TouchableOpacity>
-              ) : null}
             </View>
-          </View>
-        </Card>
+          </Card>
+        </FadeIn>
 
+        {/* Admin tools */}
         {user?.role === 'admin' ? (
+          <FadeIn delay={90}>
+            <Pressable
+              onPress={() => navigate('/admin/users')}
+              accessibilityRole="button"
+              accessibilityLabel="Open admin tools, manage users"
+              style={({ pressed }) => [
+                styles.adminRow,
+                { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line },
+              ]}
+            >
+              <View style={[styles.headTile, { backgroundColor: colors.accent }]}>
+                <ShieldCheck size={18} color="#FFFFFF" />
+              </View>
+              <View style={styles.headMeta}>
+                <Text style={[styles.secHeading, { color: colors.ink }]}>Admin tools</Text>
+                <Text style={[styles.secSub, { color: colors.muted }]} numberOfLines={1}>
+                  Users, roles, resets and access
+                </Text>
+              </View>
+              <ChevronRight size={18} color={colors.faint} />
+            </Pressable>
+          </FadeIn>
+        ) : null}
+
+        {/* Personal details */}
+        <FadeIn delay={130}>
           <Card style={styles.card}>
-            <View style={styles.adminRow}>
-              <View style={styles.adminLeft}>
-                <View style={[styles.adminIcon, { backgroundColor: colors.brandBg }]}>
-                  <ShieldCheck size={20} color={colors.accent} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.secHeading, { color: colors.ink }]}>Admin tools</Text>
-                  <Text style={[styles.secSub, { color: colors.muted }]}>
-                    Search users, change roles, reset passwords and manage account access.
+            <SectionHead
+              icon={UserRound}
+              title="Personal details"
+              sub="How you appear in OneCampus"
+              colors={colors}
+              right={
+                dirty ? (
+                  <View style={[styles.dirtyPill, { backgroundColor: colors.brandBg, borderColor: colors.brandLine }]}>
+                    <View style={[styles.dirtyDot, { backgroundColor: colors.accent }]} />
+                    <Text style={[styles.dirtyText, { color: colors.brandFg }]}>Unsaved</Text>
+                  </View>
+                ) : null
+              }
+            />
+
+            <View style={styles.formGap}>
+              {msg.text ? <Alert type={msg.type || 'info'}>{msg.text}</Alert> : null}
+
+              {/* College is fixed */}
+              <View style={styles.fieldWrap}>
+                <Text style={[styles.label, { color: colors.body }]}>College</Text>
+                <View style={[styles.lockedRow, { backgroundColor: colors.inset, borderColor: colors.line }]}>
+                  <View style={[styles.iconTile, { backgroundColor: colors.surface }]}>
+                    <Building2 size={16} color={colors.muted} />
+                  </View>
+                  <Text style={[styles.lockedText, { color: colors.body }]} numberOfLines={1}>
+                    {user?.college || 'Not set'}
                   </Text>
+                  <Lock size={14} color={colors.faint} />
+                </View>
+                <Text style={[styles.hintText, { color: colors.muted }]}>Your college cannot be changed here.</Text>
+              </View>
+
+              {FIELDS.map((f) => (
+                <AuthInput
+                  key={f.name}
+                  ref={fieldRefs[f.name]}
+                  label={f.label}
+                  optional={f.optional}
+                  icon={f.icon}
+                  placeholder={f.placeholder}
+                  hint={f.hint}
+                  value={form[f.name]}
+                  onChangeText={set(f.name)}
+                  onBlur={f.name === 'mobile' ? () => setMobileTouched(true) : undefined}
+                  autoCapitalize={f.autoCapitalize || 'none'}
+                  autoCorrect={false}
+                  keyboardType={f.keyboardType || 'default'}
+                  returnKeyType={f.name === 'rollNo' ? 'done' : 'next'}
+                  blurOnSubmit={f.name === 'rollNo'}
+                  onSubmitEditing={f.name === 'rollNo' ? undefined : () => fieldNext[f.name]?.current?.focus()}
+                  error={
+                    f.name === 'mobile' && mobileBad
+                      ? 'Enter a 10-digit mobile number, for example 9876543210.'
+                      : undefined
+                  }
+                />
+              ))}
+
+              <View style={styles.fieldWrap}>
+                <Text style={[styles.label, { color: colors.body }]}>Branch</Text>
+                <View style={styles.chipWrap}>
+                  {branchOptions.map((b) => (
+                    <Chip key={b} label={b} selected={form.branch === b} onPress={() => set('branch')(b)} colors={colors} />
+                  ))}
                 </View>
               </View>
-              <View style={styles.adminLink}>
-                <Button onPress={() => navigate('/admin/users')}>Manage users</Button>
+
+              <View style={styles.fieldWrap}>
+                <Text style={[styles.label, { color: colors.body }]}>Section</Text>
+                <View style={styles.sectionRow}>
+                  {sectionOptions.map((o) => (
+                    <Chip key={o} label={o} flex selected={form.section === o} onPress={() => set('section')(o)} colors={colors} />
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.actions}>
+                {dirty ? (
+                  <Pressable
+                    onPress={reset}
+                    disabled={saving}
+                    accessibilityRole="button"
+                    accessibilityLabel="Discard changes"
+                    style={({ pressed }) => [
+                      styles.secondaryBtn,
+                      { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line },
+                    ]}
+                  >
+                    <Text style={[styles.secondaryText, { color: colors.ink }]}>Discard</Text>
+                  </Pressable>
+                ) : null}
+                <Button onPress={saveProfile} loading={saving} disabled={!dirty} style={styles.primaryBtn}>
+                  <Text style={styles.primaryText}>Save changes</Text>
+                </Button>
               </View>
             </View>
           </Card>
-        ) : null}
+        </FadeIn>
 
-        <Card style={styles.card}>
-          <Text style={[styles.secHeading, { color: colors.ink }]}>Personal details</Text>
-          <Text style={[styles.secSub, { color: colors.muted, marginBottom: 14 }]}>
-            Your college cannot be changed here.
-          </Text>
-
-          <View style={styles.formGap}>
-            {msg.text ? <Alert type={msg.type || 'info'}>{msg.text}</Alert> : null}
-            <Field label="College" value={user?.college || ''} disabled readOnly />
-            {FIELDS.map((f) => (
-              <Field
-                key={f.name}
-                label={f.label}
-                type={f.type}
-                placeholder={f.placeholder}
-                hint={f.hint}
-                value={form[f.name]}
-                onChangeText={set(f.name)}
-                required={f.required}
-              />
-            ))}
-
-            <View style={styles.btnRow}>
-              <Button onPress={saveProfile} loading={saving} disabled={!dirty}>
-                Save changes
-              </Button>
-              {dirty ? (
-                <Button variant="ghost" onPress={reset} disabled={saving}>
-                  Discard
-                </Button>
-              ) : null}
-            </View>
-          </View>
-        </Card>
-
-        <Card style={styles.card}>
-          <Text style={[styles.secHeading, { color: colors.ink }]}>Change password</Text>
-          <Text style={[styles.secSub, { color: colors.muted, marginBottom: 14 }]}>
-            At least 8 characters. Your other devices will be signed out.
-          </Text>
-
-          <View style={styles.formGap}>
-            {pwMsg.text ? <Alert type={pwMsg.type || 'info'}>{pwMsg.text}</Alert> : null}
-            <Field
-              label="Current password"
-              type="password"
-              value={pw.current}
-              onChangeText={(v) => setPw({ ...pw, current: v })}
-              required
-            />
-            <Field
-              label="New password"
-              type="password"
-              value={pw.next}
-              onChangeText={(v) => setPw({ ...pw, next: v })}
-              required
-            />
-            <Field
-              label="Confirm new password"
-              type="password"
-              value={pw.confirm}
-              onChangeText={(v) => setPw({ ...pw, confirm: v })}
-              required
-            />
-            <View style={styles.btnRow}>
-              <Button onPress={savePassword} loading={pwSaving}>
-                Update password
-              </Button>
-            </View>
-          </View>
-        </Card>
-
-        <Card style={[styles.card, { borderColor: colors.badLine }]}>
-          <View style={styles.dangerHdr}>
-            <Trash2 size={18} color={colors.badFg} />
-            <Text style={[styles.secHeading, { color: colors.badFg }]}>Delete account</Text>
-          </View>
-          <Text style={[styles.secSub, { color: colors.muted, marginBottom: 14 }]}>
-            Your account is deactivated right away. If you log in again within the grace period, it is restored with your data.
-          </Text>
-          <View style={styles.btnRow}>
-            <Button
-              variant="danger"
-              onPress={() => {
-                setDelConfirm('');
-                setDelError('');
-                setDelOpen(true);
-              }}
+        {/* Security */}
+        <FadeIn delay={170}>
+          <Card style={styles.card}>
+            <Pressable
+              onPress={() => setPwOpen((o) => !o)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: pwOpen }}
+              accessibilityLabel="Change password"
+              style={styles.toggleRow}
             >
-              Delete my account
-            </Button>
-          </View>
-        </Card>
+              <SectionHead
+                icon={KeyRound}
+                title="Change password"
+                sub="Other devices will be signed out"
+                colors={colors}
+                right={
+                  pwOpen ? (
+                    <ChevronUp size={18} color={colors.faint} />
+                  ) : (
+                    <ChevronDown size={18} color={colors.faint} />
+                  )
+                }
+              />
+            </Pressable>
+
+            {pwOpen ? (
+              <FadeIn style={styles.formGap}>
+                {pwMsg.text ? <Alert type={pwMsg.type || 'info'}>{pwMsg.text}</Alert> : null}
+                <AuthInput
+                  label="Current password"
+                  icon={Lock}
+                  value={pw.current}
+                  onChangeText={(v) => setPw({ ...pw, current: v })}
+                  secureTextEntry={!showPw}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onSubmitEditing={() => newPwRef.current?.focus()}
+                  trailing={eye}
+                />
+                <View>
+                  <AuthInput
+                    ref={newPwRef}
+                    label="New password"
+                    icon={KeyRound}
+                    placeholder="At least 8 characters"
+                    value={pw.next}
+                    onChangeText={(v) => setPw({ ...pw, next: v })}
+                    secureTextEntry={!showPw}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    returnKeyType="next"
+                    blurOnSubmit={false}
+                    onSubmitEditing={() => confirmPwRef.current?.focus()}
+                  />
+                  {pw.next ? (
+                    <View style={styles.strengthWrap}>
+                      <View style={styles.strengthBars}>
+                        {[1, 2, 3, 4].map((n) => (
+                          <View
+                            key={n}
+                            style={[
+                              styles.strengthBar,
+                              { backgroundColor: n <= pwStrength.level ? strengthColors[pwStrength.level] : colors.track },
+                            ]}
+                          />
+                        ))}
+                      </View>
+                      <Text style={[styles.hintText, { color: colors.muted }]}>
+                        Password strength: {pwStrength.label}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+                <AuthInput
+                  ref={confirmPwRef}
+                  label="Confirm new password"
+                  icon={KeyRound}
+                  placeholder="Type it again"
+                  value={pw.confirm}
+                  onChangeText={(v) => setPw({ ...pw, confirm: v })}
+                  secureTextEntry={!showPw}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="go"
+                  onSubmitEditing={savePassword}
+                  error={pwMismatch ? "These passwords don't match yet." : undefined}
+                />
+                <View style={styles.reqs}>
+                  <Req ok={pwLenOk} label="At least 8 characters" colors={colors} />
+                  <Req ok={pwMatchOk} label="Both passwords match" colors={colors} />
+                </View>
+                <View style={styles.actions}>
+                  <Button onPress={savePassword} loading={pwSaving} style={styles.primaryBtn}>
+                    <Text style={styles.primaryText}>Update password</Text>
+                  </Button>
+                </View>
+              </FadeIn>
+            ) : null}
+          </Card>
+        </FadeIn>
+
+        {/* Danger zone */}
+        <FadeIn delay={210}>
+          <Card style={[styles.card, { borderColor: colors.badLine }]}>
+            <Pressable
+              onPress={() => setDangerOpen((o) => !o)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: dangerOpen }}
+              accessibilityLabel="Delete account options"
+              style={styles.toggleRow}
+            >
+              <SectionHead
+                icon={Trash2}
+                tone="bad"
+                title="Delete account"
+                sub="Deactivates it right away"
+                colors={colors}
+                right={
+                  dangerOpen ? (
+                    <ChevronUp size={18} color={colors.faint} />
+                  ) : (
+                    <ChevronDown size={18} color={colors.faint} />
+                  )
+                }
+              />
+            </Pressable>
+
+            {dangerOpen ? (
+              <FadeIn style={styles.formGap}>
+                <Text style={[styles.dangerText, { color: colors.body }]}>
+                  Your account is deactivated right away. If you log in again within the grace period, it is
+                  restored with your data.
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    setDelConfirm('');
+                    setDelError('');
+                    setDelOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete my account"
+                  style={({ pressed }) => [
+                    styles.dangerBtn,
+                    { borderColor: colors.badLine, backgroundColor: pressed ? colors.inset : colors.surface },
+                  ]}
+                >
+                  <Trash2 size={16} color={colors.badIcon} />
+                  <Text style={[styles.dangerBtnText, { color: colors.badFg }]}>Delete my account</Text>
+                </Pressable>
+              </FadeIn>
+            ) : null}
+          </Card>
+        </FadeIn>
       </View>
 
-      <Modal
-        open={delOpen}
-        onClose={() => !deleting && setDelOpen(false)}
-        title="Delete your account?"
-      >
+      <Modal open={delOpen} onClose={() => !deleting && setDelOpen(false)} title="Delete your account?">
         <View style={styles.formGap}>
-          <Text style={[styles.delPrompt, { color: colors.body }]}>
-            Type your username <Text style={{ fontWeight: '700', color: colors.ink }}>{user?.username}</Text> to confirm.
+          <Text style={[styles.dangerText, { color: colors.body }]}>
+            Type your username <Text style={{ fontWeight: '700', color: colors.ink }}>{user?.username}</Text> to
+            confirm.
           </Text>
           {delError ? <Alert type="error">{delError}</Alert> : null}
-          <Field
+          <AuthInput
+            label="Username"
+            icon={User}
             value={delConfirm}
             onChangeText={setDelConfirm}
             placeholder={user?.username}
+            autoCapitalize="none"
+            autoCorrect={false}
           />
           <View style={styles.btnRow}>
             <Button
@@ -392,131 +741,174 @@ const Profile = () => {
 const styles = StyleSheet.create({
   page: {
     width: '100%',
-    maxWidth: 760,
+    maxWidth: 640,
     alignSelf: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 20,
-  },
-  stack: {
-    gap: 14,
-  },
-  card: {
-    padding: 16,
-  },
-  identityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 28,
     gap: 16,
   },
-  avatarWrap: {
-    position: 'relative',
-    alignSelf: 'flex-start',
+  header: { gap: 4, paddingTop: 4 },
+  title: { fontSize: 26, fontWeight: '800', letterSpacing: -0.6 },
+  subtitle: { fontSize: 14.5, lineHeight: 21 },
+  stack: { gap: 14 },
+
+  identityCard: { padding: 0, borderRadius: 20, overflow: 'hidden' },
+  cover: { height: 92, overflow: 'hidden' },
+  ring: { position: 'absolute', borderWidth: 1.5, borderRadius: 999 },
+  ringA: { width: 170, height: 170, top: -70, right: -50, opacity: 0.7 },
+  ringB: { width: 110, height: 110, top: -30, right: 10, opacity: 0.5 },
+  ringC: { width: 80, height: 80, bottom: -30, left: 120, opacity: 0.4 },
+  identityBody: { paddingHorizontal: 18, paddingBottom: 18 },
+  avatarRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    marginTop: -44,
+    marginBottom: 12,
   },
-  avatarImg: {
-    width: 86,
-    height: 86,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
+  avatarWrap: { position: 'relative' },
+  avatarImg: { width: 88, height: 88, borderRadius: 44, borderWidth: 4 },
   avatarFallback: {
-    width: 86,
-    height: 86,
-    borderRadius: 999,
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    borderWidth: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarLetter: {
-    fontSize: 32,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
+  avatarLetter: { fontSize: 32, fontWeight: '800', color: '#FFFFFF' },
   camBtn: {
     position: 'absolute',
-    bottom: -2,
+    bottom: 0,
     right: -2,
-    width: 34,
-    height: 34,
-    borderRadius: 999,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  identityMeta: {
-    flex: 1,
-    minWidth: 0,
+  photoActions: { paddingBottom: 4 },
+  photoBtn: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  nameText: {
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  handleText: {
-    fontSize: 13.5,
-    marginTop: 2,
-  },
-  badges: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 10,
-  },
-  photoLink: {
-    marginTop: 10,
-    alignSelf: 'flex-start',
-  },
-  removePhoto: {
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  keepPhoto: {
-    fontSize: 13,
-    fontWeight: '500',
-  },
+  photoBtnText: { fontSize: 13, fontWeight: '600' },
+  nameText: { fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
+  handleText: { fontSize: 13.5, marginTop: 2 },
+  pendingText: { fontSize: 12.5, fontWeight: '600', marginTop: 8 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
+
   adminRow: {
-    gap: 12,
-  },
-  adminLeft: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 12,
+    minHeight: 64,
+    padding: 12,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  adminIcon: {
-    width: 40,
+
+  card: { padding: 16, borderRadius: 20, gap: 16 },
+  toggleRow: { minHeight: 44, justifyContent: 'center' },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
+  headTile: { width: 38, height: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  headMeta: { flex: 1, minWidth: 0 },
+  secHeading: { fontSize: 15.5, fontWeight: '700' },
+  secSub: { fontSize: 12, marginTop: 1 },
+
+  dirtyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 26,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  dirtyDot: { width: 6, height: 6, borderRadius: 3 },
+  dirtyText: { fontSize: 12, fontWeight: '700' },
+
+  formGap: { gap: 14 },
+  fieldWrap: { gap: 6 },
+  label: { fontSize: 13, fontWeight: '600' },
+  hintText: { fontSize: 12, marginTop: 2 },
+  lockedRow: {
+    height: 50,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingRight: 14,
+  },
+  iconTile: { width: 32, height: 32, borderRadius: 10, marginLeft: 8, alignItems: 'center', justifyContent: 'center' },
+  lockedText: { flex: 1, fontSize: 15 },
+
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  sectionRow: { flexDirection: 'row', gap: 8 },
+  chip: {
+    minHeight: 46,
+    minWidth: 64,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  chipText: { fontSize: 14.5, fontWeight: '700' },
+
+  actions: { flexDirection: 'row', gap: 10, marginTop: 2 },
+  primaryBtn: { flex: 1, height: 48, borderRadius: 14 },
+  primaryText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '700' },
+  secondaryBtn: {
+    height: 48,
+    paddingHorizontal: 18,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryText: { fontSize: 14.5, fontWeight: '600' },
+
+  eyeBtn: {
+    position: 'absolute',
+    right: 4,
     height: 40,
+    paddingHorizontal: 10,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  adminLink: {
-    alignSelf: 'flex-start',
-  },
-  secHeading: {
-    fontSize: 16.5,
-    fontWeight: '700',
-  },
-  secSub: {
-    fontSize: 13.5,
-    lineHeight: 19,
-    marginTop: 2,
-  },
-  formGap: {
-    gap: 12,
-  },
-  btnRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginTop: 4,
-  },
-  dangerHdr: {
+  eyeText: { fontSize: 13, fontWeight: '700' },
+
+  strengthWrap: { marginTop: 8, gap: 4 },
+  strengthBars: { flexDirection: 'row', gap: 6 },
+  strengthBar: { flex: 1, height: 5, borderRadius: 999 },
+  reqs: { gap: 8 },
+  reqRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  reqDot: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  reqText: { fontSize: 13, fontWeight: '500' },
+
+  dangerText: { fontSize: 13.5, lineHeight: 20 },
+  dangerBtn: {
+    height: 48,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
-    marginBottom: 4,
   },
-  delPrompt: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
+  dangerBtnText: { fontSize: 14.5, fontWeight: '700' },
+  btnRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 },
 });
 
 export default Profile;

@@ -4,33 +4,16 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Layers, LayoutDashboard, Megaphone, Moon, RefreshCw, Sun, Sunrise, Sunset } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { Link, Navigate } from '@/lib/router';
+import { usePullToRefresh } from '@/ScrollToTop';
 import { useRemainingClasses } from '@/lib/useRemainingClasses';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { Card, ROUTES, fmtLong, greeting, toIso } from '@/components/home/Shared';
 import { useLive } from '@/components/home/useHomeData';
 import DashboardView from '@/components/home/DashboardView';
+import HomeLoader from '@/components/home/HomeLoader';
 import Landing from '@/components/home/Landing';
 
 const HAIR = StyleSheet.hairlineWidth;
-
-const Skeleton = ({ colors }) => (
-  <View style={{ gap: 12 }}>
-    {[48, 120, 220, 120].map((h, i) => (
-      <View
-        key={i}
-        style={{
-          height: h,
-          width: i === 0 ? 220 : undefined,
-          borderRadius: i === 0 ? 14 : 18,
-          backgroundColor: colors.surface,
-          borderWidth: HAIR,
-          borderColor: colors.line,
-          opacity: 1 - i * 0.18,
-        }}
-      />
-    ))}
-  </View>
-);
 
 const DayIcon = ({ color }) => {
   const h = new Date().getHours();
@@ -71,6 +54,7 @@ const LiveHome = ({ user }) => {
 
   const { reload } = live;
   useFocusEffect(useCallback(() => { reload(); }, [reload]));
+  usePullToRefresh(reload);
 
   if (live.noSetup) {
     return <Navigate to={live.redirectTo || (live.hasSetups ? '/setups' : '/onboarding/setup')} replace />;
@@ -131,7 +115,7 @@ const LiveHome = ({ user }) => {
         </View>
       </View>
 
-      {live.loading && !vm ? <Skeleton colors={colors} /> : null}
+      {live.loading && !vm ? <HomeLoader /> : null}
 
       {live.error ? (
         <Card style={{ padding: 16, gap: 10, borderColor: colors.badLine, backgroundColor: colors.badBg }}>
@@ -161,11 +145,10 @@ const LiveHome = ({ user }) => {
 
 export default function Home() {
   const { user, loading } = useAuth();
-  const { colors } = useThemeTokens();
 
   return (
     <View style={s.page}>
-      {user ? <LiveHome key={user._id} user={user} /> : loading ? <Skeleton colors={colors} /> : <Landing />}
+      {user ? <LiveHome key={user._id} user={user} /> : loading ? <HomeLoader mode="session" /> : <Landing />}
     </View>
   );
 }

@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { ArrowRight, CalendarRange, Check, CheckCircle2, Link2, Unlink } from 'lucide-react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ArrowRight, CalendarRange, Check, CheckCircle2, ChevronDown, ChevronUp, GraduationCap, Link2, RefreshCw, Unlink } from 'lucide-react-native';
 import { officialApi, errMsg } from '@/api/endpoints';
 import { Alert, Button, Card, Checkbox, EmptyState, Modal, PageSpinner, Summary, Warnings } from './Ui';
+import { Chip, GroupLabel } from './FormKit';
 import { useThemeTokens } from '@/styles/darkTheme';
 
 const idOf = (s) => s?._id || s?.id;
-const titleOf = (s) =>
-  [s.branch, s.section && `Section ${s.section}`, s.semesterLabel, s.academicYear].filter(Boolean).join(' - ') ||
-  'Official schedule';
+const classOf = (s) => [s.branch, s.section && `Section ${s.section}`].filter(Boolean).join(', ') || 'Official schedule';
+const termOf = (s) => [s.semesterLabel, s.academicYear].filter(Boolean).join(', ');
 
 const fmt = (s) => {
   if (!s) return '';
@@ -21,93 +21,73 @@ const fmt = (s) => {
 };
 const rangeText = (a, b) => (a && b ? `${fmt(a)} to ${fmt(b)}` : a ? `From ${fmt(a)}` : b ? `Until ${fmt(b)}` : '');
 
-const STEPS = ['Select schedule', 'Preview changes', 'Confirm and join'];
-
-const StepIndicator = ({ current }) => {
+const SecondaryButton = ({ onPress, disabled, loading, children, icon: Icon, style }) => {
   const { colors } = useThemeTokens();
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-      {STEPS.map((label, i) => {
-        const done = i < current;
-        const active = i === current;
-        return (
-          <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <View
-              style={{
-                width: 24,
-                height: 24,
-                borderRadius: 12,
-                backgroundColor: done || active ? colors.accent : colors.track,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {done ? (
-                <Check size={13} color="#FFFFFF" />
-              ) : (
-                <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#FFFFFF' : colors.muted }}>{i + 1}</Text>
-              )}
-            </View>
-            <Text style={{ fontSize: 13, fontWeight: active ? '600' : '400', color: active ? colors.ink : colors.muted }}>
-              {label}
-            </Text>
-          </View>
-        );
-      })}
-    </View>
+    <Pressable
+      onPress={onPress}
+      disabled={disabled || loading}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.secondaryBtn,
+        { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line, opacity: disabled ? 0.5 : 1 },
+        style,
+      ]}
+    >
+      {loading ? (
+        <ActivityIndicator size="small" color={colors.accent} />
+      ) : (
+        <>
+          {Icon ? <Icon size={15} color={colors.ink} /> : null}
+          <Text style={[styles.secondaryText, { color: colors.ink }]}>{children}</Text>
+        </>
+      )}
+    </Pressable>
   );
 };
 
-const SectionLabel = ({ children, hint }) => {
+// Icon tile, title and one supporting line.
+const Head = ({ icon: Icon, bg, fg, title, text }) => {
   const { colors } = useThemeTokens();
   return (
-    <View style={{ marginBottom: 8 }}>
-      <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink }}>{children}</Text>
-      {hint ? <Text style={{ fontSize: 13, color: colors.muted, marginTop: 2 }}>{hint}</Text> : null}
+    <View style={styles.rowCenter}>
+      <View style={[styles.tile, { backgroundColor: bg }]}>
+        <Icon size={18} color={fg} />
+      </View>
+      <View style={styles.flex}>
+        <Text style={[styles.title, { color: colors.ink }]}>{title}</Text>
+        {text ? <Text style={[styles.sub, { color: colors.muted }]}>{text}</Text> : null}
+      </View>
     </View>
   );
 };
 
 const DatesPanel = ({ change, schedule }) => {
   const { colors } = useThemeTokens();
-  const scheduleHasDates = Boolean(schedule?.semesterStart || schedule?.semesterEnd);
+  const hasDates = Boolean(schedule?.semesterStart || schedule?.semesterEnd);
 
   if (!change) {
     return (
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, borderRadius: 14, backgroundColor: colors.inset, padding: 14 }}>
-        <CalendarRange size={20} color={colors.muted} style={{ marginTop: 2 }} />
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink }}>Semester dates stay the same</Text>
-          <Text style={{ fontSize: 13, color: colors.muted, marginTop: 2 }}>
-            {scheduleHasDates ? 'Your dates already match the official schedule.' : 'The official schedule has no dates set, so yours are kept.'}
-          </Text>
-        </View>
+      <View style={[styles.panel, { backgroundColor: colors.inset }]}>
+        <Text style={[styles.panelTitle, { color: colors.ink }]}>Semester dates stay the same</Text>
+        <Text style={[styles.sub, { color: colors.muted }]}>
+          {hasDates ? 'Your dates already match the official schedule.' : 'The official schedule has no dates set, so yours are kept.'}
+        </Text>
       </View>
     );
   }
 
   return (
-    <View style={{ borderRadius: 14, backgroundColor: colors.brandBg, borderWidth: 1, borderColor: colors.brandLine, padding: 14, gap: 10 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <CalendarRange size={18} color={colors.accentSoft} />
-        <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink }}>Your semester dates will change</Text>
-      </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-        <View style={{ borderRadius: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, paddingHorizontal: 10, paddingVertical: 6 }}>
-          <Text style={{ fontSize: 13, color: colors.muted, textDecorationLine: 'line-through' }}>
-            {rangeText(change.from?.startDate, change.from?.endDate)}
-          </Text>
-        </View>
-        <ArrowRight size={16} color={colors.accentSoft} />
-        <View style={{ borderRadius: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.brandLine, paddingHorizontal: 10, paddingVertical: 6 }}>
-          <Text style={{ fontSize: 13, fontWeight: '600', color: colors.ink }}>
-            {rangeText(change.to?.startDate, change.to?.endDate)}
-          </Text>
-        </View>
-      </View>
-      <Text style={{ fontSize: 12.5, color: colors.muted }}>
-        This follows the official schedule and happens only now, when you join. Your own classes are adjusted to fit.
+    <View style={[styles.panel, { backgroundColor: colors.brandBg }]}>
+      <Text style={[styles.panelTitle, { color: colors.ink }]}>Your semester dates will change</Text>
+      <Text style={[styles.dateOld, { color: colors.muted }]}>
+        {rangeText(change.from?.startDate, change.from?.endDate) || 'No dates set'}
       </Text>
+      <View style={styles.dateNewRow}>
+        <ArrowRight size={14} color={colors.accent} />
+        <Text style={[styles.dateNew, { color: colors.ink }]}>{rangeText(change.to?.startDate, change.to?.endDate)}</Text>
+      </View>
+      <Text style={[styles.sub, { color: colors.muted }]}>Applies only when you join. Your own classes are adjusted to fit.</Text>
       {change.classesLeftOut > 0 && (
         <Alert type="warning">
           {change.classesLeftOut} of your classes
@@ -125,7 +105,6 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
   const [error, setError] = useState('');
   const [status, setStatus] = useState(null);
   const [schedules, setSchedules] = useState([]);
-
   const [selected, setSelected] = useState(null);
   const [groups, setGroups] = useState([]);
   const [preview, setPreview] = useState(null);
@@ -133,13 +112,17 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
   const [busy, setBusy] = useState('');
   const [result, setResult] = useState(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [showChanges, setShowChanges] = useState(false);
 
   const load = useCallback(async () => {
     setError('');
     const [st, list] = await Promise.allSettled([officialApi.status(setupId), officialApi.listJoinable(setupId)]);
     setStatus(st.status === 'fulfilled' ? st.value : null);
-    if (list.status === 'fulfilled') setSchedules(list.value);
-    else setError(errMsg(list.reason, "We couldn't load the official schedules. Please refresh and try again."));
+    if (list.status === 'fulfilled') {
+      setSchedules(list.value);
+      // With only one schedule there is nothing to choose, so open it.
+      if (list.value.length === 1) setSelected((cur) => cur || list.value[0]);
+    } else setError(errMsg(list.reason, "We couldn't load the official schedules. Please refresh and try again."));
     setLoading(false);
   }, [setupId]);
 
@@ -163,18 +146,23 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
   const joinedSetup = result?.setup;
   const joinedSummary = result?.summary;
 
-  const choose = (s) => {
-    setSelected(s);
-    setGroups([]);
+  const resetPreview = () => {
     setPreview(null);
     setConfirmed(false);
+    setShowChanges(false);
+  };
+
+  const choose = (s) => {
+    if (idOf(s) === idOf(selected)) return;
+    setSelected(s);
+    setGroups([]);
+    resetPreview();
     setResult(null);
     setError('');
   };
 
   const toggleGroup = (key) => {
-    setPreview(null);
-    setConfirmed(false);
+    resetPreview();
     setGroups((g) => (g.includes(key) ? g.filter((x) => x !== key) : [...g, key]));
   };
 
@@ -204,8 +192,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
         return;
       }
       setResult(data);
-      setPreview(null);
-      setConfirmed(false);
+      resetPreview();
       await load();
     } catch (e) {
       setError(errMsg(e, "We couldn't join this schedule. Please try again."));
@@ -221,8 +208,8 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
       await officialApi.leave(setupId, {});
       setLeaveOpen(false);
       setSelected(null);
-      setPreview(null);
-      setConfirmed(false);
+      setGroups([]);
+      resetPreview();
       setResult(null);
       await load();
     } catch (e) {
@@ -235,75 +222,133 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
 
   if (loading) return <PageSpinner />;
 
-  const step = !selected ? 0 : !preview ? 1 : 2;
-  const joinHint = !preview
-    ? 'Tap Preview first to see what will change.'
-    : !confirmed
-      ? 'Tick the box above to enable Join.'
-      : '';
+  const details = (s) => (
+    <View style={[styles.details, { borderTopColor: colors.line }]}>
+      {Array.isArray(s.groups) && s.groups.length > 0 && (
+        <View style={{ gap: 8 }}>
+          <GroupLabel>Your lab batch or elective group</GroupLabel>
+          <Text style={[styles.sub, { color: colors.muted }]}>Select all that apply, or skip.</Text>
+          <View style={styles.chipWrap}>
+            {s.groups.map((g, i) => (
+              <Chip
+                key={g.key || i}
+                label={g.label || g.key}
+                minWidth={0}
+                selected={groups.includes(g.key)}
+                disabled={Boolean(busy)}
+                onPress={() => toggleGroup(g.key)}
+              />
+            ))}
+          </View>
+        </View>
+      )}
+
+      {preview ? (
+        <>
+          <View style={[styles.changes, { borderColor: colors.line }]}>
+            <Pressable
+              onPress={() => setShowChanges((v) => !v)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showChanges }}
+              style={({ pressed }) => [styles.changesHead, pressed && { backgroundColor: colors.inset }]}
+            >
+              <View style={styles.flex}>
+                <Text style={[styles.panelTitle, { color: colors.ink }]}>What changes</Text>
+                <Text style={[styles.sub, { color: dateChange?.classesLeftOut > 0 ? colors.badFg : colors.muted }]}>
+                  {dateChange
+                    ? `New semester dates${dateChange.classesLeftOut > 0 ? `, ${dateChange.classesLeftOut} of your classes stop counting` : ''}`
+                    : 'Semester dates stay the same'}
+                </Text>
+              </View>
+              {showChanges ? <ChevronUp size={16} color={colors.faint} /> : <ChevronDown size={16} color={colors.faint} />}
+            </Pressable>
+            {showChanges && (
+              <View style={styles.changesBody}>
+                <DatesPanel change={dateChange} schedule={p?.schedule ?? s} />
+                <Warnings data={preview} />
+                <Summary data={preview} />
+                <Pressable onPress={doPreview} disabled={readOnly || Boolean(busy)} accessibilityRole="button" style={styles.link}>
+                  {busy === 'preview' ? (
+                    <ActivityIndicator size="small" color={colors.accent} />
+                  ) : (
+                    <>
+                      <RefreshCw size={13} color={colors.accent} />
+                      <Text style={[styles.linkText, { color: colors.accent }]}>Refresh preview</Text>
+                    </>
+                  )}
+                </Pressable>
+              </View>
+            )}
+          </View>
+          <Checkbox
+            checked={confirmed}
+            onChange={setConfirmed}
+            label={`Cancel and lock the schedule's cancelled classes${dateChange ? ' and update my semester dates' : ''}.`}
+          />
+          <Button
+            loading={busy === 'join'}
+            onPress={doJoin}
+            disabled={readOnly || !confirmed || Boolean(busy)}
+            style={styles.primaryBtn}
+          >
+            Join schedule
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button loading={busy === 'preview'} onPress={doPreview} disabled={readOnly || Boolean(busy)} style={styles.primaryBtn}>
+            Preview changes
+          </Button>
+          <Text style={[styles.hint, { color: colors.muted }]}>Nothing changes until you confirm.</Text>
+        </>
+      )}
+    </View>
+  );
 
   return (
-    <View style={{ gap: 16 }}>
+    <View style={styles.root}>
       <Alert type="error">{error}</Alert>
       {readOnly && <Alert type="info">You are in view-only mode, so joining or leaving a schedule is turned off.</Alert>}
 
-      {result && (
-        <Card style={{ padding: 16, gap: 14 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: colors.okBg, alignItems: 'center', justifyContent: 'center' }}>
-              <CheckCircle2 size={20} color={colors.okIcon} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>You have joined the official schedule</Text>
-              <Text style={{ fontSize: 13, color: colors.muted }}>These subjects and classes were added to your setup.</Text>
-            </View>
-          </View>
+      {(result || linked) && (
+        <Card style={styles.card}>
+          <Head
+            icon={result ? CheckCircle2 : Link2}
+            bg={colors.okBg}
+            fg={colors.okIcon}
+            title={result ? 'You joined the official schedule' : 'You are on an official schedule'}
+            text={
+              result ? 'Its subjects and classes were added to your setup.' : 'Changes from your CR appear in your setup automatically.'
+            }
+          />
 
           {joinedSetup?.startDate && joinedSetup?.endDate && (
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, borderRadius: 12, backgroundColor: colors.inset, padding: 14 }}>
-              <CalendarRange size={18} color={colors.accentSoft} style={{ marginTop: 2 }} />
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink }}>
-                  {joinedSummary?.datesChanged ? 'Semester dates updated' : 'Semester dates'}
+            <View style={[styles.panel, { backgroundColor: colors.inset }]}>
+              <Text style={[styles.panelTitle, { color: colors.ink }]}>
+                {joinedSummary?.datesChanged ? 'Semester dates updated' : 'Semester dates'}
+              </Text>
+              <Text style={[styles.sub, { color: colors.body }]}>{rangeText(joinedSetup.startDate, joinedSetup.endDate)}</Text>
+              {joinedSummary?.classesLeftOut > 0 && (
+                <Text style={[styles.sub, { color: colors.muted }]}>
+                  {joinedSummary.classesLeftOut} of your classes fall outside these dates and no longer count. Their marks are kept.
                 </Text>
-                <Text style={{ fontSize: 13.5, color: colors.body, marginTop: 2 }}>
-                  {rangeText(joinedSetup.startDate, joinedSetup.endDate)}
-                </Text>
-                {joinedSummary?.classesLeftOut > 0 && (
-                  <Text style={{ fontSize: 12.5, color: colors.muted, marginTop: 4 }}>
-                    {joinedSummary.classesLeftOut} of your classes fall outside these dates and no longer count. Their marks are kept.
-                  </Text>
-                )}
-              </View>
+              )}
             </View>
           )}
 
-          <Warnings data={result} />
-          <Summary data={result} />
-          {onJoined && <Button onPress={() => onJoined(result)}>Continue</Button>}
-        </Card>
-      )}
+          {result ? <Warnings data={result} /> : null}
+          <Summary data={result || status} />
 
-      {linked && (
-        <Card style={{ padding: 16, gap: 14 }}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 200 }}>
-              <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: colors.okBg, alignItems: 'center', justifyContent: 'center' }}>
-                <Link2 size={20} color={colors.okIcon} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>You are on an official schedule</Text>
-                <Text style={{ fontSize: 13, color: colors.muted }}>Changes made by your CR will appear in your setup automatically.</Text>
-              </View>
-            </View>
-            {!readOnly && (
-              <Button variant="glass" size="sm" onPress={() => setLeaveOpen(true)}>
-                <Unlink size={15} color={colors.ink} />
-                Leave schedule
-              </Button>
-            )}
-          </View>
-          <Summary data={status} />
+          {result && onJoined && (
+            <Button onPress={() => onJoined(result)} style={styles.primaryBtn}>
+              Continue
+            </Button>
+          )}
+          {linked && !readOnly && (
+            <SecondaryButton icon={Unlink} onPress={() => setLeaveOpen(true)}>
+              Leave schedule
+            </SecondaryButton>
+          )}
         </Card>
       )}
 
@@ -315,137 +360,61 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
       )}
 
       {!linked && schedules.length > 0 && (
-        <View style={{ gap: 14 }}>
-          <View style={{ gap: 12 }}>
-            <Text style={{ fontSize: 14, color: colors.muted, lineHeight: 20 }}>
-              Your CR has published a schedule for your class. Join it to get all your subjects and classes added at once, and your semester dates set to
-              the official ones. Later updates from your CR sync into your setup automatically.
-            </Text>
-            <StepIndicator current={step} />
-          </View>
+        <View style={{ gap: 10 }}>
+          <Text style={[styles.intro, { color: colors.muted }]}>
+            Join your CR's schedule to add all subjects and classes at once and use the official semester dates. Later updates sync automatically.
+          </Text>
 
-          <View style={{ gap: 10 }}>
-            {schedules.map((s) => {
-              const on = idOf(s) === idOf(selected);
-              const dates = rangeText(s.semesterStart, s.semesterEnd);
-              return (
+          {schedules.map((s) => {
+            const on = idOf(s) === idOf(selected);
+            const dates = rangeText(s.semesterStart, s.semesterEnd);
+            return (
+              <View
+                key={idOf(s)}
+                style={[styles.scheduleCard, { backgroundColor: colors.surface, borderColor: on ? colors.accent : colors.line }]}
+              >
                 <Pressable
-                  key={idOf(s)}
                   onPress={() => choose(s)}
-                  style={{
-                    borderRadius: 16,
-                    padding: 16,
-                    borderWidth: 1,
-                    borderColor: on ? colors.brandLine : colors.line,
-                    backgroundColor: on ? colors.brandBg : colors.surface,
-                  }}
+                  disabled={Boolean(busy)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: on }}
+                  accessibilityLabel={`${classOf(s)}, ${termOf(s)}`}
+                  style={({ pressed }) => [styles.scheduleHead, pressed && { backgroundColor: colors.inset }]}
                 >
-                  <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 15.5, fontWeight: '600', color: colors.ink }}>{titleOf(s)}</Text>
-                      {s.college ? <Text style={{ fontSize: 13, color: colors.muted, marginTop: 2 }}>{s.college}</Text> : null}
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
-                        <CalendarRange size={14} color={colors.muted} />
-                        <Text style={{ fontSize: 12.5, color: colors.muted, flex: 1 }}>
-                          {dates ? `Semester ${dates}` : 'No semester dates set. Yours stay as they are.'}
-                        </Text>
-                      </View>
+                  <View style={[styles.tile, { backgroundColor: on ? colors.accent : colors.inset }]}>
+                    <GraduationCap size={18} color={on ? '#FFFFFF' : colors.body} />
+                  </View>
+                  <View style={styles.flex}>
+                    <Text style={[styles.title, { color: colors.ink }]}>{classOf(s)}</Text>
+                    <Text style={[styles.sub, { color: colors.body }]}>{[termOf(s), s.college].filter(Boolean).join(', ')}</Text>
+                    <View style={styles.dateLineRow}>
+                      <CalendarRange size={12} color={colors.muted} />
+                      <Text style={[styles.hintLeft, { color: colors.muted }]}>{dates || 'No dates set, yours stay'}</Text>
                     </View>
-                    {on && (
-                      <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
-                        <Check size={14} color="#FFFFFF" />
-                      </View>
-                    )}
+                  </View>
+                  <View style={[styles.radio, { borderColor: on ? colors.accent : colors.line }, on && { backgroundColor: colors.accent }]}>
+                    {on ? <Check size={12} color="#FFFFFF" /> : null}
                   </View>
                 </Pressable>
-              );
-            })}
-          </View>
-
-          {selected && (
-            <Card style={{ padding: 16, gap: 16 }}>
-              {Array.isArray(selected.groups) && selected.groups.length > 0 && (
-                <View>
-                  <SectionLabel hint="Select every batch or group you belong to. You can skip this if none apply.">
-                    Your lab batch or elective group
-                  </SectionLabel>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {selected.groups.map((g, i) => {
-                      const on = groups.includes(g.key);
-                      return (
-                        <Pressable
-                          key={g.key || i}
-                          onPress={() => toggleGroup(g.key)}
-                          style={{
-                            minHeight: 40,
-                            paddingHorizontal: 16,
-                            paddingVertical: 8,
-                            borderRadius: 999,
-                            borderWidth: 1,
-                            borderColor: on ? colors.accent : colors.line,
-                            backgroundColor: on ? colors.accent : colors.surface,
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <Text style={{ fontSize: 13, fontWeight: '600', color: on ? '#fff' : colors.body }}>
-                            {g.label || g.key}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-              )}
-
-              {preview && (
-                <View style={{ gap: 12 }}>
-                  <SectionLabel hint="This is what joining will change in your setup.">Preview</SectionLabel>
-                  <DatesPanel change={dateChange} schedule={p?.schedule ?? selected} />
-                  <Warnings data={preview} />
-                  <Summary data={preview} />
-                </View>
-              )}
-
-              {preview && (
-                <View style={{ borderRadius: 12, backgroundColor: colors.warnBg, borderWidth: 1, borderColor: colors.warnLine, padding: 12 }}>
-                  <Checkbox
-                    checked={confirmed}
-                    onChange={setConfirmed}
-                    label={`I understand that joining will cancel and lock the classes this schedule cancels, such as holidays, mass bunks and single-class cancellations${
-                      dateChange ? ', and will change my semester dates to the official ones' : ''
-                    }.`}
-                  />
-                </View>
-              )}
-
-              <View style={{ gap: 10 }}>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                  <Button variant="glass" loading={busy === 'preview'} onPress={doPreview} disabled={readOnly || busy === 'join'} style={{ flex: 1 }}>
-                    {preview ? 'Refresh preview' : 'Preview'}
-                  </Button>
-                  <Button loading={busy === 'join'} onPress={doJoin} disabled={readOnly || !preview || !confirmed} style={{ flex: 1 }}>
-                    Join this schedule
-                  </Button>
-                </View>
-                {joinHint ? <Text style={{ fontSize: 12.5, color: colors.muted }}>{joinHint}</Text> : null}
+                {on && details(s)}
               </View>
-            </Card>
-          )}
+            );
+          })}
         </View>
       )}
 
       <Modal open={leaveOpen} onClose={() => busy !== 'leave' && setLeaveOpen(false)} title="Leave this schedule?">
         <View style={{ gap: 16 }}>
-          <Text style={{ fontSize: 14, lineHeight: 20, color: colors.body }}>
-            You will stop receiving updates from your CR. The subjects and classes already added to your setup will stay, and you can edit them yourself.
-            Your semester dates stay as they are.
+          <Text style={[styles.leaveText, { color: colors.body }]}>
+            You will stop receiving updates from your CR. The subjects and classes already added to your setup will stay, and you can edit them
+            yourself. Your semester dates stay as they are.
           </Text>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Button variant="glass" disabled={busy === 'leave'} onPress={() => setLeaveOpen(false)} style={{ flex: 1 }}>
-              Stay on schedule
-            </Button>
-            <Button variant="danger" loading={busy === 'leave'} onPress={doLeave} style={{ flex: 1 }}>
-              Leave schedule
+          <View style={styles.actionRow}>
+            <SecondaryButton disabled={busy === 'leave'} onPress={() => setLeaveOpen(false)} style={{ flex: 1 }}>
+              Stay
+            </SecondaryButton>
+            <Button variant="danger" loading={busy === 'leave'} onPress={doLeave} style={[styles.primaryBtn, { flex: 1 }]}>
+              Leave
             </Button>
           </View>
         </View>
@@ -453,5 +422,48 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
     </View>
   );
 };
+
+const styles = StyleSheet.create({
+  root: { gap: 12 },
+  flex: { flex: 1, minWidth: 0 },
+  card: { padding: 14, borderRadius: 18, gap: 12 },
+  rowCenter: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  tile: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 15, fontWeight: '700' },
+  sub: { fontSize: 12.5, lineHeight: 18, marginTop: 1 },
+  intro: { fontSize: 13, lineHeight: 19, paddingHorizontal: 2 },
+  scheduleCard: { borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
+  scheduleHead: { padding: 14, flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  dateLineRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 5 },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  details: { borderTopWidth: StyleSheet.hairlineWidth, padding: 14, gap: 12 },
+  changes: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  changesHead: { minHeight: 52, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  changesBody: { paddingHorizontal: 12, paddingBottom: 6, gap: 8 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  panel: { borderRadius: 14, padding: 12, gap: 4 },
+  panelTitle: { fontSize: 13.5, fontWeight: '700' },
+  dateOld: { fontSize: 13, textDecorationLine: 'line-through' },
+  dateNewRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dateNew: { fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  hint: { fontSize: 12.5, textAlign: 'center' },
+  hintLeft: { fontSize: 12, flexShrink: 1 },
+  link: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  linkText: { fontSize: 13, fontWeight: '700' },
+  actionRow: { flexDirection: 'row', gap: 10 },
+  leaveText: { fontSize: 14, lineHeight: 20 },
+  primaryBtn: { height: 48, borderRadius: 14 },
+  secondaryBtn: {
+    height: 46,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  secondaryText: { fontSize: 14, fontWeight: '600' },
+});
 
 export default OfficialJoin;

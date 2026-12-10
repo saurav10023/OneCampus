@@ -1,33 +1,51 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Alert as RNAlert, Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Alert as RNAlert,
+  Animated,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
   KeyRound,
+  Lock,
   LogOut,
+  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
+  Trash2,
   UserCheck,
+  UserPlus,
   UserX,
+  Users,
+  X,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { Navigate } from '@/lib/router';
+import { usePullToRefresh } from '@/ScrollToTop';
 import { adminUsersApi, errMsg } from '@/api/endpoints';
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  Checkbox,
-  Field,
-  Modal,
-  PageHeader,
-  fmtDate,
-} from '@/components/Ui';
+import { Alert, Badge, Button, Card, Modal, PageSpinner, fmtDate } from '@/components/Ui';
+import { AuthInput, FadeIn } from '@/components/AuthKit';
 import { useThemeTokens } from '@/styles/darkTheme';
 
 const ROLES = ['student', 'cr', 'moderator', 'admin'];
 const roleLabel = { student: 'Student', cr: 'CR', moderator: 'Moderator', admin: 'Admin' };
 const PAGE_SIZE = 20;
+
+const STATUS_OPTIONS = [
+  { value: '', label: 'Any' },
+  { value: 'true', label: 'Active' },
+  { value: 'false', label: 'Inactive' },
+];
 
 const isActiveRole = (r) => String(r.status).toLowerCase() === 'active';
 const scheduleRoleText = (r) => {
@@ -43,6 +61,97 @@ const confirmAction = (title, message, onConfirm, destructive = false) => {
   ]);
 };
 
+const Avatar = ({ u, size = 42, colors }) =>
+  typeof u.avatar === 'string' && u.avatar ? (
+    <Image source={{ uri: u.avatar }} style={{ width: size, height: size, borderRadius: size / 2 }} />
+  ) : (
+    <View
+      style={[
+        styles.avatarFallback,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: colors.brandBg,
+          borderColor: colors.brandRing,
+        },
+      ]}
+    >
+      <Text style={[styles.avatarLetter, { color: colors.brandFg, fontSize: size * 0.38 }]}>
+        {(u.fullName || u.username || '?').charAt(0).toUpperCase()}
+      </Text>
+    </View>
+  );
+
+const Chip = ({ label, selected, onPress, colors, icon: Icon }) => (
+  <Pressable
+    onPress={onPress}
+    accessibilityRole="button"
+    accessibilityState={{ selected }}
+    style={({ pressed }) => [
+      styles.chip,
+      selected
+        ? { backgroundColor: colors.accent, borderColor: colors.accent }
+        : { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line },
+    ]}
+  >
+    {selected && !Icon ? <Check size={13} color="#FFFFFF" /> : null}
+    {Icon ? <Icon size={14} color={selected ? '#FFFFFF' : colors.body} /> : null}
+    <Text style={[styles.chipText, { color: selected ? '#FFFFFF' : colors.body }]}>{label}</Text>
+  </Pressable>
+);
+
+const Skel = ({ colors }) => {
+  const v = useRef(new Animated.Value(0.5)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(v, { toValue: 1, duration: 700, useNativeDriver: true }),
+        Animated.timing(v, { toValue: 0.5, duration: 700, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [v]);
+  return (
+    <Animated.View
+      style={[styles.skelRow, { backgroundColor: colors.inset, borderColor: colors.lineSoft, opacity: v }]}
+    >
+      <View style={[styles.skelDot, { backgroundColor: colors.line }]} />
+      <View style={{ flex: 1, gap: 8 }}>
+        <View style={[styles.skelBar, { width: '55%', backgroundColor: colors.line }]} />
+        <View style={[styles.skelBar, { width: '35%', backgroundColor: colors.line }]} />
+      </View>
+    </Animated.View>
+  );
+};
+
+const ActionRow = ({ icon: Icon, title, hint, tone, onPress, disabled, colors }) => (
+  <Pressable
+    onPress={onPress}
+    disabled={disabled}
+    accessibilityRole="button"
+    accessibilityLabel={title}
+    style={({ pressed }) => [
+      styles.actionRow,
+      { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line, opacity: disabled ? 0.5 : 1 },
+    ]}
+  >
+    <View style={[styles.actionTile, { backgroundColor: tone === 'bad' ? colors.inset : colors.brandBg }]}>
+      <Icon size={17} color={tone === 'bad' ? colors.badIcon : colors.accent} />
+    </View>
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Text style={[styles.actionTitle, { color: tone === 'bad' ? colors.badFg : colors.ink }]}>{title}</Text>
+      {hint ? (
+        <Text style={[styles.actionHint, { color: colors.muted }]} numberOfLines={1}>
+          {hint}
+        </Text>
+      ) : null}
+    </View>
+    <ChevronRight size={17} color={colors.faint} />
+  </Pressable>
+);
+
 const AdminUsers = () => {
   const { user: me } = useAuth();
   const { colors } = useThemeTokens();
@@ -54,6 +163,7 @@ const AdminUsers = () => {
   const [flash, setFlash] = useState({ type: '', text: '' });
 
   const [search, setSearch] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [q, setQ] = useState('');
   const [role, setRole] = useState('');
   const [status, setStatus] = useState('');
@@ -61,8 +171,10 @@ const AdminUsers = () => {
   const [page, setPage] = useState(1);
 
   const [busy, setBusy] = useState('');
+  const [manageFor, setManageFor] = useState(null);
   const [resetFor, setResetFor] = useState(null);
   const [customPw, setCustomPw] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [resetResult, setResetResult] = useState(null);
   const [resetError, setResetError] = useState('');
 
@@ -110,11 +222,22 @@ const AdminUsers = () => {
     loadStats();
   }, [loadStats]);
 
+  const refresh = useCallback(async () => {
+    await Promise.all([loadUsers(), loadStats()]);
+  }, [loadUsers, loadStats]);
+
+  usePullToRefresh(refresh);
+
   if (me && me.role !== 'admin') return <Navigate to="/" replace />;
 
-  const refresh = () => {
-    loadUsers();
-    loadStats();
+  const filtered = Boolean(q || role || status || deleted);
+  const clearFilters = () => {
+    setSearch('');
+    setQ('');
+    setRole('');
+    setStatus('');
+    setDeleted(false);
+    setPage(1);
   };
 
   const run = async (key, fn, okText) => {
@@ -133,6 +256,7 @@ const AdminUsers = () => {
 
   const changeRole = (u, next) => {
     if (next === u.role) return;
+    setManageFor(null);
     confirmAction(
       'Change role',
       `Change ${u.username} from ${roleLabel[u.role]} to ${roleLabel[next]}?`,
@@ -150,6 +274,7 @@ const AdminUsers = () => {
     const text = next
       ? `Activate ${u.username}?`
       : `Deactivate ${u.username}? They will be signed out everywhere.`;
+    setManageFor(null);
     confirmAction(
       next ? 'Activate user' : 'Deactivate user',
       text,
@@ -164,6 +289,7 @@ const AdminUsers = () => {
   };
 
   const forceLogout = (u) => {
+    setManageFor(null);
     confirmAction(
       'Force sign out',
       `Sign ${u.username} out of all devices?`,
@@ -177,12 +303,16 @@ const AdminUsers = () => {
     );
   };
 
-  const restore = (u) =>
+  const restore = (u) => {
+    setManageFor(null);
     run(`restore-${u.username}`, () => adminUsersApi.restore(u.username), 'Account restored.');
+  };
 
   const openReset = (u) => {
+    setManageFor(null);
     setResetFor(u);
     setCustomPw('');
+    setShowPw(false);
     setResetResult(null);
     setResetError('');
   };
@@ -214,261 +344,418 @@ const AdminUsers = () => {
 
   const statCards = stats
     ? [
-        ['Total users', stats.total],
-        ['Active', stats.active],
-        ['Inactive', stats.inactive],
-        ['New this week', stats.newThisWeek],
-        ['Pending deletion', stats.pendingDeletion],
+        { label: 'Total users', value: stats.total, icon: Users, onPress: clearFilters, hero: true },
+        { label: 'Active', value: stats.active, icon: UserCheck, onPress: () => { setStatus('true'); setDeleted(false); setPage(1); } },
+        { label: 'Inactive', value: stats.inactive, icon: UserX, onPress: () => { setStatus('false'); setDeleted(false); setPage(1); } },
+        { label: 'New this week', value: stats.newThisWeek, icon: UserPlus },
+        { label: 'Pending deletion', value: stats.pendingDeletion, icon: Clock, onPress: () => { setDeleted(true); setPage(1); } },
       ]
     : [];
 
+  const selected = manageFor;
+  const selSelf = selected && selected.username === me?.username;
+  const selProtected = selected && selected.role === 'admin' && !selSelf;
+  const selBusy = selected && busy.endsWith(`-${selected.username}`);
+
+  const resetEye = (
+    <Pressable
+      onPress={() => setShowPw((s) => !s)}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityLabel={showPw ? 'Hide password' : 'Show password'}
+      style={({ pressed }) => [styles.eyeBtn, pressed && { backgroundColor: colors.inset }]}
+    >
+      <Text style={[styles.eyeText, { color: colors.accent }]}>{showPw ? 'Hide' : 'Show'}</Text>
+    </Pressable>
+  );
+
   return (
     <View style={styles.page}>
-      <PageHeader
-        title="Manage users"
-        subtitle="Search accounts, change roles, reset passwords and control access."
-      />
+      <FadeIn>
+        <View style={styles.headerRow}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[styles.title, { color: colors.ink }]}>Manage users</Text>
+            <Text style={[styles.subtitle, { color: colors.muted }]}>
+              Search accounts, change roles, reset passwords and control access.
+            </Text>
+          </View>
+          <Pressable
+            onPress={refresh}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh users"
+            style={({ pressed }) => [
+              styles.iconBtn,
+              { backgroundColor: pressed ? colors.line : colors.inset },
+            ]}
+          >
+            <RefreshCw size={18} color={colors.ink} />
+          </Pressable>
+        </View>
+      </FadeIn>
 
       <View style={{ gap: 14 }}>
         {stats ? (
-          <View style={styles.statsGrid}>
-            {statCards.map(([label, value]) => (
-              <Card key={label} style={styles.statCard}>
-                <Text style={[styles.statLabel, { color: colors.muted }]}>{label}</Text>
-                <Text style={[styles.statValue, { color: colors.ink }]}>{value}</Text>
-              </Card>
-            ))}
-          </View>
+          <FadeIn delay={50}>
+            <View style={styles.statsGrid}>
+              {statCards.map((s) => {
+                const Icon = s.icon;
+                const body = (
+                  <>
+                    <View
+                      style={[
+                        styles.statTile,
+                        { backgroundColor: s.hero ? colors.accent : colors.brandBg },
+                      ]}
+                    >
+                      <Icon size={16} color={s.hero ? '#FFFFFF' : colors.accent} />
+                    </View>
+                    <Text style={[styles.statValue, { color: colors.ink }]}>{s.value}</Text>
+                    <Text style={[styles.statLabel, { color: colors.muted }]} numberOfLines={1}>
+                      {s.label}
+                    </Text>
+                  </>
+                );
+                return s.onPress ? (
+                  <Pressable
+                    key={s.label}
+                    onPress={s.onPress}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${s.label}: ${s.value}. Tap to filter.`}
+                    style={({ pressed }) => [
+                      styles.statCard,
+                      { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line },
+                    ]}
+                  >
+                    {body}
+                  </Pressable>
+                ) : (
+                  <View
+                    key={s.label}
+                    style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.line }]}
+                  >
+                    {body}
+                  </View>
+                );
+              })}
+            </View>
+          </FadeIn>
         ) : null}
 
-        <Card style={styles.mainCard}>
-          <View style={{ gap: 10 }}>
+        <FadeIn delay={100}>
+          <Card style={styles.mainCard}>
+            {/* Search */}
             <View
               style={[
                 styles.searchBox,
-                { backgroundColor: colors.surface, borderColor: colors.line },
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: searchFocused ? colors.accent : colors.line,
+                  borderWidth: searchFocused ? 1.5 : StyleSheet.hairlineWidth,
+                },
               ]}
             >
-              <Search size={16} color={colors.faint} />
+              <Search size={17} color={searchFocused ? colors.accent : colors.faint} />
               <TextInput
                 value={search}
                 onChangeText={setSearch}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setSearchFocused(false)}
                 placeholder="Search name, username, mobile, email or roll no"
                 placeholderTextColor={colors.faint}
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="search"
                 style={[styles.searchInput, { color: colors.ink }]}
+              />
+              {search ? (
+                <Pressable
+                  onPress={() => setSearch('')}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear search"
+                  style={({ pressed }) => [styles.clearBtn, pressed && { backgroundColor: colors.inset }]}
+                >
+                  <X size={16} color={colors.muted} />
+                </Pressable>
+              ) : null}
+            </View>
+
+            {/* Role filter */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+              <Chip label="All roles" selected={role === ''} onPress={() => { setRole(''); setPage(1); }} colors={colors} />
+              {ROLES.map((r) => (
+                <Chip
+                  key={r}
+                  label={roleLabel[r]}
+                  selected={role === r}
+                  onPress={() => { setRole(r); setPage(1); }}
+                  colors={colors}
+                />
+              ))}
+            </ScrollView>
+
+            {/* Status + deletion */}
+            <View style={styles.filterRow}>
+              <View style={[styles.segment, { backgroundColor: colors.inset, borderColor: colors.line }]}>
+                {STATUS_OPTIONS.map((o) => {
+                  const on = status === o.value;
+                  return (
+                    <Pressable
+                      key={o.label}
+                      onPress={() => { setStatus(o.value); setPage(1); }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on }}
+                      style={({ pressed }) => [
+                        styles.segItem,
+                        on
+                          ? { backgroundColor: colors.surface, borderColor: colors.line }
+                          : { backgroundColor: pressed ? colors.line : 'transparent', borderColor: 'transparent' },
+                      ]}
+                    >
+                      <Text style={[styles.segText, { color: on ? colors.ink : colors.muted, fontWeight: on ? '700' : '600' }]}>
+                        {o.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Chip
+                label="Pending deletion"
+                icon={Trash2}
+                selected={deleted}
+                onPress={() => { setDeleted((d) => !d); setPage(1); }}
+                colors={colors}
               />
             </View>
 
-            <View style={styles.row2}>
-              <View style={{ flex: 1 }}>
-                <Field
-                  as="select"
-                  value={role}
-                  onChangeText={(v) => {
-                    setRole(v);
-                    setPage(1);
-                  }}
-                >
-                  <option value="">All roles</option>
-                  {ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {roleLabel[r]}
-                    </option>
+            {flash.text ? <Alert type={flash.type || 'info'}>{flash.text}</Alert> : null}
+
+            <View style={styles.countRow}>
+              <Text style={[styles.countText, { color: colors.muted }]}>
+                {pagination.total} user{pagination.total === 1 ? '' : 's'}
+                {filtered ? ' match your filters' : ''}
+              </Text>
+              {filtered ? (
+                <Pressable onPress={clearFilters} hitSlop={8} accessibilityRole="button">
+                  <Text style={[styles.clearLink, { color: colors.accent }]}>Clear filters</Text>
+                </Pressable>
+              ) : null}
+            </View>
+
+            {/* List */}
+            {loading ? (
+              <PageSpinner compact label="Loading accounts" sub="Fetching user accounts and stats…">
+                <View style={{ gap: 8 }}>
+                  {[0, 1, 2].map((i) => (
+                    <Skel key={i} colors={colors} />
                   ))}
-                </Field>
+                </View>
+              </PageSpinner>
+            ) : users.length === 0 ? (
+              <View style={[styles.emptyBox, { backgroundColor: colors.inset, borderColor: colors.line }]}>
+                <View style={[styles.emptyTile, { backgroundColor: colors.brandBg }]}>
+                  <Users size={20} color={colors.accent} />
+                </View>
+                <Text style={[styles.emptyTitle, { color: colors.ink }]}>No users found</Text>
+                <Text style={[styles.emptySub, { color: colors.muted }]}>
+                  {filtered ? 'Try a different search or clear your filters.' : 'Accounts will show up here.'}
+                </Text>
               </View>
-              <View style={{ flex: 1 }}>
-                <Field
-                  as="select"
-                  value={status}
-                  onChangeText={(v) => {
-                    setStatus(v);
-                    setPage(1);
-                  }}
-                >
-                  <option value="">Any status</option>
-                  <option value="true">Active</option>
-                  <option value="false">Inactive</option>
-                </Field>
-              </View>
-            </View>
+            ) : (
+              <View style={{ gap: 8 }}>
+                {users.map((u) => {
+                  const self = u.username === me?.username;
+                  const rowBusy = busy.endsWith(`-${u.username}`);
+                  const meta = [u.branch, u.section, u.rollNo].filter(Boolean).join(' · ');
 
-            <Checkbox
-              checked={deleted}
-              onChange={(v) => {
-                setDeleted(v);
-                setPage(1);
-              }}
-              label="Pending deletion"
-            />
-          </View>
-
-          {flash.text ? <Alert type={flash.type || 'info'}>{flash.text}</Alert> : null}
-
-          {loading ? (
-            <View style={{ gap: 8 }}>
-              {[0, 1, 2].map((i) => (
-                <View key={i} style={[styles.skelRow, { backgroundColor: colors.lineSoft }]} />
-              ))}
-            </View>
-          ) : users.length === 0 ? (
-            <View style={[styles.emptyBox, { backgroundColor: colors.inset }]}>
-              <Text style={{ color: colors.muted, fontSize: 14 }}>No users found.</Text>
-            </View>
-          ) : (
-            <View style={{ gap: 10 }}>
-              {users.map((u) => {
-                const self = u.username === me?.username;
-                const protectedAdmin = u.role === 'admin' && !self;
-                const rowBusy = busy.endsWith(`-${u.username}`);
-
-                return (
-                  <View
-                    key={u._id || u.username}
-                    style={[
-                      styles.userRow,
-                      { backgroundColor: colors.inset, borderColor: colors.lineSoft },
-                    ]}
-                  >
-                    <View style={styles.userTop}>
-                      {typeof u.avatar === 'string' && u.avatar ? (
-                        <Image source={{ uri: u.avatar }} style={styles.avatarImg} />
-                      ) : (
-                        <View style={[styles.avatarFallback, { backgroundColor: colors.accent }]}>
-                          <Text style={styles.avatarLetter}>
-                            {(u.fullName || u.username || '?').charAt(0).toUpperCase()}
+                  return (
+                    <Pressable
+                      key={u._id || u.username}
+                      onPress={() => (self ? null : setManageFor(u))}
+                      disabled={self || rowBusy}
+                      accessibilityRole={self ? undefined : 'button'}
+                      accessibilityLabel={self ? undefined : `Manage ${u.fullName || u.username}`}
+                      style={({ pressed }) => [
+                        styles.userRow,
+                        {
+                          backgroundColor: pressed ? colors.line : colors.inset,
+                          borderColor: colors.lineSoft,
+                          opacity: rowBusy ? 0.6 : 1,
+                        },
+                      ]}
+                    >
+                      <View style={styles.userTop}>
+                        <Avatar u={u} colors={colors} />
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={[styles.userName, { color: colors.ink }]} numberOfLines={1}>
+                            {u.fullName}
+                            {self ? ' (you)' : ''}
+                          </Text>
+                          <Text style={[styles.userMeta, { color: colors.muted }]} numberOfLines={1}>
+                            @{u.username} · {u.mobile}
+                          </Text>
+                          <Text style={[styles.userMeta, { color: colors.muted }]} numberOfLines={1}>
+                            {meta ? `${meta} · ` : ''}
+                            {u.lastLoginAt ? `Last login ${fmtDate(u.lastLoginAt)}` : 'Never logged in'}
                           </Text>
                         </View>
-                      )}
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={[styles.userName, { color: colors.ink }]} numberOfLines={1}>
-                          {u.fullName}
-                          {self ? ' (you)' : ''}
-                        </Text>
-                        <Text style={[styles.userMeta, { color: colors.muted }]} numberOfLines={1}>
-                          @{u.username} · {u.mobile}
-                        </Text>
-                        <Text style={[styles.userMeta, { color: colors.muted }]}>
-                          {[u.branch, u.section, u.rollNo].filter(Boolean).join(' · ')}
-                          {u.lastLoginAt ? ` · Last login ${fmtDate(u.lastLoginAt)}` : ' · Never logged in'}
-                        </Text>
+                        {self ? <Lock size={16} color={colors.faint} /> : <ChevronRight size={18} color={colors.faint} />}
                       </View>
-                      {u.isDeleted ? (
-                        <Badge tone="red">
-                          Deleted {u.deletedAt ? fmtDate(u.deletedAt) : ''}
-                        </Badge>
-                      ) : u.isActive ? (
-                        <Badge tone="green">Active</Badge>
-                      ) : (
-                        <Badge>Inactive</Badge>
-                      )}
-                    </View>
 
-                    {(u.scheduleRoles || []).length > 0 ? (
                       <View style={styles.badges}>
-                        {u.scheduleRoles.map((r) => (
+                        <Badge tone="brand">{roleLabel[u.role]}</Badge>
+                        {u.isDeleted ? (
+                          <Badge tone="red">Deleted {u.deletedAt ? fmtDate(u.deletedAt) : ''}</Badge>
+                        ) : u.isActive ? (
+                          <Badge tone="green">Active</Badge>
+                        ) : (
+                          <Badge>Inactive</Badge>
+                        )}
+                        {(u.scheduleRoles || []).map((r) => (
                           <Badge key={r._id} tone={isActiveRole(r) ? 'brand' : 'amber'}>
                             {scheduleRoleText(r)}
                           </Badge>
                         ))}
                       </View>
-                    ) : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
 
-                    <View style={styles.userControls}>
-                      {u.isDeleted || self ? (
-                        <Badge tone="brand">{roleLabel[u.role]}</Badge>
-                      ) : (
-                        <View style={{ minWidth: 130 }}>
-                          <Field
-                            as="select"
-                            value={u.role}
-                            disabled={rowBusy}
-                            onChangeText={(next) => changeRole(u, next)}
-                          >
-                            {ROLES.map((r) => (
-                              <option key={r} value={r}>
-                                {roleLabel[r]}
-                              </option>
-                            ))}
-                          </Field>
-                        </View>
-                      )}
-
-                      <View style={styles.actionBtns}>
-                        {u.isDeleted ? (
-                          <Button variant="glass" size="sm" loading={rowBusy} onPress={() => restore(u)}>
-                            <RotateCcw size={14} color={colors.ink} />
-                            <Text style={{ color: colors.ink, fontSize: 13, fontWeight: '600' }}>
-                              Restore
-                            </Text>
-                          </Button>
-                        ) : !self && !protectedAdmin ? (
-                          <>
-                            <Button
-                              variant="glass"
-                              size="sm"
-                              disabled={rowBusy}
-                              onPress={() => openReset(u)}
-                            >
-                              <KeyRound size={14} color={colors.ink} />
-                            </Button>
-                            <Button
-                              variant="glass"
-                              size="sm"
-                              disabled={rowBusy}
-                              onPress={() => forceLogout(u)}
-                            >
-                              <LogOut size={14} color={colors.ink} />
-                            </Button>
-                            <Button
-                              variant={u.isActive ? 'danger' : 'glass'}
-                              size="sm"
-                              disabled={rowBusy}
-                              onPress={() => toggleActive(u)}
-                            >
-                              {u.isActive ? (
-                                <UserX size={14} color="#FFFFFF" />
-                              ) : (
-                                <UserCheck size={14} color={colors.ink} />
-                              )}
-                            </Button>
-                          </>
-                        ) : null}
-                      </View>
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-          )}
-
-          <View style={styles.pager}>
-            <Text style={[styles.pagerInfo, { color: colors.muted }]}>
-              {pagination.total} user{pagination.total === 1 ? '' : 's'} · page {pagination.page} of{' '}
-              {pagination.totalPages}
-            </Text>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Button
-                variant="glass"
-                size="sm"
-                disabled={page <= 1 || loading}
+            {/* Pager */}
+            <View style={[styles.pager, { borderTopColor: colors.lineSoft }]}>
+              <Pressable
                 onPress={() => setPage((p) => p - 1)}
+                disabled={page <= 1 || loading}
+                accessibilityRole="button"
+                accessibilityLabel="Previous page"
+                style={({ pressed }) => [
+                  styles.pagerBtn,
+                  {
+                    backgroundColor: pressed ? colors.inset : colors.surface,
+                    borderColor: colors.line,
+                    opacity: page <= 1 || loading ? 0.45 : 1,
+                  },
+                ]}
               >
-                Previous
-              </Button>
-              <Button
-                variant="glass"
-                size="sm"
-                disabled={page >= pagination.totalPages || loading}
+                <ChevronLeft size={18} color={colors.ink} />
+              </Pressable>
+              <Text style={[styles.pagerInfo, { color: colors.muted }]}>
+                Page {pagination.page} of {pagination.totalPages}
+              </Text>
+              <Pressable
                 onPress={() => setPage((p) => p + 1)}
+                disabled={page >= pagination.totalPages || loading}
+                accessibilityRole="button"
+                accessibilityLabel="Next page"
+                style={({ pressed }) => [
+                  styles.pagerBtn,
+                  {
+                    backgroundColor: pressed ? colors.inset : colors.surface,
+                    borderColor: colors.line,
+                    opacity: page >= pagination.totalPages || loading ? 0.45 : 1,
+                  },
+                ]}
               >
-                Next
-              </Button>
+                <ChevronRight size={18} color={colors.ink} />
+              </Pressable>
             </View>
-          </View>
-        </Card>
+          </Card>
+        </FadeIn>
       </View>
 
+      {/* Manage sheet */}
+      <Modal open={Boolean(selected)} onClose={() => setManageFor(null)} title="Manage user">
+        {selected ? (
+          <View style={{ gap: 16 }}>
+            <View style={[styles.sheetUser, { backgroundColor: colors.inset, borderColor: colors.line }]}>
+              <Avatar u={selected} size={46} colors={colors} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.userName, { color: colors.ink }]} numberOfLines={1}>
+                  {selected.fullName}
+                </Text>
+                <Text style={[styles.userMeta, { color: colors.muted }]} numberOfLines={1}>
+                  @{selected.username} · {selected.mobile}
+                </Text>
+              </View>
+              {selected.isDeleted ? (
+                <Badge tone="red">Deleted</Badge>
+              ) : selected.isActive ? (
+                <Badge tone="green">Active</Badge>
+              ) : (
+                <Badge>Inactive</Badge>
+              )}
+            </View>
+
+            {!selected.isDeleted ? (
+              <View style={{ gap: 8 }}>
+                <Text style={[styles.sectionLabel, { color: colors.muted }]}>Role</Text>
+                <View style={styles.roleWrap}>
+                  {ROLES.map((r) => (
+                    <Chip
+                      key={r}
+                      label={roleLabel[r]}
+                      selected={selected.role === r}
+                      onPress={() => changeRole(selected, r)}
+                      colors={colors}
+                    />
+                  ))}
+                </View>
+              </View>
+            ) : null}
+
+            <View style={{ gap: 8 }}>
+              <Text style={[styles.sectionLabel, { color: colors.muted }]}>Actions</Text>
+              {selected.isDeleted ? (
+                <ActionRow
+                  icon={RotateCcw}
+                  title="Restore account"
+                  hint="Bring this account back with its data"
+                  onPress={() => restore(selected)}
+                  disabled={selBusy}
+                  colors={colors}
+                />
+              ) : selProtected ? (
+                <Text style={[styles.note, { color: colors.muted }]}>
+                  Other admins cannot be reset, signed out or deactivated from here.
+                </Text>
+              ) : (
+                <>
+                  <ActionRow
+                    icon={KeyRound}
+                    title="Reset password"
+                    hint="Set a new one or generate a temporary password"
+                    onPress={() => openReset(selected)}
+                    disabled={selBusy}
+                    colors={colors}
+                  />
+                  <ActionRow
+                    icon={LogOut}
+                    title="Force sign out"
+                    hint="End all their sessions"
+                    onPress={() => forceLogout(selected)}
+                    disabled={selBusy}
+                    colors={colors}
+                  />
+                  <ActionRow
+                    icon={selected.isActive ? UserX : UserCheck}
+                    tone={selected.isActive ? 'bad' : undefined}
+                    title={selected.isActive ? 'Deactivate account' : 'Activate account'}
+                    hint={selected.isActive ? 'They will be signed out everywhere' : 'Let them log in again'}
+                    onPress={() => toggleActive(selected)}
+                    disabled={selBusy}
+                    colors={colors}
+                  />
+                </>
+              )}
+            </View>
+          </View>
+        ) : null}
+      </Modal>
+
+      {/* Reset password */}
       <Modal
         open={Boolean(resetFor)}
         onClose={closeReset}
@@ -481,18 +768,18 @@ const AdminUsers = () => {
                 <Alert type="success">
                   Password reset. Share this temporary password with the user (long-press to copy). It is not shown again.
                 </Alert>
-                <View style={[styles.pwBox, { backgroundColor: colors.inset }]}>
+                <View style={[styles.pwBox, { backgroundColor: colors.inset, borderColor: colors.line }]}>
                   <Text selectable style={[styles.pwCode, { color: colors.ink }]}>
                     {resetResult.temporaryPassword}
                   </Text>
                 </View>
               </>
             ) : (
-              <Alert type="success">
-                Password updated. The user has been signed out everywhere.
-              </Alert>
+              <Alert type="success">Password updated. The user has been signed out everywhere.</Alert>
             )}
-            <Button onClick={closeReset}>Done</Button>
+            <Button onPress={closeReset} style={styles.primaryBtn}>
+              <Text style={styles.primaryText}>Done</Text>
+            </Button>
           </View>
         ) : (
           <View style={{ gap: 14 }}>
@@ -500,19 +787,35 @@ const AdminUsers = () => {
               Leave the field empty to generate a random temporary password. The user is signed out on all devices.
             </Text>
             {resetError ? <Alert type="error">{resetError}</Alert> : null}
-            <Field
-              label="New password (optional)"
+            <AuthInput
+              label="New password"
+              optional
+              icon={KeyRound}
               value={customPw}
               onChangeText={setCustomPw}
               placeholder="Auto-generate"
+              secureTextEntry={!showPw}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="go"
+              onSubmitEditing={submitReset}
+              trailing={resetEye}
             />
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Button loading={busy.startsWith('reset-')} onPress={submitReset}>
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={closeReset}
+                disabled={busy.startsWith('reset-')}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.secondaryBtn,
+                  { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line },
+                ]}
+              >
+                <Text style={[styles.secondaryText, { color: colors.ink }]}>Cancel</Text>
+              </Pressable>
+              <Button loading={busy.startsWith('reset-')} onPress={submitReset} style={[styles.primaryBtn, { flex: 1 }]}>
                 <ShieldCheck size={15} color="#FFFFFF" />
-                <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Reset password</Text>
-              </Button>
-              <Button variant="glass" disabled={busy.startsWith('reset-')} onPress={closeReset}>
-                Cancel
+                <Text style={styles.primaryText}>Reset password</Text>
               </Button>
             </View>
           </View>
@@ -527,134 +830,177 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 960,
     alignSelf: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 20,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 28,
+    gap: 16,
   },
-  statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
+  headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingTop: 4 },
+  title: { fontSize: 26, fontWeight: '800', letterSpacing: -0.6 },
+  subtitle: { fontSize: 14.5, lineHeight: 21, marginTop: 4 },
+  iconBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+
+  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   statCard: {
     minWidth: '47%',
     flex: 1,
     padding: 14,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 2,
   },
-  statLabel: {
-    fontSize: 12,
-  },
-  statValue: {
-    fontSize: 22,
-    fontWeight: '700',
-    marginTop: 4,
-  },
-  mainCard: {
-    padding: 16,
-    gap: 14,
-  },
+  statTile: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  statValue: { fontSize: 24, fontWeight: '800', letterSpacing: -0.5 },
+  statLabel: { fontSize: 12 },
+
+  mainCard: { padding: 14, borderRadius: 20, gap: 14 },
   searchBox: {
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
+    height: 48,
+    borderRadius: 14,
+    paddingLeft: 14,
+    paddingRight: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
-  searchInput: {
+  searchInput: { flex: 1, height: '100%', fontSize: 14.5 },
+  clearBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+
+  chipRow: { gap: 8, paddingRight: 4 },
+  chip: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  chipText: { fontSize: 13.5, fontWeight: '600' },
+
+  filterRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  segment: {
+    flexDirection: 'row',
     flex: 1,
-    fontSize: 14,
+    minWidth: 190,
+    padding: 3,
+    gap: 3,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  row2: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  skelRow: {
-    height: 76,
-    borderRadius: 12,
-  },
-  emptyBox: {
-    borderRadius: 12,
-    paddingVertical: 32,
-    alignItems: 'center',
-  },
-  userRow: {
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 12,
-    gap: 10,
-  },
-  userTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  avatarImg: {
-    width: 38,
-    height: 38,
-    borderRadius: 999,
-  },
-  avatarFallback: {
-    width: 38,
-    height: 38,
-    borderRadius: 999,
+  segItem: {
+    flex: 1,
+    height: 34,
+    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarLetter: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  userName: {
-    fontSize: 14.5,
-    fontWeight: '600',
-  },
-  userMeta: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  badges: {
+  segText: { fontSize: 13 },
+
+  countRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  countText: { fontSize: 12.5, fontWeight: '500' },
+  clearLink: { fontSize: 12.5, fontWeight: '700' },
+
+  skelRow: {
+    height: 84,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 12,
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  userControls: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    gap: 12,
   },
-  actionBtns: {
-    flexDirection: 'row',
+  skelDot: { width: 42, height: 42, borderRadius: 21 },
+  skelBar: { height: 10, borderRadius: 5 },
+
+  emptyBox: {
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 32,
+    paddingHorizontal: 20,
+    alignItems: 'center',
     gap: 6,
   },
+  emptyTile: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  emptyTitle: { fontSize: 15.5, fontWeight: '700' },
+  emptySub: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
+
+  userRow: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 12, gap: 10 },
+  userTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatarFallback: { borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  avatarLetter: { fontWeight: '800' },
+  userName: { fontSize: 15, fontWeight: '700' },
+  userMeta: { fontSize: 12, marginTop: 2 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+
   pager: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
-    paddingTop: 4,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  pagerInfo: {
-    fontSize: 13,
-  },
-  pwBox: {
+  pagerBtn: {
+    width: 44,
+    height: 40,
     borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  pwCode: {
-    fontSize: 17,
-    fontWeight: '700',
-    letterSpacing: 1,
+  pagerInfo: { fontSize: 13, fontWeight: '500' },
+
+  sheetUser: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  modalBody: {
-    fontSize: 14,
-    lineHeight: 20,
+  sectionLabel: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.8 },
+  roleWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 56,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
   },
+  actionTile: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  actionTitle: { fontSize: 14.5, fontWeight: '600' },
+  actionHint: { fontSize: 12, marginTop: 1 },
+  note: { fontSize: 13, lineHeight: 19 },
+
+  eyeBtn: {
+    position: 'absolute',
+    right: 4,
+    height: 40,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  eyeText: { fontSize: 13, fontWeight: '700' },
+  pwBox: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, paddingVertical: 14 },
+  pwCode: { fontSize: 18, fontWeight: '700', letterSpacing: 1 },
+  modalBody: { fontSize: 14, lineHeight: 20 },
+  modalActions: { flexDirection: 'row', gap: 10 },
+  primaryBtn: { height: 48, borderRadius: 14 },
+  primaryText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '700' },
+  secondaryBtn: {
+    height: 48,
+    paddingHorizontal: 18,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryText: { fontSize: 14.5, fontWeight: '600' },
 });
 
 export default AdminUsers;

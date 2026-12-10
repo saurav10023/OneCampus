@@ -13,18 +13,19 @@ export default function ThemeToggle() {
   return (
     <Pressable
       onPress={toggle}
+      hitSlop={4}
       accessibilityRole="button"
       accessibilityLabel={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-      style={{
+      style={({ pressed }) => ({
         width: 40,
         height: 40,
         borderRadius: 12,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: colors.inset,
-      }}
+        backgroundColor: pressed ? colors.line : colors.inset,
+      })}
     >
-      {dark ? <Sun size={18} color={colors.muted} /> : <Moon size={18} color={colors.muted} />}
+      {dark ? <Sun size={18} color={colors.body} /> : <Moon size={18} color={colors.body} />}
     </Pressable>
   );
 }

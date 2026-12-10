@@ -6,7 +6,7 @@ const Choice = ({ label, value, options, onChange, error, disabled, hint }) => (
     as="select"
     label={label}
     value={value}
-    onChange={onChange}
+    onChangeText={onChange}
     error={error}
     disabled={disabled}
     hint={hint}

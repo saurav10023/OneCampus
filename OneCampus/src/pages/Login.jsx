@@ -1,21 +1,25 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   ArrowRight,
-  CalendarCheck,
+  Bell,
   Check,
+  ChevronRight,
+  Clock,
   Eye,
   EyeOff,
   Lock,
   Server,
-  Sparkles,
   Trash2,
+  TrendingUp,
   User,
   Zap,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { Link, Navigate, useLocation } from '@/lib/router';
+import { usePullToRefresh } from '@/ScrollToTop';
 import { Alert, Button, Card, Checkbox } from '@/components/Ui';
+import { AuthHero, AuthInput, AuthTabs, FadeIn, useShake } from '@/components/AuthKit';
 import {
   API_URL_PRESETS,
   getApiBaseUrl,
@@ -28,35 +32,28 @@ import {
 import { errDetails } from '@/api/endpoints';
 import { useThemeTokens } from '@/styles/darkTheme';
 
-const POINTS = [
-  "See today's classes and mark them in one tap",
-  'Know exactly where you stand against your target',
-  'Get schedule changes from your CR automatically',
+// Illustrative only: shows first-time visitors what they get.
+const SAMPLE_ATTENDANCE = 82;
+const SAMPLE_TARGET = 75;
+const SAMPLE_DAY = [
+  { time: '09:00', name: 'Data Structures', status: 'Marked present', done: true },
+  { time: '10:30', name: 'Engineering Maths', status: 'Up next', done: false },
+  { time: '12:00', name: 'Physics Lab', status: 'Later today', done: false },
 ];
 
-const InputRow = ({ label, icon: Icon, trailing, colors, ...props }) => (
-  <View style={styles.fieldWrap}>
-    <Text style={[styles.label, { color: colors.body }]}>{label}</Text>
-    <View
-      style={[
-        styles.inputBox,
-        { backgroundColor: colors.surface, borderColor: colors.line },
-      ]}
-    >
-      <Icon size={18} color={colors.faint} style={styles.leftIcon} />
-      <TextInput
-        placeholderTextColor={colors.faint}
-        style={[
-          styles.input,
-          { color: colors.ink },
-          trailing ? styles.inputWithTrailing : null,
-        ]}
-        {...props}
-      />
-      {trailing}
-    </View>
-  </View>
-);
+const PILLS = [
+  { icon: Clock, label: 'Timetable' },
+  { icon: TrendingUp, label: 'Attendance' },
+  { icon: Bell, label: 'CR updates' },
+];
+
+const greetingNow = () => {
+  const h = new Date().getHours();
+  if (h < 5) return 'Up late?';
+  if (h < 12) return 'Good morning';
+  if (h < 17) return 'Good afternoon';
+  return 'Good evening';
+};
 
 const initialsOf = (acc) => {
   const src = acc.fullName || acc.username || acc.identifier || '?';
@@ -70,6 +67,9 @@ const Login = () => {
   const location = useLocation();
   const { colors } = useThemeTokens();
   const aliveRef = useRef(true);
+  const passwordRef = useRef(null);
+  const [shakeStyle, shake] = useShake();
+  const greeting = useMemo(greetingNow, []);
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -97,6 +97,21 @@ const Login = () => {
       aliveRef.current = false;
     };
   }, []);
+
+  usePullToRefresh(async () => {
+    const [, accounts] = await Promise.all([hydrateSession(), getSavedAccounts()]);
+    if (!aliveRef.current) return;
+    const cur = getApiBaseUrl();
+    setServerUrl(cur);
+    setCustomUrl(cur);
+    setSavedAccounts(accounts);
+    setError('');
+    setErrorDetail(null);
+  });
+
+  useEffect(() => {
+    if (error) shake();
+  }, [error, shake]);
 
   const from = location.state?.from?.pathname || '/dashboard';
   const notice = location.state?.registered ? 'Your account is ready. Log in to get started.' : '';
@@ -169,291 +184,338 @@ const Login = () => {
   return (
     <View style={styles.page}>
       <View style={styles.center}>
-        <View
-          style={[
-            styles.eyebrow,
-            { backgroundColor: colors.brandBg, borderColor: colors.brandLine },
-          ]}
-        >
-          <Sparkles size={14} color={colors.brandFg} />
-          <Text style={[styles.eyebrowText, { color: colors.brandFg }]}>Your campus, in one place</Text>
-        </View>
-
-        <Card style={styles.card}>
-          <View style={[styles.brandBadge, { backgroundColor: colors.brandBg }]}>
-            <CalendarCheck size={22} color={colors.accent} />
-          </View>
-          <Text style={[styles.title, { color: colors.ink }]}>Welcome back</Text>
-          <Text style={[styles.subtitle, { color: colors.muted }]}>
-            Log in to see today's classes and your attendance.
-          </Text>
-
-          <View style={styles.form}>
-            {notice ? <Alert type="success">{notice}</Alert> : null}
-            {error ? <Alert type="error">{error}</Alert> : null}
-            {errorDetail ? (
-              <View
-                style={[
-                  styles.errBox,
-                  { backgroundColor: colors.inset, borderColor: colors.badLine },
-                ]}
-              >
-                <Text style={[styles.errBoxHeading, { color: colors.badFg }]}>
-                  Exact error details
-                </Text>
-                <Text selectable style={[styles.errBoxLine, { color: colors.ink }]}>
-                  Message: {errorDetail.message}
-                </Text>
-                <Text selectable style={[styles.errBoxLine, { color: colors.body }]}>
-                  Code: {errorDetail.code}
-                </Text>
-                <Text selectable style={[styles.errBoxLine, { color: colors.body }]}>
-                  Status: {errorDetail.status}
-                </Text>
-                <Text selectable style={[styles.errBoxLine, { color: colors.body }]}>
-                  Request: {errorDetail.request}
-                </Text>
-                <Text selectable style={[styles.errBoxLine, { color: colors.muted }]}>
-                  Raw: {errorDetail.raw}
-                </Text>
-              </View>
-            ) : null}
-
-            <TouchableOpacity
-              onPress={() => setShowServerConfig((v) => !v)}
-              activeOpacity={0.75}
-              style={[
-                styles.serverToggle,
-                { backgroundColor: colors.inset, borderColor: colors.line },
-              ]}
-            >
-              <Server size={14} color={colors.muted} />
-              <Text style={[styles.serverToggleText, { color: colors.muted }]} numberOfLines={1}>
-                Server: {serverUrl}
-              </Text>
-              <Text style={[styles.serverToggleAction, { color: colors.accent }]}>
-                {showServerConfig ? 'Hide' : 'Change'}
-              </Text>
-            </TouchableOpacity>
-
-            {showServerConfig ? (
-              <View
-                style={[
-                  styles.serverBox,
-                  { backgroundColor: colors.inset, borderColor: colors.line },
-                ]}
-              >
-                <Text style={[styles.serverHint, { color: colors.muted }]}>
-                  On a physical phone, 10.0.2.2 does not reach your PC. Choose Live Server, or run
-                  adb reverse tcp:8888 tcp:8888 and use USB / ADB, or enter your PC Wi-Fi IP.
-                </Text>
-                <View style={styles.presetWrap}>
-                  {API_URL_PRESETS.map((p) => {
-                    const active = serverUrl === p.url;
-                    return (
-                      <TouchableOpacity
-                        key={p.key}
-                        onPress={() => applyServerUrl(p.url)}
-                        activeOpacity={0.75}
-                        style={[
-                          styles.presetChip,
-                          {
-                            backgroundColor: active ? colors.accent : colors.surface,
-                            borderColor: active ? colors.accent : colors.line,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.presetChipText,
-                            { color: active ? '#FFFFFF' : colors.body },
-                          ]}
-                        >
-                          {p.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
+        <FadeIn>
+          <AuthHero
+            eyebrow={greeting}
+            title="Welcome back"
+            subtitle="Your classes, attendance and schedule changes, all in one place."
+          >
+            <View style={styles.pillRow}>
+              {PILLS.map(({ icon: Icon, label }) => (
+                <View
+                  key={label}
+                  style={[styles.pill, { backgroundColor: colors.surface, borderColor: colors.brandLine }]}
+                >
+                  <Icon size={13} color={colors.accent} />
+                  <Text style={[styles.pillText, { color: colors.body }]}>{label}</Text>
                 </View>
-                <View style={styles.customRow}>
-                  <TextInput
-                    value={customUrl}
-                    onChangeText={setCustomUrl}
-                    placeholder="http://192.168.1.5:8888"
-                    placeholderTextColor={colors.faint}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={[
-                      styles.customInput,
-                      {
-                        backgroundColor: colors.surface,
-                        borderColor: colors.line,
-                        color: colors.ink,
-                      },
-                    ]}
-                  />
-                  <TouchableOpacity
-                    onPress={() => applyServerUrl(customUrl)}
-                    activeOpacity={0.75}
-                    style={[styles.applyBtn, { backgroundColor: colors.accent }]}
-                  >
-                    <Text style={styles.applyBtnText}>Use</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ) : null}
+              ))}
+            </View>
+          </AuthHero>
+        </FadeIn>
 
-            {savedAccounts.length > 0 ? (
-              <View style={styles.oneTapSection}>
-                <View style={styles.oneTapHeader}>
-                  <View style={styles.oneTapTitleRow}>
-                    <Zap size={14} color={colors.accent} />
-                    <Text style={[styles.oneTapTitle, { color: colors.ink }]}>One-tap login</Text>
-                  </View>
-                  <Text style={[styles.oneTapCaption, { color: colors.muted }]}>
-                    Saved on this device
+        <FadeIn delay={70}>
+          <AuthTabs active="login" />
+        </FadeIn>
+
+        <FadeIn delay={130}>
+          <Animated.View style={shakeStyle}>
+            <Card style={styles.card}>
+              {notice ? <Alert type="success">{notice}</Alert> : null}
+              {error ? <Alert type="error">{error}</Alert> : null}
+              {errorDetail ? (
+                <View style={[styles.errBox, { backgroundColor: colors.inset, borderColor: colors.badLine }]}>
+                  <Text style={[styles.errBoxHeading, { color: colors.badFg }]}>Exact error details</Text>
+                  <Text selectable style={[styles.errBoxLine, { color: colors.ink }]}>
+                    Message: {errorDetail.message}
+                  </Text>
+                  <Text selectable style={[styles.errBoxLine, { color: colors.body }]}>
+                    Code: {errorDetail.code}
+                  </Text>
+                  <Text selectable style={[styles.errBoxLine, { color: colors.body }]}>
+                    Status: {errorDetail.status}
+                  </Text>
+                  <Text selectable style={[styles.errBoxLine, { color: colors.body }]}>
+                    Request: {errorDetail.request}
+                  </Text>
+                  <Text selectable style={[styles.errBoxLine, { color: colors.muted }]}>
+                    Raw: {errorDetail.raw}
                   </Text>
                 </View>
+              ) : null}
 
-                <View style={styles.oneTapList}>
-                  {savedAccounts.map((acc) => {
-                    const isSigning = oneTapId === acc.identifier;
-                    const primary = acc.fullName || acc.username || acc.identifier;
-                    const secondary = acc.username ? `@${acc.username}` : acc.identifier;
-                    return (
-                      <View
-                        key={acc.identifier}
-                        style={[
-                          styles.savedCard,
-                          { backgroundColor: colors.inset, borderColor: colors.line },
-                        ]}
-                      >
-                        <TouchableOpacity
-                          onPress={() => handleOneTap(acc)}
-                          disabled={busy}
-                          activeOpacity={0.75}
-                          accessibilityRole="button"
-                          accessibilityLabel={`One-tap log in as ${primary}`}
-                          style={styles.savedMainBtn}
+              {savedAccounts.length > 0 ? (
+                <View style={styles.group}>
+                  <View style={styles.sectionHeader}>
+                    <Zap size={13} color={colors.accent} />
+                    <Text style={[styles.sectionLabel, { color: colors.muted }]}>One-tap login</Text>
+                    <Text style={[styles.sectionHint, { color: colors.muted }]}>Saved on this device</Text>
+                  </View>
+
+                  <View style={styles.oneTapList}>
+                    {savedAccounts.map((acc) => {
+                      const isSigning = oneTapId === acc.identifier;
+                      const primary = acc.fullName || acc.username || acc.identifier;
+                      const secondary = acc.username ? `@${acc.username}` : acc.identifier;
+                      return (
+                        <View
+                          key={acc.identifier}
+                          style={[styles.savedCard, { backgroundColor: colors.inset, borderColor: colors.line }]}
                         >
-                          <View style={[styles.savedAvatar, { backgroundColor: colors.accent }]}>
-                            <Text style={styles.savedAvatarText}>{initialsOf(acc)}</Text>
-                          </View>
-                          <View style={styles.savedMeta}>
-                            <Text style={[styles.savedName, { color: colors.ink }]} numberOfLines={1}>
-                              {primary}
-                            </Text>
-                            <Text style={[styles.savedSub, { color: colors.muted }]} numberOfLines={1}>
-                              {secondary}
-                            </Text>
-                          </View>
-                          <View style={[styles.savedGoBadge, { backgroundColor: colors.brandBg }]}>
+                          <Pressable
+                            onPress={() => handleOneTap(acc)}
+                            disabled={busy}
+                            accessibilityRole="button"
+                            accessibilityLabel={`One-tap log in as ${primary}`}
+                            style={({ pressed }) => [
+                              styles.savedMainBtn,
+                              pressed && { backgroundColor: colors.line },
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.savedAvatar,
+                                { backgroundColor: colors.brandBg, borderColor: colors.brandRing },
+                              ]}
+                            >
+                              <Text style={[styles.savedAvatarText, { color: colors.brandFg }]}>
+                                {initialsOf(acc)}
+                              </Text>
+                            </View>
+                            <View style={styles.savedMeta}>
+                              <Text style={[styles.savedName, { color: colors.ink }]} numberOfLines={1}>
+                                {primary}
+                              </Text>
+                              <Text style={[styles.savedSub, { color: colors.muted }]} numberOfLines={1}>
+                                {secondary}
+                              </Text>
+                            </View>
                             {isSigning ? (
                               <ActivityIndicator size="small" color={colors.accent} />
                             ) : (
-                              <>
-                                <Text style={[styles.savedGoText, { color: colors.brandFg }]}>
-                                  Log in
-                                </Text>
-                                <ArrowRight size={13} color={colors.brandFg} />
-                              </>
+                              <ChevronRight size={18} color={colors.faint} />
                             )}
-                          </View>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          onPress={() => handleRemoveSaved(acc.identifier)}
-                          disabled={busy}
-                          activeOpacity={0.75}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Remove saved account ${primary}`}
-                          style={[styles.savedDeleteBtn, { borderLeftColor: colors.line }]}
-                        >
-                          <Trash2 size={15} color={colors.muted} />
-                        </TouchableOpacity>
-                      </View>
-                    );
-                  })}
-                </View>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => handleRemoveSaved(acc.identifier)}
+                            disabled={busy}
+                            hitSlop={6}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Remove saved account ${primary}`}
+                            style={({ pressed }) => [
+                              styles.savedDeleteBtn,
+                              { borderLeftColor: colors.line },
+                              pressed && { backgroundColor: colors.line },
+                            ]}
+                          >
+                            <Trash2 size={16} color={colors.badIcon} />
+                          </Pressable>
+                        </View>
+                      );
+                    })}
+                  </View>
 
-                <View style={styles.dividerRow}>
-                  <View style={[styles.dividerLine, { backgroundColor: colors.lineSoft }]} />
-                  <Text style={[styles.dividerText, { color: colors.muted }]}>
-                    or sign in manually
-                  </Text>
-                  <View style={[styles.dividerLine, { backgroundColor: colors.lineSoft }]} />
+                  <View style={styles.dividerRow}>
+                    <View style={[styles.dividerLine, { backgroundColor: colors.lineSoft }]} />
+                    <Text style={[styles.dividerText, { color: colors.muted }]}>or log in manually</Text>
+                    <View style={[styles.dividerLine, { backgroundColor: colors.lineSoft }]} />
+                  </View>
+                </View>
+              ) : null}
+
+              <View style={styles.group}>
+                <AuthInput
+                  label="Username or mobile number"
+                  icon={User}
+                  placeholder="yourname or 10-digit mobile"
+                  value={identifier}
+                  onChangeText={setIdentifier}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onSubmitEditing={() => passwordRef.current?.focus()}
+                />
+
+                <AuthInput
+                  ref={passwordRef}
+                  label="Password"
+                  icon={Lock}
+                  placeholder="Enter your password"
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="go"
+                  onSubmitEditing={submit}
+                  trailing={
+                    <Pressable
+                      onPress={() => setShowPassword((s) => !s)}
+                      hitSlop={4}
+                      accessibilityRole="button"
+                      accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                      style={({ pressed }) => [styles.eyeBtn, pressed && { backgroundColor: colors.inset }]}
+                    >
+                      {showPassword ? (
+                        <EyeOff size={18} color={colors.muted} />
+                      ) : (
+                        <Eye size={18} color={colors.muted} />
+                      )}
+                    </Pressable>
+                  }
+                />
+
+                <Checkbox
+                  checked={saveOnDevice}
+                  onChange={setSaveOnDevice}
+                  disabled={busy}
+                  label="Save on Android for 1-tap login next time"
+                />
+
+                <Button onPress={submit} loading={loading} disabled={busy} style={styles.submitBtn}>
+                  <Text style={styles.submitText}>{loading ? 'Logging in...' : 'Log in'}</Text>
+                  {!loading ? <ArrowRight size={16} color="#FFFFFF" /> : null}
+                </Button>
+              </View>
+
+              <View style={[styles.footer, { borderTopColor: colors.lineSoft }]}>
+                <Text style={[styles.footerText, { color: colors.muted }]}>New here? </Text>
+                <Link to="/register">
+                  <Text style={[styles.footerLink, { color: colors.accent }]}>Create an account</Text>
+                </Link>
+              </View>
+            </Card>
+          </Animated.View>
+        </FadeIn>
+
+        {/* Sample dashboard */}
+        <FadeIn delay={190}>
+          <View style={styles.group}>
+            <Text style={[styles.sectionLabel, { color: colors.muted }]}>What you will see</Text>
+            <View style={[styles.sampleCard, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+              <View style={styles.statBlock}>
+                <View style={styles.statTop}>
+                  <Text style={[styles.statBig, { color: colors.ink }]}>{SAMPLE_ATTENDANCE}%</Text>
+                  <View style={[styles.statBadge, { backgroundColor: colors.okBg }]}>
+                    <Check size={12} color={colors.okIcon} />
+                    <Text style={[styles.statBadgeText, { color: colors.okFg }]}>Above target</Text>
+                  </View>
+                </View>
+                <Text style={[styles.statCaption, { color: colors.muted }]}>
+                  Overall attendance, target {SAMPLE_TARGET}%
+                </Text>
+                <View style={[styles.barTrack, { backgroundColor: colors.track }]}>
+                  <View style={[styles.barFill, { width: `${SAMPLE_ATTENDANCE}%`, backgroundColor: colors.accent }]} />
+                  <View style={[styles.barTick, { left: `${SAMPLE_TARGET}%`, backgroundColor: colors.ink }]} />
                 </View>
               </View>
-            ) : null}
 
-            <InputRow
-              label="Username or mobile number"
-              icon={User}
-              colors={colors}
-              placeholder="yourname or 10-digit mobile"
-              value={identifier}
-              onChangeText={setIdentifier}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="next"
-            />
-
-            <InputRow
-              label="Password"
-              icon={Lock}
-              colors={colors}
-              placeholder="Enter your password"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="done"
-              onSubmitEditing={submit}
-              trailing={
-                <TouchableOpacity
-                  onPress={() => setShowPassword((s) => !s)}
-                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
-                  style={styles.eyeBtn}
+              {SAMPLE_DAY.map((c) => (
+                <View
+                  key={c.name}
+                  style={[
+                    styles.sampleRow,
+                    { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineSoft },
+                  ]}
                 >
-                  {showPassword ? (
-                    <EyeOff size={18} color={colors.muted} />
-                  ) : (
-                    <Eye size={18} color={colors.muted} />
-                  )}
-                </TouchableOpacity>
-              }
-            />
-
-            <Checkbox
-              checked={saveOnDevice}
-              onChange={setSaveOnDevice}
-              disabled={busy}
-              label="Save on Android for 1-tap login next time"
-            />
-
-            <Button onPress={submit} loading={loading} disabled={busy} style={styles.submitBtn}>
-              <Text style={styles.submitText}>{loading ? 'Logging in...' : 'Log in'}</Text>
-              {!loading ? <ArrowRight size={16} color="#FFFFFF" /> : null}
-            </Button>
-          </View>
-
-          <View style={[styles.footer, { borderTopColor: colors.lineSoft }]}>
-            <Text style={[styles.footerText, { color: colors.muted }]}>New here? </Text>
-            <Link to="/register">
-              <Text style={[styles.footerLink, { color: colors.accent }]}>Create an account</Text>
-            </Link>
-          </View>
-        </Card>
-
-        <View style={styles.pointsWrap}>
-          {POINTS.map((p) => (
-            <View key={p} style={styles.pointRow}>
-              <View style={[styles.checkCircle, { backgroundColor: colors.okBg }]}>
-                <Check size={12} color={colors.okIcon} />
-              </View>
-              <Text style={[styles.pointText, { color: colors.body }]}>{p}</Text>
+                  <Text style={[styles.sampleTime, { color: colors.muted }]}>{c.time}</Text>
+                  <View style={styles.sampleMeta}>
+                    <Text style={[styles.sampleName, { color: colors.ink }]} numberOfLines={1}>
+                      {c.name}
+                    </Text>
+                    <Text style={[styles.sampleStatus, { color: colors.muted }]} numberOfLines={1}>
+                      {c.status}
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.sampleDot,
+                      c.done
+                        ? { backgroundColor: colors.accent }
+                        : {
+                            backgroundColor: colors.inset,
+                            borderColor: colors.line,
+                            borderWidth: StyleSheet.hairlineWidth,
+                          },
+                    ]}
+                  >
+                    {c.done ? <Check size={13} color="#FFFFFF" /> : null}
+                  </View>
+                </View>
+              ))}
             </View>
-          ))}
+          </View>
+        </FadeIn>
+
+        {/* Server settings, tucked away */}
+        <View style={styles.group}>
+          <Pressable
+            onPress={() => setShowServerConfig((v) => !v)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showServerConfig }}
+            accessibilityLabel="Server settings"
+            style={({ pressed }) => [
+              styles.serverToggle,
+              { backgroundColor: pressed ? colors.line : colors.inset, borderColor: colors.line },
+            ]}
+          >
+            <Server size={14} color={colors.muted} />
+            <Text style={[styles.serverToggleText, { color: colors.muted }]} numberOfLines={1}>
+              Server: {serverUrl}
+            </Text>
+            <Text style={[styles.serverToggleAction, { color: colors.accent }]}>
+              {showServerConfig ? 'Hide' : 'Change'}
+            </Text>
+          </Pressable>
+
+          {showServerConfig ? (
+            <View style={[styles.serverBox, { backgroundColor: colors.inset, borderColor: colors.line }]}>
+              <Text style={[styles.serverHint, { color: colors.muted }]}>
+                On a physical phone, 10.0.2.2 does not reach your PC. Choose Live Server, or run adb
+                reverse tcp:8888 tcp:8888 and use USB / ADB, or enter your PC Wi-Fi IP.
+              </Text>
+              <View style={styles.presetWrap}>
+                {API_URL_PRESETS.map((p) => {
+                  const active = serverUrl === p.url;
+                  return (
+                    <Pressable
+                      key={p.key}
+                      onPress={() => applyServerUrl(p.url)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      style={({ pressed }) => [
+                        styles.presetChip,
+                        {
+                          backgroundColor: active ? colors.accent : pressed ? colors.line : colors.surface,
+                          borderColor: active ? colors.accent : colors.line,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.presetChipText, { color: active ? '#FFFFFF' : colors.body }]}>
+                        {p.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <View style={styles.customRow}>
+                <TextInput
+                  value={customUrl}
+                  onChangeText={setCustomUrl}
+                  placeholder="http://192.168.1.5:8888"
+                  placeholderTextColor={colors.faint}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={[
+                    styles.customInput,
+                    { backgroundColor: colors.surface, borderColor: colors.line, color: colors.ink },
+                  ]}
+                />
+                <Pressable
+                  onPress={() => applyServerUrl(customUrl)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Use this server address"
+                  style={({ pressed }) => [
+                    styles.applyBtn,
+                    { backgroundColor: colors.accent, opacity: pressed ? 0.85 : 1 },
+                  ]}
+                >
+                  <Text style={styles.applyBtnText}>Use</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
         </View>
       </View>
     </View>
@@ -461,315 +523,164 @@ const Login = () => {
 };
 
 const styles = StyleSheet.create({
-  page: {
-    flex: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 24,
-  },
-  center: {
-    width: '100%',
-    maxWidth: 440,
-    alignSelf: 'center',
-    gap: 16,
-  },
-  eyebrow: {
-    alignSelf: 'center',
+  page: { flex: 1, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 28 },
+  center: { width: '100%', maxWidth: 440, alignSelf: 'center', gap: 16 },
+
+  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 16 },
+  pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    height: 32,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  eyebrowText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  card: {
-    padding: 20,
-  },
-  brandBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 14,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-    letterSpacing: -0.3,
-  },
-  subtitle: {
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 4,
-  },
-  form: {
-    marginTop: 20,
-    gap: 14,
-  },
-  fieldWrap: {
     gap: 6,
+    height: 30,
+    paddingHorizontal: 11,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  label: {
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  inputBox: {
-    height: 46,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    position: 'relative',
-  },
-  leftIcon: {
-    marginLeft: 13,
-  },
-  input: {
-    flex: 1,
-    height: '100%',
-    paddingHorizontal: 10,
-    fontSize: 15,
-  },
-  inputWithTrailing: {
-    paddingRight: 44,
-  },
+  pillText: { fontSize: 12, fontWeight: '600' },
+
+  card: { padding: 18, borderRadius: 20, gap: 16 },
+  group: { gap: 12 },
+
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  sectionLabel: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.8 },
+  sectionHint: { fontSize: 12, marginLeft: 'auto' },
+
   eyeBtn: {
     position: 'absolute',
-    right: 6,
-    width: 36,
-    height: 36,
-    borderRadius: 8,
+    right: 4,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  submitBtn: {
-    height: 46,
-    marginTop: 4,
-  },
-  submitText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '600',
-  },
+  submitBtn: { height: 48, borderRadius: 14, marginTop: 2 },
+  submitText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '700' },
+
   footer: {
-    marginTop: 20,
     paddingTop: 16,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  footerText: {
-    fontSize: 13.5,
-  },
-  footerLink: {
-    fontSize: 13.5,
-    fontWeight: '600',
-  },
-  pointsWrap: {
-    gap: 10,
-    paddingHorizontal: 6,
-  },
-  pointRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  checkCircle: {
-    width: 20,
-    height: 20,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pointText: {
-    flex: 1,
-    fontSize: 13.5,
-    lineHeight: 19,
-  },
-  errBox: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    gap: 4,
-  },
-  errBoxHeading: {
-    fontSize: 12,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  errBoxLine: {
-    fontSize: 12,
-    lineHeight: 17,
-    fontFamily: 'monospace',
-  },
-  serverToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-  serverToggleText: {
-    flex: 1,
-    fontSize: 12,
-  },
-  serverToggleAction: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  serverBox: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    gap: 10,
-  },
-  serverHint: {
-    fontSize: 11.5,
-    lineHeight: 16,
-  },
-  presetWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  presetChip: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  presetChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  customRow: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-  },
-  customInput: {
-    flex: 1,
-    height: 38,
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    fontSize: 12.5,
-  },
-  applyBtn: {
-    height: 38,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  applyBtnText: {
-    color: '#FFFFFF',
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  oneTapSection: {
-    gap: 10,
-  },
-  oneTapHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  oneTapTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  oneTapTitle: {
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
-  oneTapCaption: {
-    fontSize: 11.5,
-  },
-  oneTapList: {
-    gap: 8,
-  },
+  footerText: { fontSize: 13.5 },
+  footerLink: { fontSize: 13.5, fontWeight: '700' },
+
+  errBox: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 12, gap: 4 },
+  errBoxHeading: { fontSize: 12, fontWeight: '700', marginBottom: 2 },
+  errBoxLine: { fontSize: 12, lineHeight: 17, fontFamily: 'monospace' },
+
+  oneTapList: { gap: 8 },
   savedCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
     overflow: 'hidden',
   },
   savedMainBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 10,
+    gap: 12,
+    paddingHorizontal: 12,
     paddingVertical: 10,
+    minHeight: 56,
   },
   savedAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  savedAvatarText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
+  savedAvatarText: { fontSize: 13, fontWeight: '700' },
+  savedMeta: { flex: 1, minWidth: 0 },
+  savedName: { fontSize: 15, fontWeight: '600' },
+  savedSub: { fontSize: 12, marginTop: 1 },
+  savedDeleteBtn: {
+    width: 48,
+    alignSelf: 'stretch',
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  savedMeta: {
-    flex: 1,
-    minWidth: 0,
-  },
-  savedName: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  savedSub: {
-    fontSize: 12,
-    marginTop: 1,
-  },
-  savedGoBadge: {
+  dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  dividerLine: { flex: 1, height: StyleSheet.hairlineWidth },
+  dividerText: { fontSize: 12, fontWeight: '500' },
+
+  sampleCard: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 20, overflow: 'hidden' },
+  statBlock: { padding: 16, gap: 6 },
+  statTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  statBig: { fontSize: 26, fontWeight: '800', letterSpacing: -0.6 },
+  statBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    borderRadius: 999,
+    height: 26,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    borderRadius: 999,
   },
-  savedGoText: {
-    fontSize: 12,
-    fontWeight: '600',
+  statBadgeText: { fontSize: 12, fontWeight: '600' },
+  statCaption: { fontSize: 12.5 },
+  barTrack: { height: 8, borderRadius: 999, marginTop: 8, overflow: 'visible', justifyContent: 'center' },
+  barFill: { height: 8, borderRadius: 999 },
+  barTick: { position: 'absolute', width: 2, height: 16, borderRadius: 1, top: -4 },
+
+  sampleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
-  savedDeleteBtn: {
-    width: 40,
-    alignSelf: 'stretch',
-    borderLeftWidth: 1,
+  sampleTime: { width: 40, fontSize: 12, fontWeight: '600' },
+  sampleMeta: { flex: 1, minWidth: 0 },
+  sampleName: { fontSize: 14.5, fontWeight: '600' },
+  sampleStatus: { fontSize: 12, marginTop: 1 },
+  sampleDot: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+
+  serverToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 40,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+  },
+  serverToggleText: { flex: 1, fontSize: 12 },
+  serverToggleAction: { fontSize: 12, fontWeight: '700' },
+  serverBox: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 12, gap: 10 },
+  serverHint: { fontSize: 12, lineHeight: 17 },
+  presetWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  presetChip: {
+    minHeight: 34,
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+  },
+  presetChipText: { fontSize: 12.5, fontWeight: '600' },
+  customRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  customInput: {
+    flex: 1,
+    height: 40,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    fontSize: 12.5,
+  },
+  applyBtn: {
+    height: 40,
+    paddingHorizontal: 16,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 4,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-  },
-  dividerText: {
-    fontSize: 12,
-    fontWeight: '500',
-  },
+  applyBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
 });
 
 export default Login;

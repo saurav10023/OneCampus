@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { CalendarDays, Check, ChevronDown, RotateCcw } from 'lucide-react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { CalendarDays, ChevronDown, ChevronUp, GraduationCap, Hash, Globe, RotateCcw, Tag, Target } from 'lucide-react-native';
 import { Alert, Button, Checkbox, Field } from './Ui';
+import { AuthInput } from './AuthKit';
+import { Chip, GroupLabel } from './FormKit';
 import { toDateInput } from '@/api/endpoints';
 import { BRANCHES, SECTIONS, SEMESTERS, academicYearOptions, pickOption, withCurrent } from '@/lib/academic';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -15,15 +17,17 @@ const parseYmd = (s) => {
   const [y, m, d] = s.split('-').map(Number);
   return new Date(y, m - 1, d);
 };
-const fmtDateLocal = (s) => {
+const fmtDate = (s, opts) => {
   const dt = parseYmd(s);
   if (!dt) return '';
   try {
-    return dt.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    return dt.toLocaleDateString('en-IN', opts);
   } catch {
     return s;
   }
 };
+const LONG = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' };
+const SHORT = { day: 'numeric', month: 'short' };
 
 const currentAcademicYear = (now = new Date()) => {
   const y = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
@@ -67,51 +71,26 @@ const build = (initial) => ({
   targetPercentage: String(initial?.targetPercentage ?? 75),
 });
 
-const ChoiceSelect = ({ label, value, options, onChange, disabled, hint }) => (
-  <Field as="select" label={label} value={value} onChange={onChange} disabled={disabled} hint={hint}>
-    <option value="">Select {label.toLowerCase()}</option>
-    {options.map((o) => (
-      <option key={o} value={o}>
-        {o}
-      </option>
-    ))}
-  </Field>
+// Defined outside SetupForm so inputs inside a row keep focus while typing.
+const Row = ({ icon: Icon, label, value, empty, bad, open, onPress, first, colors, children }) => (
+  <View style={!first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineSoft }}>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${value || empty}`}
+      accessibilityState={{ expanded: open }}
+      style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.inset }]}
+    >
+      <Icon size={17} color={bad ? colors.badFg : open ? colors.accent : colors.faint} />
+      <Text style={[styles.rowLabel, { color: colors.body }]}>{label}</Text>
+      <Text style={[styles.rowValue, { color: bad ? colors.badFg : value ? colors.ink : colors.accent }]} numberOfLines={1}>
+        {value || empty}
+      </Text>
+      {open ? <ChevronUp size={16} color={colors.faint} /> : <ChevronDown size={16} color={colors.faint} />}
+    </Pressable>
+    {open && <View style={styles.body}>{children}</View>}
+  </View>
 );
-
-const Chips = ({ label, value, options, onChange, disabled }) => {
-  const { colors } = useThemeTokens();
-  return (
-    <View>
-      <Text style={{ fontSize: 13, fontWeight: '500', color: colors.body, marginBottom: 6 }}>{label}</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {options.map((o) => {
-          const on = value === o;
-          return (
-            <Pressable
-              key={o}
-              disabled={disabled}
-              onPress={() => onChange(o)}
-              style={{
-                height: 44,
-                minWidth: 54,
-                paddingHorizontal: 14,
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: on ? colors.accent : colors.line,
-                backgroundColor: on ? colors.accent : colors.surface,
-                alignItems: 'center',
-                justifyContent: 'center',
-                opacity: disabled ? 0.6 : 1,
-              }}
-            >
-              <Text style={{ fontSize: 14, fontWeight: '600', color: on ? '#fff' : colors.body }}>{o}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
-  );
-};
 
 const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = 'Save', loading, disabled, allowArchivePrevious }) => {
   const { colors } = useThemeTokens();
@@ -122,19 +101,21 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = 'Save', loading
   });
   const [archivePrevious, setArchivePrevious] = useState(false);
   const [error, setError] = useState('');
-
   const [nameTouched, setNameTouched] = useState(() => Boolean(initial?.name));
   const [datesTouched, setDatesTouched] = useState(() => Boolean(initial?.startDate || initial?.endDate));
-
-  const classPrefilled = Boolean(build(initial).branch && build(initial).section);
-  const [editClass, setEditClass] = useState(false);
-  const [showMore, setShowMore] = useState(false);
+  // Open the first thing that still needs an answer.
+  const [open, setOpen] = useState(() => {
+    const f = build(initial);
+    if (!f.branch || !f.section) return 'class';
+    if (!f.semesterLabel || !f.academicYear) return 'term';
+    if (!f.startDate || !f.endDate) return 'dates';
+    return null;
+  });
 
   const years = useMemo(() => withCurrent(academicYearOptions(), form.academicYear), [form.academicYear]);
   const semesters = useMemo(() => withCurrent(SEMESTERS, form.semesterLabel), [form.semesterLabel]);
   const branches = useMemo(() => withCurrent(BRANCHES, form.branch), [form.branch]);
   const sections = useMemo(() => withCurrent(SECTIONS, form.section), [form.section]);
-
   const suggested = suggestName(form, ownerName);
   const presets = useMemo(() => presetsFor(form.academicYear), [form.academicYear]);
 
@@ -148,8 +129,6 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = 'Save', loading
       }
       return next;
     });
-
-  const set = (k) => (e) => update({ [k]: e.target.value });
 
   const setDate = (k) => (e) => {
     setDatesTouched(true);
@@ -177,24 +156,29 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = 'Save', loading
   const days = start && end && !dateOrderBad ? Math.round((end - start) / 86400000) + 1 : 0;
   const weeks = days ? Math.max(1, Math.round(days / 7)) : 0;
 
+  const fail = (message, key) => {
+    setError(message);
+    setOpen(key);
+  };
+
   const submit = () => {
     setError('');
     if (!form.academicYear || !form.semesterLabel || !form.branch || !form.section) {
-      setError('Choose the academic year, semester, branch and section.');
+      fail('Choose the academic year, semester, branch and section.', !form.branch || !form.section ? 'class' : 'term');
       return;
     }
     if (!form.startDate || !form.endDate || form.endDate < form.startDate) {
-      setError('End date must be on or after the start date.');
+      fail('End date must be on or after the start date.', 'dates');
       return;
     }
     const target = Number(form.targetPercentage);
     if (form.targetPercentage === '' || !(target >= 0 && target <= 100)) {
-      setError('Target attendance must be between 0 and 100.');
+      fail('Target attendance must be between 0 and 100.', 'target');
       return;
     }
     const name = form.name.trim() || suggested;
     if (!name) {
-      setError('Give your setup a name.');
+      fail('Give your setup a name.', 'name');
       return;
     }
     onSubmit({
@@ -211,216 +195,145 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = 'Save', loading
     });
   };
 
+  const rowProps = (key) => ({
+    colors,
+    open: open === key,
+    onPress: () => setOpen((o) => (o === key ? null : key)),
+  });
+
+  const chips = (list, key, extra) =>
+    list.map((v) => (
+      <Chip key={v} label={v} selected={form[key] === v} disabled={disabled} onPress={() => update({ [key]: v })} {...extra} />
+    ));
+
   return (
-    <View style={{ gap: 20 }}>
-      <Alert type="error">{error}</Alert>
-
-      {classPrefilled && !editClass ? (
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            borderRadius: 14,
-            backgroundColor: colors.inset,
-            paddingHorizontal: 16,
-            paddingVertical: 12,
-          }}
+    <View style={styles.root}>
+      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+        <Row
+          {...rowProps('class')}
+          first
+          icon={GraduationCap}
+          label="Class"
+          value={form.branch && form.section ? `${form.branch}, Section ${form.section}` : ''}
+          empty="Choose"
         >
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 12, color: colors.muted }}>Your class</Text>
-            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.ink }}>
-              {form.branch} Section {form.section}
-            </Text>
-          </View>
-          <Pressable onPress={() => setEditClass(true)} disabled={disabled} style={{ paddingHorizontal: 10, paddingVertical: 8 }}>
-            <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.accentSoft }}>Change</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <View style={{ gap: 14 }}>
-          <ChoiceSelect label="Branch" value={form.branch} options={branches} onChange={set('branch')} disabled={disabled} />
-          <ChoiceSelect label="Section" value={form.section} options={sections} onChange={set('section')} disabled={disabled} />
-        </View>
-      )}
+          <GroupLabel>Branch</GroupLabel>
+          <View style={styles.wrap}>{chips(branches, 'branch')}</View>
+          <GroupLabel>Section</GroupLabel>
+          <View style={styles.wrap}>{chips(sections, 'section')}</View>
+        </Row>
 
-      <View style={{ gap: 14 }}>
-        <Chips label="Semester" value={form.semesterLabel} options={semesters} onChange={(v) => update({ semesterLabel: v })} disabled={disabled} />
-        <ChoiceSelect label="Academic year" value={form.academicYear} options={years} onChange={set('academicYear')} disabled={disabled} />
-      </View>
+        <Row
+          {...rowProps('term')}
+          icon={Hash}
+          label="Term"
+          value={form.semesterLabel && form.academicYear ? `${form.semesterLabel}, ${form.academicYear}` : ''}
+          empty="Choose"
+        >
+          <Text style={[styles.hint, { color: colors.muted }]}>Match your CR to join the official schedule.</Text>
+          <GroupLabel>Semester</GroupLabel>
+          <View style={styles.wrap}>{chips(semesters, 'semesterLabel')}</View>
+          <GroupLabel>Academic year</GroupLabel>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scrollRow}>
+            {chips(years, 'academicYear', { minWidth: 92 })}
+          </ScrollView>
+        </Row>
 
-      <View style={{ borderRadius: 14, backgroundColor: colors.inset, padding: 16, gap: 12 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: colors.brandBg, alignItems: 'center', justifyContent: 'center' }}>
-            <CalendarDays size={16} color={colors.accentSoft} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink }}>Semester dates</Text>
-            <Text style={{ fontSize: 12.5, color: colors.muted }}>Classes are counted only between these two days.</Text>
-          </View>
-        </View>
-
-        {presets.length > 0 && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {presets.map((p) => {
-              const on = form.startDate === p.startDate && form.endDate === p.endDate;
-              return (
-                <Pressable
+        <Row
+          {...rowProps('dates')}
+          icon={CalendarDays}
+          label="Dates"
+          bad={dateOrderBad}
+          value={start && end ? `${fmtDate(form.startDate, SHORT)} to ${fmtDate(form.endDate, SHORT)}` : ''}
+          empty="Pick dates"
+        >
+          {presets.length > 0 && (
+            <View style={styles.wrap}>
+              {presets.map((p) => (
+                <Chip
                   key={p.key}
+                  label={p.label}
+                  sub={p.sub}
+                  minWidth={0}
+                  selected={form.startDate === p.startDate && form.endDate === p.endDate}
                   disabled={disabled}
                   onPress={() => applyPreset(p)}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 6,
-                    height: 40,
-                    paddingHorizontal: 14,
-                    borderRadius: 999,
-                    borderWidth: 1,
-                    borderColor: on ? colors.accent : colors.line,
-                    backgroundColor: on ? colors.accent : colors.surface,
-                  }}
-                >
-                  {on && <Check size={14} color="#FFFFFF" />}
-                  <Text style={{ fontSize: 13, fontWeight: '600', color: on ? '#FFFFFF' : colors.body }}>
-                    {p.label}{' '}
-                    <Text style={{ fontWeight: '400', color: on ? 'rgba(255,255,255,0.8)' : colors.muted }}>{p.sub}</Text>
-                  </Text>
-                </Pressable>
-              );
-            })}
+                />
+              ))}
+            </View>
+          )}
+          <View style={styles.dateRow}>
+            <Field containerStyle={{ flex: 1 }} label="Starts" type="date" value={form.startDate}
+              onChange={setDate('startDate')} max={form.endDate || undefined} disabled={disabled} />
+            <Field containerStyle={{ flex: 1 }} label="Ends" type="date" value={form.endDate}
+              onChange={setDate('endDate')} min={form.startDate || undefined} disabled={disabled} />
           </View>
-        )}
-
-        <View style={{ flexDirection: 'row', gap: 12 }}>
-          <Field
-            containerStyle={{ flex: 1 }}
-            label="Starts"
-            type="date"
-            value={form.startDate}
-            onChange={setDate('startDate')}
-            max={form.endDate || undefined}
-            disabled={disabled}
-          />
-          <Field
-            containerStyle={{ flex: 1 }}
-            label="Ends"
-            type="date"
-            value={form.endDate}
-            onChange={setDate('endDate')}
-            min={form.startDate || undefined}
-            disabled={disabled}
-          />
-        </View>
-
-        {dateOrderBad ? (
-          <Text style={{ fontSize: 13, color: colors.badFg }}>
-            The end date is before the start date. Swap them or pick a later end date.
+          <Text style={[styles.hint, { color: dateOrderBad ? colors.badFg : colors.muted }]}>
+            {dateOrderBad
+              ? 'The end date is before the start date. Swap them or pick a later end date.'
+              : days
+                ? `${fmtDate(form.startDate, LONG)} to ${fmtDate(form.endDate, LONG)}, about ${weeks} weeks. Classes are counted only between these days.`
+                : 'Pick the first and last day of your semester.'}
           </Text>
-        ) : days ? (
-          <Text style={{ fontSize: 13, color: colors.body }}>
-            {fmtDateLocal(form.startDate)} to {fmtDateLocal(form.endDate)}, about{' '}
-            <Text style={{ fontWeight: '700', color: colors.ink }}>{weeks} weeks</Text>.
-          </Text>
-        ) : (
-          <Text style={{ fontSize: 13, color: colors.muted }}>Pick the first and last day of your semester.</Text>
-        )}
+          {!datesTouched && form.startDate ? (
+            <Text style={[styles.hint, { color: colors.muted }]}>
+              These are typical dates. Change them to match your college calendar.
+            </Text>
+          ) : null}
+        </Row>
 
-        {!datesTouched && form.startDate ? (
-          <Text style={{ fontSize: 12.5, color: colors.muted }}>
-            These are typical dates for this term. Change them to match your college calendar.
-          </Text>
-        ) : null}
-      </View>
-
-      <View>
-        <Text style={{ fontSize: 13, fontWeight: '500', color: colors.body, marginBottom: 6 }}>Attendance target</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {TARGETS.map((t) => {
-            const on = Number(form.targetPercentage) === t && form.targetPercentage !== '';
-            return (
-              <Pressable
-                key={t}
-                disabled={disabled}
-                onPress={() => setForm((f) => ({ ...f, targetPercentage: String(t) }))}
-                style={{
-                  height: 44,
-                  paddingHorizontal: 16,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: on ? colors.accent : colors.line,
-                  backgroundColor: on ? colors.accent : colors.surface,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Text style={{ fontSize: 14, fontWeight: '600', color: on ? '#fff' : colors.body }}>{t}%</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        <Text style={{ fontSize: 12.5, color: colors.muted, marginTop: 8 }}>
-          Most colleges ask for 75%. Use More options for another value.
-        </Text>
-      </View>
-
-      <View>
-        <Field
-          label="Setup name"
-          value={form.name}
-          onChangeText={onName}
-          placeholder={suggested || 'e.g. Sem 5 Autumn'}
-          hint={
-            nameTouched
-              ? undefined
-              : suggested
-                ? 'Made from your details. It updates when you change the semester, and you can rename it.'
-                : 'Choose your class and semester and we will suggest a name.'
-          }
-          disabled={disabled}
-        />
-        {nameTouched && suggested && form.name.trim() !== suggested && (
-          <Pressable
-            onPress={useSuggestedName}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, paddingVertical: 6 }}
-          >
-            <RotateCcw size={14} color={colors.accentSoft} />
-            <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.accentSoft }}>Use "{suggested}"</Text>
-          </Pressable>
-        )}
-      </View>
-
-      <Text style={{ fontSize: 12.5, color: colors.muted }}>
-        Academic year, semester, branch and section decide which official schedule you can join, so pick the same ones your CR used.
-      </Text>
-
-      <View>
-        <Pressable
-          onPress={() => setShowMore((s) => !s)}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8 }}
+        <Row
+          {...rowProps('target')}
+          icon={Target}
+          label="Target"
+          value={form.targetPercentage !== '' ? `${form.targetPercentage}%` : ''}
+          empty="Set target"
         >
-          <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.body }}>More options</Text>
-          <ChevronDown size={16} color={colors.body} style={{ transform: [{ rotate: showMore ? '180deg' : '0deg' }] }} />
-        </Pressable>
-        {showMore && (
-          <View style={{ gap: 14, marginTop: 8 }}>
-            <Field
-              label="Target attendance %"
-              type="number"
-              value={form.targetPercentage}
-              onChangeText={(v) => update({ targetPercentage: v })}
-              disabled={disabled}
-            />
-            <Field
-              label="Timezone"
-              value={form.timezone}
-              onChangeText={(v) => update({ timezone: v })}
-              hint="e.g. Asia/Kolkata"
-              disabled={disabled}
-            />
+          <View style={styles.wrap}>
+            {TARGETS.map((t) => (
+              <Chip
+                key={t}
+                label={`${t}%`}
+                selected={form.targetPercentage !== '' && Number(form.targetPercentage) === t}
+                disabled={disabled}
+                onPress={() => update({ targetPercentage: String(t) })}
+              />
+            ))}
           </View>
-        )}
+          <AuthInput label="Custom target %" icon={Target} keyboardType="numeric" value={form.targetPercentage}
+            onChangeText={(v) => update({ targetPercentage: v })} editable={!disabled}
+            hint="Most colleges ask for 75%." />
+        </Row>
+
+        <Row {...rowProps('name')} icon={Tag} label="Name" value={form.name.trim() || suggested} empty="Add name">
+          <AuthInput
+            label="Setup name"
+            icon={Tag}
+            value={form.name}
+            onChangeText={onName}
+            placeholder={suggested || 'e.g. Sem 5 Autumn'}
+            editable={!disabled}
+            hint={
+              nameTouched
+                ? undefined
+                : suggested
+                  ? 'Made from your details. You can rename it.'
+                  : 'Choose your class and semester and we will suggest a name.'
+            }
+          />
+          {nameTouched && suggested && form.name.trim() !== suggested && (
+            <Pressable onPress={useSuggestedName} disabled={disabled} accessibilityRole="button" style={styles.suggestBtn}>
+              <RotateCcw size={14} color={colors.brandFg} />
+              <Text style={[styles.suggestText, { color: colors.brandFg }]} numberOfLines={1}>Use "{suggested}"</Text>
+            </Pressable>
+          )}
+        </Row>
+
+        <Row {...rowProps('zone')} icon={Globe} label="Timezone" value={form.timezone} empty="Set timezone">
+          <AuthInput label="Timezone" icon={Globe} value={form.timezone}
+            onChangeText={(v) => update({ timezone: v })} hint="e.g. Asia/Kolkata"
+            autoCapitalize="none" autoCorrect={false} editable={!disabled} />
+        </Row>
       </View>
 
       {allowArchivePrevious && (
@@ -431,11 +344,29 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = 'Save', loading
         />
       )}
 
-      <Button loading={loading} disabled={disabled} onPress={submit}>
+      <Alert type="error">{error}</Alert>
+
+      <Button loading={loading} disabled={disabled} onPress={submit} style={styles.submit}>
         {submitLabel}
       </Button>
     </View>
   );
 };
+
+const styles = StyleSheet.create({
+  root: { gap: 12 },
+  card: { borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  row: { minHeight: 52, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  rowLabel: { fontSize: 13.5, fontWeight: '600' },
+  rowValue: { flex: 1, textAlign: 'right', fontSize: 13.5, fontWeight: '700' },
+  body: { paddingHorizontal: 14, paddingTop: 4, paddingBottom: 14, gap: 10 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  scrollRow: { gap: 8, paddingRight: 4 },
+  dateRow: { flexDirection: 'row', gap: 10 },
+  hint: { fontSize: 12.5, lineHeight: 18 },
+  suggestBtn: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  suggestText: { fontSize: 12.5, fontWeight: '700', flexShrink: 1 },
+  submit: { height: 48, borderRadius: 14 },
+});
 
 export default SetupForm;

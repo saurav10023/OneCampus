@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ArrowRight, Check, Minus, X } from 'lucide-react-native';
+import { LayoutAnimation, Platform, Pressable, StyleSheet, Text, UIManager, View } from 'react-native';
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Minus, ShieldCheck, X, XCircle } from 'lucide-react-native';
 import { Card, CtaLink, Pill, ROUTES } from './Shared';
 import { useThemeTokens } from '@/styles/darkTheme';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 const HAIR = StyleSheet.hairlineWidth;
 const PERKS = ['Phone and laptop', 'Holidays handled', 'Syncs with your CR'];
@@ -11,6 +15,177 @@ const MARKS = [
   ['absent', 'Absent', X, 'badBtn'],
   ['excused', 'Excused', Minus, 'infoBtn'],
 ];
+const CLOSE = 3; // within 3 points above target = at risk (yellow)
+const animate = () => LayoutAnimation.configureNext(LayoutAnimation.create(170, 'easeInEaseOut', 'opacity'));
+
+/* Sample subjects for the preview. Pass `subjects` to AttentionTab to use real data. */
+const DEMO_SUBJECTS = [
+  { code: 'DBMS', name: 'Database Systems', att: 17, held: 25, target: 75 },
+  { code: 'CN', name: 'Computer Networks', att: 19, held: 25, target: 75 },
+  { code: 'OS', name: 'Operating Systems', att: 22, held: 25, target: 75 },
+  { code: 'DSA', name: 'Data Structures', att: 21, held: 23, target: 75 },
+];
+
+/* Classify each subject on its own (never overall attendance) */
+const classify = (list) =>
+  list
+    .filter((s) => s.held > 0)
+    .map((s) => {
+      const pct = (s.att / s.held) * 100;
+      const t = s.target ?? 75;
+      if (pct < t) {
+        const need = t >= 100 ? null : Math.ceil((t * s.held - 100 * s.att) / (100 - t));
+        return { ...s, pct, t, level: 'critical', tip: need != null ? `Attend the next ${need} class${need === 1 ? '' : 'es'} in a row` : 'Target cannot be reached' };
+      }
+      const spare = Math.floor((100 * s.att) / t - s.held); // classes that can be missed right now
+      if (pct - t < CLOSE || spare === 0) {
+        return { ...s, pct, t, level: 'risk', tip: spare === 0 ? "Don't skip the next class" : `Only ${spare} skip${spare === 1 ? '' : 's'} left` };
+      }
+      return { ...s, pct, t, level: 'ok', tip: `${spare} skips to spare` };
+    })
+    .sort((a, b) => ({ critical: 0, risk: 1, ok: 2 })[a.level] - ({ critical: 0, risk: 1, ok: 2 })[b.level] || a.pct - a.t - (b.pct - b.t));
+
+/* ───────── Collapsible "needs attention" tab ───────── */
+export const AttentionTab = ({ subjects = DEMO_SUBJECTS, defaultOpen = false }) => {
+  const { colors } = useThemeTokens();
+  const [open, setOpen] = useState(defaultOpen);
+
+  const red = { fg: colors.badFg, bg: colors.badBg, line: colors.badLine, solid: colors.badSolid };
+  const yellow = { fg: colors.warnFg, bg: colors.warnBg, line: colors.warnLine, solid: colors.warnSolid };
+  const green = { fg: colors.okFg, bg: colors.okBg, line: colors.okLine, solid: colors.okSolid };
+  const toneOf = (lvl) => (lvl === 'critical' ? red : lvl === 'risk' ? yellow : green);
+
+  const list = classify(subjects);
+  const critical = list.filter((s) => s.level === 'critical');
+  const risk = list.filter((s) => s.level === 'risk');
+  const ok = list.filter((s) => s.level === 'ok');
+  const flagged = [...critical, ...risk];
+  const allGood = list.length > 0 && !flagged.length;
+  if (!list.length) return null;
+
+  const head = critical.length ? red : risk.length ? yellow : green;
+  const HeadIcon = critical.length ? XCircle : risk.length ? AlertTriangle : ShieldCheck;
+  const title = allGood ? 'All subjects on track' : 'Needs attention';
+  const sub = allGood
+    ? `${list.length} of ${list.length} above target`
+    : [critical.length && `${critical.length} critical`, risk.length && `${risk.length} at risk`].filter(Boolean).join(' · ');
+
+  return (
+    <View style={{ borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: head.line, backgroundColor: head.bg }}>
+      {/* Header: tap to expand. Critical subjects are visible even when collapsed. */}
+      <Pressable
+        onPress={() => {
+          animate();
+          setOpen((v) => !v);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={`${title}. ${sub}`}
+        accessibilityState={{ expanded: open }}
+        style={({ pressed }) => ({ padding: 12, gap: 10, opacity: pressed ? 0.85 : 1 })}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: head.solid }}>
+            <HeadIcon size={17} color="#FFFFFF" />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ fontSize: 14.5, fontWeight: '800', letterSpacing: -0.2, color: head.fg }}>{title}</Text>
+            <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '600', color: head.fg, opacity: 0.8 }}>{sub}</Text>
+          </View>
+          <ChevronDown size={18} color={head.fg} style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }} />
+        </View>
+
+        {/* At-a-glance pills: red = critical, yellow = at risk */}
+        {!allGood && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {flagged.map((s) => {
+              const t = toneOf(s.level);
+              const isRed = s.level === 'critical';
+              return (
+                <View
+                  key={s.code}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    height: 30,
+                    paddingLeft: 8,
+                    paddingRight: 10,
+                    borderRadius: 15,
+                    borderWidth: isRed ? 0 : 1,
+                    borderColor: t.solid,
+                    backgroundColor: isRed ? t.solid : colors.surface,
+                  }}
+                >
+                  {isRed ? <XCircle size={14} color="#FFFFFF" /> : <AlertTriangle size={14} color={t.solid} />}
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: isRed ? '#FFFFFF' : t.fg }}>{s.code}</Text>
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: isRed ? '#FFFFFF' : t.fg, opacity: 0.9 }}>{Math.round(s.pct)}%</Text>
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </Pressable>
+
+      {/* Expanded details */}
+      {open && (
+        <View style={{ paddingHorizontal: 10, paddingBottom: 10, gap: 6 }}>
+          {allGood ? (
+            <View style={{ alignItems: 'center', gap: 4, paddingVertical: 14, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.surface }}>
+              <CheckCircle2 size={30} color={green.solid} />
+              <Text style={{ fontSize: 15, fontWeight: '800', color: green.fg, marginTop: 2 }}>You're on track everywhere</Text>
+              <Text style={{ fontSize: 12.5, textAlign: 'center', color: colors.body }}>Every subject is comfortably above its target. Keep it up.</Text>
+            </View>
+          ) : null}
+
+          {(allGood ? ok : flagged).map((s) => {
+            const t = toneOf(s.level);
+            return (
+              <View key={s.code} style={{ flexDirection: 'row', borderRadius: 12, overflow: 'hidden', backgroundColor: colors.surface }}>
+                <View style={{ width: 4, backgroundColor: t.solid }} />
+                <View style={{ flex: 1, minWidth: 0, paddingVertical: 9, paddingHorizontal: 10, gap: 6 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: '700', color: colors.ink }}>{s.name || s.code}</Text>
+                      <Text numberOfLines={1} style={{ fontSize: 11.5, color: colors.muted }}>
+                        {s.att}/{s.held} attended · target {s.t}%
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 18, fontWeight: '800', letterSpacing: -0.4, color: t.fg }}>{Math.round(s.pct)}%</Text>
+                  </View>
+                  <View style={{ height: 5, borderRadius: 999, justifyContent: 'center', backgroundColor: colors.track || colors.line }}>
+                    <View style={{ width: `${Math.min(100, s.pct)}%`, height: '100%', borderRadius: 999, backgroundColor: t.solid }} />
+                    <View style={{ position: 'absolute', left: `${s.t}%`, top: -3, bottom: -3, width: 2, marginLeft: -1, borderRadius: 1, backgroundColor: colors.tickStrong || colors.ink }} />
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <View style={{ paddingHorizontal: 7, height: 18, borderRadius: 9, justifyContent: 'center', backgroundColor: t.bg }}>
+                      <Text style={{ fontSize: 9.5, fontWeight: '800', letterSpacing: 0.5, color: t.fg }}>
+                        {s.level === 'critical' ? 'CRITICAL' : s.level === 'risk' ? 'AT RISK' : 'ON TRACK'}
+                      </Text>
+                    </View>
+                    <Text numberOfLines={1} style={{ flex: 1, fontSize: 12, fontWeight: '600', color: colors.body }}>{s.tip}</Text>
+                  </View>
+                </View>
+              </View>
+            );
+          })}
+
+          {!allGood && ok.length ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 2 }}>
+              <Text style={{ fontSize: 10, fontWeight: '800', letterSpacing: 0.6, color: colors.muted }}>ON TRACK</Text>
+              {ok.map((s) => (
+                <View key={s.code} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 24, paddingHorizontal: 8, borderRadius: 12, backgroundColor: colors.surface }}>
+                  <Check size={11} color={green.solid} />
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.body }}>{s.code}</Text>
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: green.fg }}>{Math.round(s.pct)}%</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
+      )}
+    </View>
+  );
+};
 
 // Same layout as a class row on the Today card, so the preview reads as the real thing.
 const Preview = () => {
@@ -69,6 +244,8 @@ const Preview = () => {
           </View>
         </View>
       </View>
+
+      <AttentionTab />
 
       <Text numberOfLines={1} style={{ fontSize: 12, color: colors.muted }}>
         <Text style={{ fontWeight: '700', color: colors.okFg }}>82%</Text>

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
   ArrowLeft,
   ArrowRight,
@@ -16,24 +16,26 @@ import {
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { Link, useNavigate, useParams, useSearchParams } from '@/lib/router';
+import { usePullToRefresh } from '@/ScrollToTop';
 import { setupsApi, errMsg } from '@/api/endpoints';
-import { Alert, Button, Card, fmtDate } from '@/components/Ui';
+import { Alert, Button, Card, PageSpinner, fmtDate } from '@/components/Ui';
 import SubjectsTab from './setup/SubjectsTab';
 import ClassesTab from './setup/ClassesTab';
 import CalendarTab from './setup/CalendarTab';
 import SettingsTab from './setup/SettingsTab';
 import OfficialJoin from '@/components/OfficialJoin';
 import ImportToSetup from '@/components/ImportToSetup';
+import { BetaBadge } from '@/components/ImportBetaWarning';
 import { FadeIn, Flash, SemesterBar, Skeleton, useFlash } from '@/components/Ux';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { toneFor } from '@/styles/tones';
 
 const TABS = [
-  { key: 'subjects', label: 'Subjects', short: 'Subjects', icon: BookOpen },
-  { key: 'classes', label: 'Classes', short: 'Classes', icon: CalendarClock },
-  { key: 'calendar', label: 'Calendar', short: 'Calendar', icon: CalendarRange },
-  { key: 'official', label: 'Official schedule', short: 'Official', icon: Link2 },
-  { key: 'settings', label: 'Settings', short: 'Settings', icon: Settings },
+  { key: 'subjects', label: 'Subjects', icon: BookOpen },
+  { key: 'classes', label: 'Classes', icon: CalendarClock },
+  { key: 'calendar', label: 'Calendar', icon: CalendarRange },
+  { key: 'official', label: 'Official', icon: Link2 },
+  { key: 'settings', label: 'Settings', icon: Settings },
 ];
 
 const daysUntil = (d) => {
@@ -55,72 +57,153 @@ const semesterNote = (setup) => {
   return `${toEnd} day${toEnd === 1 ? '' : 's'} left`;
 };
 
-const Fact = ({ icon: Icon, label, note, children, colors, brandTone }) => (
-  <View
-    style={[
-      styles.factBox,
-      { backgroundColor: colors.inset, borderColor: colors.lineSoft },
-    ]}
-  >
-    <View style={[styles.factIcon, { backgroundColor: brandTone.bg }]}>
-      <Icon size={15} color={brandTone.tx} />
-    </View>
-    <View style={{ flex: 1, minWidth: 0 }}>
-      <Text style={[styles.factLabel, { color: colors.muted }]}>{label}</Text>
-      <Text style={[styles.factVal, { color: colors.ink }]}>{children}</Text>
-      {note ? <Text style={[styles.factNote, { color: colors.muted }]}>{note}</Text> : null}
-    </View>
-  </View>
+const scopeOf = (s) =>
+  [s.branch, s.section && `Section ${s.section}`, s.semesterLabel, s.academicYear].filter(Boolean).join(' · ');
+
+/* ───────── Small building blocks ───────── */
+const BackLink = ({ color, label }) => (
+  <Link to="/setups" style={styles.backRow}>
+    <ArrowLeft size={15} color={color} />
+    <Text style={[styles.backText, { color }]}>{label}</Text>
+  </Link>
 );
 
+const Chip = ({ icon: Icon, label, tone, colors }) => {
+  const t = toneFor(colors, tone);
+  return (
+    <View style={[styles.chip, { backgroundColor: t.bg }]}>
+      {Icon ? <Icon size={12} color={t.tx} /> : null}
+      <Text style={[styles.chipText, { color: t.tx }]}>{label}</Text>
+    </View>
+  );
+};
+
+const Stat = ({ icon: Icon, label, value, onPress, colors }) => {
+  const Box = onPress ? TouchableOpacity : View;
+  return (
+    <Box
+      {...(onPress ? { onPress, activeOpacity: 0.7, accessibilityRole: 'button', accessibilityLabel: `${label}: ${value}` } : null)}
+      style={[styles.stat, { backgroundColor: colors.inset, borderColor: colors.lineSoft }]}
+    >
+      <View style={styles.statHead}>
+        <Icon size={12} color={colors.muted} />
+        <Text numberOfLines={1} style={[styles.statLabel, { color: colors.muted }]}>{label}</Text>
+      </View>
+      <Text numberOfLines={2} style={[styles.statValue, { color: colors.ink }]}>{value}</Text>
+    </Box>
+  );
+};
+
+const ActionButton = ({ icon: Icon, label, badge, primary, trailing, loading, onPress, colors }) => {
+  const color = primary ? '#FFFFFF' : colors.ink;
+  return (
+    <Button size="sm" variant={primary ? undefined : 'glass'} loading={loading} onPress={onPress} style={styles.grow}>
+      {!trailing ? <Icon size={14} color={color} /> : null}
+      <Text numberOfLines={1} style={[styles.btnText, { color, flexShrink: 1 }]}>{label}</Text>
+      {badge}
+      {trailing ? <Icon size={14} color={color} /> : null}
+    </Button>
+  );
+};
+
+/* ───────── Header card ───────── */
+const SetupHeader = ({ setup, isCurrent, activating, onImport, onToday, onActivate, onSettings, colors }) => {
+  const readOnly = setup.status === 'archived';
+  const official = Boolean(setup.officialScheduleId);
+  const scope = scopeOf(setup);
+  return (
+    <Card style={[styles.header, isCurrent ? { borderColor: colors.accent } : null]}>
+      {isCurrent || readOnly || official ? (
+        <View style={styles.chipsRow}>
+          {isCurrent ? <Chip icon={CheckCircle2} label="Current" tone="brand" colors={colors} /> : null}
+          {readOnly ? <Chip label="Archived" tone="warn" colors={colors} /> : null}
+          {official ? <Chip icon={Link2} label="Official schedule" tone="brand" colors={colors} /> : null}
+        </View>
+      ) : null}
+
+      <Text numberOfLines={2} style={[styles.title, { color: colors.ink }]}>{setup.name}</Text>
+      {scope ? <Text style={[styles.scope, { color: colors.muted }]}>{scope}</Text> : null}
+
+      <View style={styles.progress}>
+        {!readOnly ? <SemesterBar start={setup.startDate} end={setup.endDate} /> : null}
+        <Text style={[styles.dates, { color: colors.muted }]}>
+          {fmtDate(setup.startDate)} → {fmtDate(setup.endDate)}
+        </Text>
+      </View>
+
+      <View style={styles.stats}>
+        <Stat icon={Timer} label="Semester" value={semesterNote(setup) || '—'} colors={colors} />
+        <Stat
+          icon={Target}
+          label="Target"
+          value={setup.targetPercentage != null ? `${setup.targetPercentage}%` : 'Not set'}
+          onPress={onSettings}
+          colors={colors}
+        />
+        <Stat icon={official ? Link2 : UserPen} label="Source" value={official ? "CR's schedule" : 'Added by you'} colors={colors} />
+      </View>
+
+      {!readOnly ? (
+        <View style={styles.actions}>
+          <ActionButton icon={ImagePlus} label="Import images" badge={<BetaBadge />} onPress={onImport} colors={colors} />
+          {isCurrent ? (
+            <ActionButton icon={ArrowRight} trailing primary label="Today's classes" onPress={onToday} colors={colors} />
+          ) : (
+            <ActionButton icon={CheckCircle2} primary label="Make current" loading={activating} onPress={onActivate} colors={colors} />
+          )}
+        </View>
+      ) : null}
+    </Card>
+  );
+};
+
+/* ───────── All five sections visible at once, no sideways scrolling ───────── */
 const SectionTabs = ({ value, onChange, colors }) => (
-  <ScrollView
-    horizontal
-    showsHorizontalScrollIndicator={false}
-    style={{ marginBottom: 16 }}
-    contentContainerStyle={[
-      styles.tabsTrack,
-      { backgroundColor: colors.inset, borderColor: colors.line },
-    ]}
-  >
-    {TABS.map(({ key, short, icon: Icon }) => {
+  <View style={[styles.tabs, { backgroundColor: colors.inset, borderColor: colors.line }]}>
+    {TABS.map(({ key, label, icon: Icon }) => {
       const on = value === key;
       return (
         <TouchableOpacity
           key={key}
           onPress={() => onChange(key)}
           activeOpacity={0.75}
-          style={[
-            styles.tabPill,
-            on ? { backgroundColor: colors.accent } : null,
-          ]}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: on }}
+          style={[styles.tab, on ? { backgroundColor: colors.accent } : null]}
         >
-          <Icon size={16} color={on ? '#FFFFFF' : colors.body} />
-          <Text style={[styles.tabText, { color: on ? '#FFFFFF' : colors.body }]}>
-            {short}
-          </Text>
+          <Icon size={17} color={on ? '#FFFFFF' : colors.body} />
+          <Text numberOfLines={1} style={[styles.tabText, { color: on ? '#FFFFFF' : colors.body }]}>{label}</Text>
         </TouchableOpacity>
       );
     })}
-  </ScrollView>
+  </View>
 );
 
-const Chip = ({ children, tone = 'brand', colors }) => {
-  const t = toneFor(colors, tone === 'amber' ? 'warn' : 'brand');
-  return (
-    <View style={[styles.chip, { backgroundColor: t.bg }]}>
-      {children}
-    </View>
-  );
+const TabContent = ({ tab, setupId, setup, onUpdated, readOnly }) => {
+  if (tab === 'classes') return <ClassesTab setupId={setupId} setup={setup} readOnly={readOnly} />;
+  if (tab === 'calendar') return <CalendarTab setupId={setupId} readOnly={readOnly} />;
+  if (tab === 'official') return <OfficialJoin setupId={setupId} readOnly={readOnly} />;
+  if (tab === 'settings') return <SettingsTab setup={setup} onUpdated={onUpdated} readOnly={readOnly} />;
+  return <SubjectsTab setupId={setupId} readOnly={readOnly} />;
 };
+
+const LoadingView = () => (
+  <View style={styles.page}>
+    <PageSpinner compact label="Loading setup" sub="Fetching subjects, classes, and calendar…">
+      <View style={styles.stack}>
+        <Skeleton height={170} />
+        <Skeleton height={56} />
+        <Skeleton height={150} />
+      </View>
+    </PageSpinner>
+  </View>
+);
 
 const SetupDetail = () => {
   const { setupId } = useParams();
   const navigate = useNavigate();
   const { user, refreshUser } = useAuth();
   const { colors } = useThemeTokens();
-  const brandTone = toneFor(colors, 'brand');
-  const warnTone = toneFor(colors, 'warn');
   const [params, setParams] = useSearchParams();
 
   const [setup, setSetup] = useState(null);
@@ -136,25 +219,45 @@ const SetupDetail = () => {
   const tab = TABS.some((t) => t.key === wanted) ? wanted : 'subjects';
   const setTab = (key) => setParams({ tab: key }, { replace: true });
 
+  const aliveRef = useRef(true);
   useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setupsApi
-      .get(setupId)
-      .then((s) => alive && setSetup(s))
-      .catch((e) => alive && setError(errMsg(e, 'Could not load this setup')))
-      .finally(() => alive && setLoading(false));
+    aliveRef.current = true;
     return () => {
-      alive = false;
+      aliveRef.current = false;
     };
+  }, []);
+
+  const loadSetup = useCallback(async () => {
+    try {
+      const s = await setupsApi.get(setupId);
+      if (!aliveRef.current) return null;
+      setSetup(s);
+      setError('');
+      return s;
+    } catch (e) {
+      if (aliveRef.current) setError(errMsg(e, 'Could not load this setup'));
+      return null;
+    } finally {
+      if (aliveRef.current) setLoading(false);
+    }
   }, [setupId]);
+
+  useEffect(() => {
+    setLoading(true);
+    loadSetup();
+  }, [loadSetup]);
+
+  usePullToRefresh(async () => {
+    await Promise.all([loadSetup(), refreshUser?.()]);
+    if (aliveRef.current) setImportKey((k) => k + 1);
+  });
 
   const makeCurrent = async () => {
     setActivating(true);
     setError('');
     try {
       await setupsApi.activate(setupId);
-      await refreshUser();
+      await refreshUser?.();
       flash('This is now your current setup');
     } catch (e) {
       setError(errMsg(e, 'Could not make this setup current'));
@@ -163,27 +266,13 @@ const SetupDetail = () => {
     }
   };
 
-  if (loading) {
-    return (
-      <View style={styles.page}>
-        <View style={{ gap: 12 }}>
-          <Skeleton height={34} style={{ width: 110 }} />
-          <Skeleton height={210} />
-          <Skeleton height={54} />
-          <Skeleton height={150} />
-        </View>
-      </View>
-    );
-  }
+  if (loading) return <LoadingView />;
 
   if (error && !setup) {
     return (
       <View style={styles.page}>
-        <Alert type="error">{error || 'Setup not found.'}</Alert>
-        <Link to="/setups" style={styles.backRow}>
-          <ArrowLeft size={16} color={colors.accent} />
-          <Text style={[styles.backAccent, { color: colors.accent }]}>Back to setups</Text>
-        </Link>
+        <Alert type="error">{error}</Alert>
+        <BackLink color={colors.accent} label="Back to setups" />
       </View>
     );
   }
@@ -192,130 +281,39 @@ const SetupDetail = () => {
 
   const readOnly = setup.status === 'archived';
   const isCurrent = setup._id === user?.activeSetupId && !readOnly;
-  const scope = [
-    setup.branch,
-    setup.section && `Section ${setup.section}`,
-    setup.semesterLabel,
-    setup.academicYear,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  const note = semesterNote(setup);
 
   return (
     <View style={styles.page}>
-      <Link to="/setups" style={styles.backRow}>
-        <ArrowLeft size={15} color={colors.muted} />
-        <Text style={[styles.backText, { color: colors.muted }]}>All setups</Text>
-      </Link>
+      <BackLink color={colors.muted} label="All setups" />
 
-      <FadeIn>
-        <Card style={styles.heroCard}>
-          <View
-            style={[
-              styles.heroEdge,
-              { backgroundColor: isCurrent ? colors.accent : colors.lineStrong },
-            ]}
+      <View style={styles.stack}>
+        <FadeIn>
+          <SetupHeader
+            setup={setup}
+            isCurrent={isCurrent}
+            activating={activating}
+            onImport={() => setImportOpen(true)}
+            onToday={() => navigate('/dashboard')}
+            onActivate={makeCurrent}
+            onSettings={() => setTab('settings')}
+            colors={colors}
           />
-          <View style={styles.heroBody}>
-            {(isCurrent || readOnly || setup.officialScheduleId) ? (
-              <View style={styles.chipsRow}>
-                {isCurrent ? (
-                  <Chip colors={colors}>
-                    <CheckCircle2 size={13} color={brandTone.tx} />
-                    <Text style={[styles.chipText, { color: brandTone.tx }]}>Current setup</Text>
-                  </Chip>
-                ) : null}
-                {readOnly ? (
-                  <Chip tone="amber" colors={colors}>
-                    <Text style={[styles.chipText, { color: warnTone.tx }]}>Archived</Text>
-                  </Chip>
-                ) : null}
-                {setup.officialScheduleId ? (
-                  <Chip colors={colors}>
-                    <Link2 size={13} color={brandTone.tx} />
-                    <Text style={[styles.chipText, { color: brandTone.tx }]}>Official schedule</Text>
-                  </Chip>
-                ) : null}
-              </View>
-            ) : null}
+        </FadeIn>
 
-            <Text style={[styles.heroTitle, { color: colors.ink }]}>{setup.name}</Text>
-            {scope ? <Text style={[styles.heroScope, { color: colors.muted }]}>{scope}</Text> : null}
+        {error ? <Alert type="error">{error}</Alert> : null}
+        <Flash message={flashMsg} />
+        {readOnly ? (
+          <Alert type="warning">
+            This setup is archived and read-only. You can look around, but changes are turned off.
+          </Alert>
+        ) : null}
 
-            <View style={styles.actionRow}>
-              {!readOnly ? (
-                <Button variant="glass" onPress={() => setImportOpen(true)}>
-                  <ImagePlus size={15} color={colors.ink} />
-                  <Text style={{ color: colors.ink, fontSize: 13.5, fontWeight: '600' }}>
-                    Import from images
-                  </Text>
-                </Button>
-              ) : null}
-              {isCurrent ? (
-                <Button onPress={() => navigate('/dashboard')}>
-                  <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '600' }}>
-                    Today's classes
-                  </Text>
-                  <ArrowRight size={15} color="#FFFFFF" />
-                </Button>
-              ) : !readOnly ? (
-                <Button variant="glass" loading={activating} onPress={makeCurrent}>
-                  <CheckCircle2 size={15} color={colors.ink} />
-                  <Text style={{ color: colors.ink, fontSize: 13.5, fontWeight: '600' }}>
-                    Make current
-                  </Text>
-                </Button>
-              ) : null}
-            </View>
+        <SectionTabs value={tab} onChange={setTab} colors={colors} />
 
-            {!readOnly ? (
-              <View style={{ marginTop: 16 }}>
-                <SemesterBar start={setup.startDate} end={setup.endDate} />
-              </View>
-            ) : null}
-
-            <View style={styles.factsGrid}>
-              <Fact icon={Timer} label="Semester" note={note} colors={colors} brandTone={brandTone}>
-                {fmtDate(setup.startDate)} → {fmtDate(setup.endDate)}
-              </Fact>
-              <Fact icon={Target} label="Attendance target" colors={colors} brandTone={brandTone}>
-                {setup.targetPercentage != null ? `${setup.targetPercentage}%` : 'Not set'}
-              </Fact>
-              <Fact
-                icon={setup.officialScheduleId ? Link2 : UserPen}
-                label="Source"
-                colors={colors}
-                brandTone={brandTone}
-              >
-                {setup.officialScheduleId ? "Follows your CR's schedule" : 'Added by you'}
-              </Fact>
-            </View>
-          </View>
-        </Card>
-      </FadeIn>
-
-      {(error || flashMsg || readOnly) ? (
-        <View style={{ gap: 10, marginBottom: 14 }}>
-          {error ? <Alert type="error">{error}</Alert> : null}
-          <Flash message={flashMsg} />
-          {readOnly ? (
-            <Alert type="warning">
-              This setup is archived and read-only. You can look around, but changes are turned off.
-            </Alert>
-          ) : null}
-        </View>
-      ) : null}
-
-      <SectionTabs value={tab} onChange={setTab} colors={colors} />
-
-      <FadeIn key={`${tab}-${importKey}`}>
-        {tab === 'subjects' && <SubjectsTab setupId={setupId} readOnly={readOnly} />}
-        {tab === 'classes' && <ClassesTab setupId={setupId} setup={setup} readOnly={readOnly} />}
-        {tab === 'calendar' && <CalendarTab setupId={setupId} readOnly={readOnly} />}
-        {tab === 'official' && <OfficialJoin setupId={setupId} readOnly={readOnly} />}
-        {tab === 'settings' && <SettingsTab setup={setup} onUpdated={setSetup} readOnly={readOnly} />}
-      </FadeIn>
+        <FadeIn key={`${tab}-${importKey}`}>
+          <TabContent tab={tab} setupId={setupId} setup={setup} onUpdated={setSetup} readOnly={readOnly} />
+        </FadeIn>
+      </View>
 
       <ImportToSetup
         open={importOpen}
@@ -331,128 +329,29 @@ const SetupDetail = () => {
 };
 
 const styles = StyleSheet.create({
-  page: {
-    width: '100%',
-    maxWidth: 960,
-    alignSelf: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 18,
-  },
-  backRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 10,
-    paddingVertical: 4,
-  },
-  backText: {
-    fontSize: 13.5,
-    fontWeight: '500',
-  },
-  backAccent: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  heroCard: {
-    padding: 0,
-    overflow: 'hidden',
-    position: 'relative',
-    marginBottom: 16,
-  },
-  heroEdge: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 4,
-  },
-  heroBody: {
-    padding: 16,
-    paddingLeft: 18,
-  },
-  chipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 10,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  chipText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  heroTitle: {
-    fontSize: 25,
-    fontWeight: '700',
-  },
-  heroScope: {
-    fontSize: 13.5,
-    marginTop: 3,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 14,
-  },
-  factsGrid: {
-    gap: 10,
-    marginTop: 16,
-  },
-  factBox: {
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  factIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  factLabel: {
-    fontSize: 12,
-  },
-  factVal: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  factNote: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  tabsTrack: {
-    flexDirection: 'row',
-    gap: 4,
-    padding: 4,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  tabPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 40,
-    paddingHorizontal: 13,
-    borderRadius: 12,
-  },
-  tabText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
+  page: { width: '100%', maxWidth: 960, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 14 },
+  stack: { gap: 10 },
+  grow: { flex: 1, minWidth: 0 },
+  backRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8, paddingVertical: 4 },
+  backText: { fontSize: 13, fontWeight: '600' },
+  header: { padding: 12 },
+  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
+  chipText: { fontSize: 11.5, fontWeight: '700' },
+  title: { fontSize: 19, fontWeight: '700' },
+  scope: { fontSize: 12.5, lineHeight: 17, marginTop: 1 },
+  progress: { marginTop: 8, gap: 3 },
+  dates: { fontSize: 11.5 },
+  stats: { flexDirection: 'row', gap: 6, marginTop: 10 },
+  stat: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: 11, paddingHorizontal: 8, paddingVertical: 7 },
+  statHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  statLabel: { flexShrink: 1, fontSize: 11 },
+  statValue: { fontSize: 13, fontWeight: '700', marginTop: 2 },
+  actions: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  btnText: { fontSize: 13, fontWeight: '600' },
+  tabs: { flexDirection: 'row', gap: 2, padding: 3, borderRadius: 14, borderWidth: 1 },
+  tab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 2, height: 48, borderRadius: 11 },
+  tabText: { fontSize: 11, fontWeight: '600' },
 });
 
 export default SetupDetail;

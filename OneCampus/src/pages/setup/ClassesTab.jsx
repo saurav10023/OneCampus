@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
   Archive,
   CalendarClock,
@@ -30,6 +30,8 @@ import {
 } from '@/components/FormKit';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { toneFor } from '@/styles/tones';
+import { Tabs } from '@/components/Ux';
+import BitAddClasses from '@/components/BitAddClasses';
 
 const CLASS_TYPES = ['lecture', 'lab', 'tutorial'];
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -278,6 +280,8 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
   const [notice, setNotice] = useState('');
   const [ask, noteDialog] = useNoteDialog();
   const [view, setView] = useState('day');
+  const [tab, setTab] = useState('week');
+  const [bitOpen, setBitOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [openMap, setOpenMap] = useState({});
 
@@ -799,54 +803,16 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         </Alert>
       ) : null}
 
-      {active.length > 0 ? (
-        <View style={styles.statsGrid}>
-          <Stat
-            icon={CalendarClock}
-            label="Weekly classes"
-            value={active.length}
-            sub={`${stats.used} subject${stats.used === 1 ? '' : 's'}`}
-            colors={colors}
-          />
-          <Stat
-            icon={Clock}
-            label="Hours a week"
-            value={fmtDur(stats.minutes)}
-            sub="Across all classes"
-            colors={colors}
-          />
-          <Stat
-            icon={Sparkles}
-            label={stats.current ? 'Happening now' : spot ? 'Next today' : 'Today'}
-            value={
-              spot
-                ? subjOf(spot.subjectId).name
-                : stats.todays.length
-                ? 'Done for today'
-                : 'No classes'
-            }
-            sub={
-              spot
-                ? `${spot.startTime} – ${spot.endTime}`
-                : stats.todays.length
-                ? `${stats.todays.length} class${stats.todays.length === 1 ? '' : 'es'} held`
-                : 'Enjoy the day'
-            }
-            colors={colors}
-          />
-          <Stat
-            icon={Layers}
-            label="Extra classes"
-            value={stats.extraTotal}
-            sub={
-              extras.length
-                ? `${extras.length} subject${extras.length === 1 ? '' : 's'}`
-                : 'None added'
-            }
-            colors={colors}
-          />
-        </View>
-      ) : null}
+      <View style={{ gap: 6 }}>
+        <Tabs size="sm" value={tab} onChange={setTab}
+          items={[{ key: 'week', label: 'Timetable' }, { key: 'extra', label: 'Extra' }]} />
+        {active.length > 0 ? (
+          <Text style={{ fontSize: 12.5, color: colors.muted }}>
+            {active.length} a week, {fmtDur(stats.minutes)}, {stats.extraTotal} extra
+            {spot ? `. ${stats.current ? 'Now' : 'Next'}: ${subjOf(spot.subjectId).name}, ${spot.startTime}` : ''}
+          </Text>
+        ) : null}
+      </View>
 
       {stats.missing.length > 0 && active.length > 0 && !readOnly ? (
         <Alert type="info">
@@ -855,21 +821,64 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         </Alert>
       ) : null}
 
-      <View style={{ gap: 12 }}>
-        <View style={styles.secHdr}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.secTitle, { color: colors.ink }]}>Weekly classes</Text>
-            <Text style={[styles.secSub, { color: colors.muted }]}>
-              Repeats every week for the whole semester.
-            </Text>
+      <View style={{ gap: 12, display: tab === 'week' ? 'flex' : 'none' }}>
+        {!readOnly ? (
+          <View style={styles.formatGrid}>
+            <Pressable
+              disabled={noSubjects}
+              onPress={() => setBitOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="BIT Format (Recommended)"
+              accessibilityState={{ disabled: noSubjects }}
+              style={({ pressed }) => [
+                styles.formatCard,
+                {
+                  backgroundColor: pressed ? colors.inset : colors.brandBg,
+                  borderColor: colors.accent,
+                  opacity: noSubjects ? 0.48 : 1,
+                },
+              ]}
+            >
+              <View style={styles.formatTop}>
+                <Text style={[styles.formatTitle, { color: colors.ink }]} numberOfLines={1}>
+                  BIT Format
+                </Text>
+                <Badge tone="green" style={{ height: 20, paddingHorizontal: 7 }}>
+                  Recommended
+                </Badge>
+              </View>
+              <Text style={[styles.formatSub, { color: colors.muted }]} numberOfLines={2}>
+                Quick period grid
+              </Text>
+            </Pressable>
+
+            <Pressable
+              disabled={noSubjects}
+              onPress={() => openRule(null)}
+              accessibilityRole="button"
+              accessibilityLabel="Custom"
+              accessibilityState={{ disabled: noSubjects }}
+              style={({ pressed }) => [
+                styles.formatCard,
+                {
+                  backgroundColor: pressed ? colors.inset : colors.surface,
+                  borderColor: colors.line,
+                  opacity: noSubjects ? 0.48 : 1,
+                },
+              ]}
+            >
+              <View style={styles.formatTop}>
+                <Clock size={14} color={colors.accent} />
+                <Text style={[styles.formatTitle, { color: colors.ink }]} numberOfLines={1}>
+                  Custom
+                </Text>
+              </View>
+              <Text style={[styles.formatSub, { color: colors.muted }]} numberOfLines={2}>
+                Set your own weekday & time
+              </Text>
+            </Pressable>
           </View>
-          {!readOnly ? (
-            <Button size="sm" onPress={() => openRule(null)} disabled={noSubjects}>
-              <CalendarPlus size={15} color="#FFFFFF" />
-              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>Add class</Text>
-            </Button>
-          ) : null}
-        </View>
+        ) : null}
 
         {rules.length === 0 ? (
           <EmptyState
@@ -974,7 +983,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         )}
       </View>
 
-      <View style={{ gap: 12 }}>
+      <View style={{ gap: 12, display: tab === 'extra' ? 'flex' : 'none' }}>
         <View style={styles.secHdr}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.secTitle, { color: colors.ink }]}>Extra classes</Text>
@@ -1291,6 +1300,19 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         />
       </FormModal>
 
+      <BitAddClasses
+        open={bitOpen}
+        onClose={() => setBitOpen(false)}
+        setupId={setupId}
+        setup={setup}
+        subjects={subjects}
+        rules={active}
+        onDone={(n) => {
+          setNotice(`${n} class${n === 1 ? '' : 'es'} added.`);
+          load();
+        }}
+      />
+
       {noteDialog}
     </View>
   );
@@ -1494,6 +1516,34 @@ const styles = StyleSheet.create({
   extraBtns: {
     flexDirection: 'row',
     gap: 8,
+  },
+  formatGrid: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  formatCard: {
+    flex: 1,
+    minWidth: 0,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    gap: 4,
+    justifyContent: 'center',
+  },
+  formatTop: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  formatTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  formatSub: {
+    fontSize: 11.5,
+    lineHeight: 15,
   },
   extraCard: {
     borderRadius: 12,

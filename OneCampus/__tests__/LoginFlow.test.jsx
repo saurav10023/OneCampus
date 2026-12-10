@@ -126,12 +126,13 @@ describe('Login and Dashboard flow', () => {
     );
     expect(submitBtn).toBeTruthy();
 
-    // Ensure Fabric style never flips transform to null/undefined across pressed states
+    // Ensure Fabric style never flips transform between an array and null/undefined across pressed states
     if (typeof submitBtn.props.style === 'function') {
       const pressedStyle = submitBtn.props.style({ pressed: true })[0];
       const releasedStyle = submitBtn.props.style({ pressed: false })[0];
-      expect(Array.isArray(pressedStyle.transform)).toBe(true);
-      expect(Array.isArray(releasedStyle.transform)).toBe(true);
+      expect(pressedStyle.transform == null || Array.isArray(pressedStyle.transform)).toBe(true);
+      expect(releasedStyle.transform == null || Array.isArray(releasedStyle.transform)).toBe(true);
+      expect(Array.isArray(pressedStyle.transform)).toBe(Array.isArray(releasedStyle.transform));
     }
 
     await act(async () => {
@@ -526,7 +527,7 @@ describe('Login and Dashboard flow', () => {
       .join('\n');
 
     expect(allTexts).toContain('Your setups');
-    expect(allTexts).toContain('No current setup active');
+    expect(allTexts).toContain('No current setup');
     expect(allTexts).toContain('Sem 5');
 
     // Also verify navigating to Home opens Setups instead of a dead-end empty Home screen

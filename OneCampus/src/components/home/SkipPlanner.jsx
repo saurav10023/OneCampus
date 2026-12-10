@@ -1,361 +1,579 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { CalendarClock, ChevronDown, Minus, Plus, RotateCcw, ShieldCheck } from 'lucide-react-native';
-import { Card, IconButton, Pill, StatRow } from './Shared';
+import {
+  LayoutAnimation,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  UIManager,
+  View,
+} from 'react-native';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CalendarClock,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Info,
+  Minus,
+  Plus,
+  SlidersHorizontal,
+  TrendingDown,
+  TrendingUp,
+  XCircle,
+} from 'lucide-react-native';
+import { Card } from './Shared';
 import { useThemeTokens } from '@/styles/darkTheme';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+/* ───────── helpers ───────── */
+const EPS = 1e-9;
+const GOALS = [60, 65, 70, 75, 80, 85, 90];
+const animate = () => LayoutAnimation.configureNext(LayoutAnimation.create(160, 'easeInEaseOut', 'opacity'));
+const clamp = (v) => Math.max(0, Math.min(100, v));
+const pctOf = (a, h) => (h ? (a / h) * 100 : null);
+const fmt = (n) => (n == null ? '–' : `${(Math.round(n * 10) / 10).toFixed(1)}%`);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : w.endsWith('s') ? 'es' : 's'}`;
 
 const planOf = (a, h, left, goal) => {
   const total = h + left;
-  const need = Math.max(0, Math.ceil((goal / 100) * total - a - 1e-9));
+  const need = Math.max(0, Math.ceil((goal / 100) * total - a - EPS));
   const canReach = need <= left;
-  return {
-    total,
-    need,
-    canReach,
-    canSkip: canReach ? left - need : 0,
-    best: total ? ((a + left) / total) * 100 : 0,
-    worst: total ? (a / total) * 100 : 0,
-  };
+  return { total, need, canReach, canSkip: canReach ? left - need : 0, best: total ? ((a + left) / total) * 100 : 0 };
 };
 
-const GOALS = [60, 65, 70, 75, 80, 85, 90];
-const MAX_BLOCKS = 40;
+/* classes in a row needed to be at goal right now */
+const inARow = (a, h, goal) => {
+  if (pctOf(a, h) >= goal - EPS) return 0;
+  if (goal >= 100) return Infinity;
+  return Math.max(0, Math.ceil((goal * h - 100 * a) / (100 - goal) - EPS));
+};
 
-/* Selectable chip used for subjects, targets and quick actions */
-const Chip = ({ on, onPress, disabled, children, dot, icon: Icon }) => {
+const tones = (c) => ({
+  ok: { fg: c.okFg, bg: c.okBg, line: c.okLine, solid: c.okSolid },
+  warn: { fg: c.warnFg, bg: c.warnBg, line: c.warnLine, solid: c.warnSolid },
+  bad: { fg: c.badFg || c.warnFg, bg: c.badBg || c.warnBg, line: c.badLine || c.warnLine, solid: c.badSolid || c.warnSolid },
+  idle: { fg: c.muted, bg: c.inset, line: c.lineSoft || c.line, solid: c.line },
+});
+
+/* ───────── small building blocks ───────── */
+const Chip = ({ on, onPress, disabled, children }) => {
   const { colors } = useThemeTokens();
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
+      hitSlop={4}
       accessibilityRole="button"
       accessibilityState={{ selected: !!on, disabled: !!disabled }}
-      style={({ pressed }) => ({
-        height: 38,
-        paddingHorizontal: 14,
-        borderRadius: 19,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        backgroundColor: on ? colors.accent : pressed ? colors.line : colors.inset,
-        opacity: disabled ? 0.4 : 1,
-      })}
+      style={({ pressed }) => [
+        s.chip,
+        {
+          backgroundColor: on ? colors.accent : pressed ? colors.line : colors.surface,
+          borderColor: on ? colors.accent : colors.lineSoft || colors.line,
+          opacity: disabled ? 0.35 : 1,
+        },
+      ]}
     >
-      {dot ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: on ? '#FFFFFF' : dot }} /> : null}
-      {Icon ? <Icon size={14} color={on ? '#FFFFFF' : colors.body} /> : null}
-      <Text style={{ fontSize: 13, fontWeight: '600', color: on ? '#FFFFFF' : colors.body }}>{children}</Text>
+      <Text style={[s.chipText, { color: on ? '#FFFFFF' : colors.body }]}>{children}</Text>
     </Pressable>
   );
 };
 
-const Label = ({ children, right }) => {
+const Tile = ({ label, value, sub, tone }) => {
   const { colors } = useThemeTokens();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-      <Text style={{ fontSize: 12, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.muted }}>
-        {children}
+    <View style={[s.tile, { backgroundColor: tone.bg, borderColor: tone.line }]}>
+      <Text numberOfLines={1} style={[s.tileLabel, { color: tone.fg }]}>{label}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[s.tileValue, { color: tone.fg === colors.muted ? colors.ink : tone.fg }]}>
+        {value}
       </Text>
-      {right}
+      <Text numberOfLines={1} style={[s.tileSub, { color: colors.muted }]}>{sub}</Text>
     </View>
   );
 };
 
+const Mini = ({ label, value, color }) => {
+  const { colors } = useThemeTokens();
+  return (
+    <View style={[s.mini, { backgroundColor: colors.inset }]}>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[s.miniVal, { color: color || colors.ink }]}>{value}</Text>
+      <Text numberOfLines={1} style={[s.tiny, { color: colors.muted }]}>{label}</Text>
+    </View>
+  );
+};
+
+const Meter = ({ value, goal, solid }) => {
+  const { colors } = useThemeTokens();
+  return (
+    <View style={[s.meter, { backgroundColor: colors.track || colors.line }]}>
+      <View style={{ width: `${clamp(value ?? 0)}%`, height: '100%', borderRadius: 999, backgroundColor: solid }} />
+      <View style={[s.tick, { left: `${clamp(goal)}%`, backgroundColor: colors.tickStrong || colors.ink }]} />
+    </View>
+  );
+};
+
+/* collapsible block with a tappable header row */
+const Block = ({ icon: Icon, title, right, open, onToggle, children, label }) => {
+  const { colors } = useThemeTokens();
+  return (
+    <View style={[s.block, { backgroundColor: colors.inset, borderColor: open ? colors.accent : 'transparent' }]}>
+      <Pressable
+        onPress={() => {
+          animate();
+          onToggle();
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={label || title}
+        accessibilityState={{ expanded: open }}
+        style={s.blockHead}
+      >
+        {Icon ? <Icon size={15} color={colors.accent} /> : null}
+        <View style={s.flex1}>{typeof title === 'string' ? <Text numberOfLines={1} style={[s.blockTitle, { color: colors.ink }]}>{title}</Text> : title}</View>
+        {right}
+        <ChevronDown size={17} color={colors.muted} style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }} />
+      </Pressable>
+      {open ? <View style={s.blockBody}>{children}</View> : null}
+    </View>
+  );
+};
+
+/* ───────── main ───────── */
 export default function SkipPlanner({ att, target, remaining, defaultOpen = true }) {
   const { colors } = useThemeTokens();
+  const T = tones(colors);
+
   const [open, setOpen] = useState(defaultOpen);
   const [sel, setSel] = useState('all');
   const [custom, setCustom] = useState(null);
-  const [skip, setSkip] = useState(0);
+  const [mode, setMode] = useState('skip');
+  const [count, setCount] = useState(1);
+  const [ui, setUi] = useState({ subject: false, target: false, whatif: true });
+  const flip = (k) => setUi((u) => ({ ...u, [k]: !u[k] }));
 
-  const ready = remaining?.status === 'ready';
+  const status = remaining?.status;
+  const ready = status === 'ready';
   const subjects = att?.subjects || [];
-  const cur =
-    sel === 'all'
-      ? { name: 'All subjects', att: att?.att ?? 0, held: att?.held ?? 0, target }
-      : subjects.find((s) => s.id === sel) || { name: 'Subject', att: 0, held: 0, target };
-  const left = !ready
-    ? 0
-    : sel === 'all'
-      ? subjects.reduce((n, s) => n + (remaining.bySubject[String(s.id)] || 0), 0)
-      : remaining.bySubject[String(sel)] || 0;
+  const leftFor = (id) => (ready ? remaining?.bySubject?.[String(id)] || 0 : null);
+  const goalOf = (o) => Number(o.target ?? target ?? 75);
 
-  const goal = custom ?? cur.target ?? target;
-  const { att: a, held: h } = cur;
+  const options = [
+    {
+      id: 'all',
+      name: 'All subjects',
+      att: att?.att ?? 0,
+      held: att?.held ?? 0,
+      target,
+      left: ready ? subjects.reduce((n, x) => n + (leftFor(x.id) || 0), 0) : null,
+    },
+    ...subjects.map((x) => ({ ...x, left: leftFor(x.id) })),
+  ];
+  const cur = options.find((o) => o.id === sel) || options[0];
+
+  const goal = custom ?? goalOf(cur);
+  const a = cur.att;
+  const h = cur.held;
+  const left = cur.left ?? 0;
   const p = planOf(a, h, left, goal);
-  const n = Math.min(skip, left);
-  const predicted = p.total ? ((a + left - n) / p.total) * 100 : 0;
-  const nowPct = h ? (a / h) * 100 : 0;
-  const delta = predicted - nowPct;
-  const hit = predicted >= goal - 1e-9;
-  const gap = Math.max(0, Math.ceil((goal / 100) * p.total - (a + left - n) - 1e-9));
+  const now = pctOf(a, h);
   const live = h > 0 && ready;
-  const active = live && left > 0 && p.canReach;
+  const canSim = live && left > 0;
+
+  const n = Math.max(1, Math.min(count, left || 1));
+  const setN = (v) => setCount(Math.max(1, Math.min(left, v)));
 
   const pick = (id) => {
+    animate();
     setSel(id);
     setCustom(null);
-    setSkip(0);
+    setCount(1);
+    setUi((u) => ({ ...u, subject: false }));
   };
 
+  /* status line */
+  let st;
+  if (!h) st = { t: 'idle', icon: Info, msg: 'Mark a few classes to see predictions.' };
+  else if (!ready)
+    st = status === 'error'
+      ? { t: 'warn', icon: AlertTriangle, msg: "Couldn't load upcoming classes." }
+      : { t: 'idle', icon: CalendarClock, msg: 'Loading upcoming classes…' };
+  else if (left === 0)
+    st = now >= goal - EPS
+      ? { t: 'ok', icon: CheckCircle2, msg: `Semester done at ${fmt(now)}. Target met.` }
+      : { t: 'bad', icon: XCircle, msg: `Semester done at ${fmt(now)}, below ${goal}%.` };
+  else if (!p.canReach) st = { t: 'bad', icon: XCircle, msg: `Out of reach. Best finish is ${fmt(p.best)}.` };
+  else if (!p.canSkip) st = { t: 'warn', icon: AlertTriangle, msg: `Attend all ${left} to hold ${goal}%.` };
+  else st = { t: 'ok', icon: CheckCircle2, msg: `Attend ${p.need} of ${left} and you're safe.` };
+  const StIcon = st.icon;
+
+  /* what-if math */
+  const skipping = mode === 'skip';
+  const after = skipping ? pctOf(a, h + n) : pctOf(a + n, h + n);
+  const delta = after != null && now != null ? after - now : null;
+  const finish = p.total ? ((a + left - (skipping ? n : 0)) / p.total) * 100 : null;
+  const budgetLeft = p.canSkip - n;
+  const rowNeed = inARow(a + (skipping ? 0 : n), h + n, goal);
+
+  let rt;
+  let verdict;
+  if (skipping) {
+    rt = !p.canReach || budgetLeft < 0 ? T.bad : budgetLeft === 0 ? T.warn : T.ok;
+    verdict = !p.canReach
+      ? 'Target is already out of reach this semester.'
+      : budgetLeft >= 0
+        ? budgetLeft === 0
+          ? 'That uses your whole skip budget. No more slips.'
+          : `Safe. You'd still have ${plural(budgetLeft, 'skip')} to spare.`
+        : `Too many. Keep it to ${p.canSkip} or you finish below ${goal}%.`;
+  } else {
+    rt = after >= goal - EPS ? T.ok : T.bad;
+    verdict =
+      after >= goal - EPS
+        ? `You'd be at or above ${goal}% right after.`
+        : Number.isFinite(rowNeed)
+          ? `Still below ${goal}%. ${plural(rowNeed, 'more class')} in a row gets you there.`
+          : `A ${goal}% target can't be reached after a miss.`;
+  }
+
+  const quick = [1, 2, 3, 5].filter((q) => q <= left);
   const goals = GOALS.includes(goal) ? GOALS : [...GOALS, goal].sort((x, y) => x - y);
 
-  /* Headline for the hero */
-  let big = '–';
-  let bigLabel = '';
-  let note = '';
-  let state = 'idle'; // idle | ok | warn
-  if (!h) {
-    bigLabel = 'No data yet';
-    note = 'Mark a few classes and your prediction will appear here.';
-  } else if (!ready) {
-    bigLabel = remaining?.status === 'error' ? 'Unavailable' : 'Loading…';
-    note = remaining?.status === 'error' ? "Couldn't load your upcoming classes." : 'Loading your upcoming classes…';
-  } else if (left === 0) {
-    bigLabel = 'No classes left';
-    note = `Your attendance is final at ${nowPct.toFixed(1)}%.`;
-  } else if (!p.canReach) {
-    state = 'warn';
-    bigLabel = 'Target out of reach';
-    note = `Even attending all ${left}, you'd finish at ${p.best.toFixed(1)}%, under ${goal}%.`;
-  } else {
-    state = 'ok';
-    big = String(p.canSkip);
-    bigLabel = p.canSkip === 1 ? 'class you can skip' : 'classes you can skip';
-    note =
-      p.canSkip === 0
-        ? `You must attend all ${left} remaining to hold ${goal}%.`
-        : `Attend at least ${p.need} of the ${left} left and you'll still hit ${goal}%.`;
-  }
-
-  const tint = state === 'ok' ? colors.okFg : state === 'warn' ? colors.warnFg : colors.muted;
-  const heroBg = state === 'ok' ? colors.okBg : state === 'warn' ? colors.warnBg : colors.inset;
-  const heroLine = state === 'ok' ? colors.okLine : state === 'warn' ? colors.warnLine : colors.line;
-
-  /* What-if verdict */
-  let verdict = '';
-  if (active) {
-    verdict = hit
-      ? n === 0
-        ? `Attending everything: ${predicted.toFixed(1)}%.`
-        : `Skip ${n} of ${left}: you finish at ${predicted.toFixed(1)}%, above ${goal}%.`
-      : `Skipping ${n} leaves you ${gap} class${gap === 1 ? '' : 'es'} short of ${goal}%. ${
-          p.canSkip ? `Keep it to ${p.canSkip} or fewer.` : 'Attend all of them.'
-        }`;
-  }
-
-  const showBlocks = active && left <= MAX_BLOCKS;
-  const blocks = showBlocks ? Array.from({ length: left }, (_, i) => i) : [];
-  const skipFrom = left - n;
-
   return (
-    <Card style={{ padding: 0, overflow: 'hidden' }}>
+    <Card style={s.card}>
       {/* Header */}
       <Pressable
-        onPress={() => setOpen((v) => !v)}
+        onPress={() => {
+          animate();
+          setOpen((v) => !v);
+        }}
         accessibilityRole="button"
         accessibilityLabel="Skip planner"
         accessibilityState={{ expanded: open }}
-        style={({ pressed }) => ({
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 12,
-          padding: 16,
-          backgroundColor: pressed ? colors.inset : 'transparent',
-        })}
+        style={s.header}
       >
-        <View
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: 12,
-            backgroundColor: colors.brandBg,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <CalendarClock size={19} color={colors.accentSoft} />
+        <View style={[s.headIcon, { backgroundColor: colors.brandBg }]}>
+          <CalendarClock size={17} color={colors.accentSoft || colors.accent} />
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 16.5, fontWeight: '700', letterSpacing: -0.2, color: colors.ink }}>Skip planner</Text>
-          <Text numberOfLines={1} style={{ fontSize: 12.5, color: colors.muted, marginTop: 2 }}>
-            {active ? `Can skip ${p.canSkip} of ${left} · target ${goal}%` : 'Plan how many classes you can miss'}
-          </Text>
-        </View>
-        <ChevronDown size={20} color={colors.muted} style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }} />
+        <Text style={[s.headTitle, { color: colors.ink }]}>Skip planner</Text>
+        {!open && live && p.canReach ? (
+          <Text numberOfLines={1} style={[s.headSub, { color: T.ok.fg }]}>{p.canSkip} skips left</Text>
+        ) : (
+          <View style={s.flex1} />
+        )}
+        <ChevronDown size={19} color={colors.muted} style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }} />
       </Pressable>
 
       {open && (
-        <View style={{ paddingHorizontal: 16, paddingBottom: 18, gap: 20 }}>
-          {/* Subject */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-            {[{ id: 'all', name: 'All', color: null }, ...subjects].map((s) => (
-              <Chip key={s.id} on={sel === s.id} dot={s.color} onPress={() => pick(s.id)}>
-                {s.code || s.name}
-              </Chip>
-            ))}
-          </ScrollView>
+        <View style={s.body}>
+          {/* 1 ─ Subject selector */}
+          <Block
+            open={ui.subject}
+            onToggle={() => flip('subject')}
+            label={`Subject: ${cur.name}. Change`}
+            title={
+              <View style={s.row}>
+                <View style={[s.dot, { backgroundColor: cur.color || colors.accent }]} />
+                <Text numberOfLines={1} style={[s.blockTitle, { color: colors.ink, flexShrink: 1 }]}>{cur.name}</Text>
+              </View>
+            }
+            right={<Text style={[s.tiny, { color: colors.muted }]}>{options.length - 1} subjects</Text>}
+          >
+            <ScrollView nestedScrollEnabled style={{ maxHeight: 240 }} showsVerticalScrollIndicator={false}>
+              {options.map((o) => {
+                const on = o.id === cur.id;
+                const op = pctOf(o.att, o.held);
+                const ok = op != null && op >= goalOf(o) - EPS;
+                return (
+                  <Pressable
+                    key={String(o.id)}
+                    onPress={() => pick(o.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    style={({ pressed }) => [s.pickRow, { backgroundColor: on ? colors.brandBg : pressed ? colors.surface : 'transparent' }]}
+                  >
+                    <View style={[s.dot, { backgroundColor: o.color || colors.accent }]} />
+                    <Text numberOfLines={1} style={[s.pickName, { color: colors.ink }]}>{o.name}</Text>
+                    <Text style={[s.tiny, { color: colors.muted }]}>{o.left != null ? `${o.left} left` : ''}</Text>
+                    <Text style={[s.pickPct, { color: op == null ? colors.muted : ok ? T.ok.fg : T.bad.fg }]}>
+                      {op == null ? '–' : `${Math.round(op)}%`}
+                    </Text>
+                    {on ? <Check size={15} color={colors.accent} /> : <View style={{ width: 15 }} />}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </Block>
 
-          {/* Hero answer */}
-          <View style={{ borderRadius: 20, borderWidth: 1, borderColor: heroLine, backgroundColor: heroBg, padding: 18 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {state === 'ok' ? <ShieldCheck size={15} color={tint} /> : null}
-              <Text numberOfLines={1} style={{ flex: 1, fontSize: 12.5, color: colors.muted }}>
-                {cur.name} · {nowPct.toFixed(1)}% now ({a}/{h})
+          {/* 2 ─ Compact info strip */}
+          <View style={[s.info, { backgroundColor: colors.inset }]}>
+            <View style={s.infoCell}>
+              <Text style={[s.tiny, { color: colors.muted }]}>NOW</Text>
+              <Text style={[s.infoVal, { color: now == null ? colors.muted : now >= goal - EPS ? T.ok.fg : T.bad.fg }]}>{fmt(now)}</Text>
+            </View>
+            <View style={[s.infoCell, s.divider, { borderLeftColor: colors.line }]}>
+              <Text style={[s.tiny, { color: colors.muted }]}>ATTENDED</Text>
+              <Text style={[s.infoVal, { color: colors.ink }]}>
+                {a}
+                <Text style={[s.infoOf, { color: colors.muted }]}>/{h}</Text>
               </Text>
             </View>
-            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 8 }}>
-              {state === 'ok' ? (
-                <Text style={{ fontSize: 56, fontWeight: '800', letterSpacing: -2, lineHeight: 60, color: tint }}>{big}</Text>
-              ) : null}
-              <Text
-                style={{
-                  flex: 1,
-                  fontSize: state === 'ok' ? 16 : 20,
-                  fontWeight: '700',
-                  color: state === 'ok' ? colors.ink : tint,
-                }}
-              >
-                {bigLabel}
-              </Text>
-            </View>
-            <Text style={{ fontSize: 13.5, lineHeight: 19, marginTop: 8, color: state === 'idle' ? colors.muted : colors.body }}>
-              {note}
-            </Text>
+            <Pressable
+              onPress={() => {
+                animate();
+                flip('target');
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Target ${goal} percent. Change`}
+              accessibilityState={{ expanded: ui.target }}
+              style={[s.infoCell, s.divider, { borderLeftColor: colors.line }]}
+            >
+              <Text style={[s.tiny, { color: colors.muted }]}>TARGET {custom != null ? '•' : ''}</Text>
+              <View style={s.row}>
+                <Text style={[s.infoVal, { color: colors.accent }]}>{goal}%</Text>
+                <ChevronDown size={13} color={colors.accent} style={{ transform: [{ rotate: ui.target ? '180deg' : '0deg' }] }} />
+              </View>
+            </Pressable>
           </View>
 
-          {/* Class budget */}
-          {active && (
-            <View>
-              <Label right={<Text style={{ fontSize: 12, color: colors.muted }}>Tap to set skips</Text>}>Your {left} remaining classes</Label>
-              {showBlocks ? (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
-                  {blocks.map((i) => {
-                    const skipped = i >= skipFrom;
-                    const must = !skipped && i < p.need;
-                    return (
-                      <Pressable
-                        key={i}
-                        onPress={() => setSkip(left - i === n ? Math.max(0, n - 1) : left - i)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Skip ${left - i} classes`}
-                        hitSlop={2}
-                        style={{
-                          width: 22,
-                          height: 30,
-                          borderRadius: 7,
-                          backgroundColor: skipped ? (hit ? colors.okSolid : colors.warnSolid) : must ? colors.accent : colors.inset,
-                          borderWidth: skipped || must ? 0 : 1,
-                          borderColor: colors.line,
-                        }}
-                      />
-                    );
-                  })}
-                </View>
-              ) : (
-                <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.track, overflow: 'hidden', flexDirection: 'row' }}>
-                  <View style={{ width: `${(p.need / left) * 100}%`, backgroundColor: colors.accent }} />
-                  <View style={{ width: `${(n / left) * 100}%`, marginLeft: `${((left - p.need - n) / left) * 100}%`, backgroundColor: hit ? colors.okSolid : colors.warnSolid }} />
-                </View>
-              )}
-              <View style={{ flexDirection: 'row', gap: 14, marginTop: 10, flexWrap: 'wrap' }}>
-                {[
-                  { c: colors.accent, t: `Must attend ${p.need}` },
-                  { c: hit ? colors.okSolid : colors.warnSolid, t: `Skipping ${n}` },
-                  { c: colors.line, t: `Spare ${Math.max(0, p.canSkip - n)}` },
-                ].map((l) => (
-                  <View key={l.t} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: l.c }} />
-                    <Text style={{ fontSize: 12, color: colors.muted }}>{l.t}</Text>
-                  </View>
-                ))}
-              </View>
-            </View>
-          )}
-
-          {/* What if */}
-          <View>
-            <Label>What if I skip…</Label>
-            <View style={{ borderRadius: 18, backgroundColor: colors.inset, padding: 14, gap: 14 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <IconButton size={48} label="Skip one fewer" disabled={!ready || n <= 0} onPress={() => setSkip(Math.max(0, n - 1))} style={{ backgroundColor: colors.surface }}>
-                  <Minus size={20} color={colors.ink} />
-                </IconButton>
-                <View style={{ alignItems: 'center' }}>
-                  <Text style={{ fontSize: 34, fontWeight: '800', letterSpacing: -1, color: colors.ink, lineHeight: 38 }}>
-                    {n}
-                    <Text style={{ fontSize: 16, fontWeight: '600', color: colors.muted }}> / {left}</Text>
-                  </Text>
-                  <Text style={{ fontSize: 12, color: colors.muted }}>classes skipped</Text>
-                </View>
-                <IconButton size={48} label="Skip one more" disabled={!ready || n >= left} onPress={() => setSkip(Math.min(left, n + 1))} style={{ backgroundColor: colors.surface }}>
-                  <Plus size={20} color={colors.ink} />
-                </IconButton>
-              </View>
-
-              {live && left > 0 && (
-                <View
-                  style={{
-                    borderRadius: 14,
-                    backgroundColor: colors.surface,
-                    borderWidth: 1,
-                    borderColor: hit ? colors.okLine : colors.warnLine,
-                    padding: 12,
-                    gap: 6,
-                  }}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
-                      <Text style={{ fontSize: 24, fontWeight: '800', letterSpacing: -0.5, color: hit ? colors.okFg : colors.warnFg }}>
-                        {predicted.toFixed(1)}%
-                      </Text>
-                      <Text style={{ fontSize: 12, color: colors.muted }}>
-                        {delta >= 0 ? '+' : ''}
-                        {delta.toFixed(1)} vs now
-                      </Text>
-                    </View>
-                    <Pill dot={hit ? colors.okSolid : colors.warnSolid} bg={hit ? colors.okBg : colors.warnBg} fg={hit ? colors.okFg : colors.warnFg}>
-                      {hit ? 'On target' : 'Below target'}
-                    </Pill>
-                  </View>
-                  {verdict ? <Text style={{ fontSize: 13, lineHeight: 18, color: colors.body }}>{verdict}</Text> : null}
-                </View>
-              )}
-
-              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                <Chip icon={RotateCcw} disabled={!ready || !left || n === 0} onPress={() => setSkip(0)}>
-                  Reset
-                </Chip>
-                <Chip disabled={!ready || !p.canReach || !p.canSkip} on={active && n === p.canSkip} onPress={() => setSkip(p.canSkip)}>
-                  Safe max ({p.canReach ? p.canSkip : 0})
-                </Chip>
-              </View>
-            </View>
-          </View>
-
-          {/* Target */}
-          <View>
-            <Label right={<Text style={{ fontSize: 12, color: colors.muted }}>{cur.name}</Text>}>Target attendance</Label>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+          {ui.target && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
               {goals.map((g) => (
-                <Chip key={g} on={goal === g} onPress={() => setCustom(g)}>
+                <Chip key={g} on={goal === g} onPress={() => setCustom(g === goalOf(cur) ? null : g)}>
                   {g}%
                 </Chip>
               ))}
             </ScrollView>
+          )}
+
+          {/* 3 ─ Key numbers */}
+          <View style={s.tiles}>
+            <Tile
+              label="CAN SKIP"
+              value={live && p.canReach ? String(p.canSkip) : '–'}
+              sub={live && !p.canReach && left > 0 ? 'out of reach' : 'safely'}
+              tone={!live ? T.idle : !p.canReach ? T.bad : p.canSkip ? T.ok : T.warn}
+            />
+            <Tile label="CLASSES LEFT" value={ready ? String(left) : '–'} sub="no holidays" tone={T.idle} />
+            <Tile
+              label="MUST ATTEND"
+              value={live && p.canReach ? String(p.need) : '–'}
+              sub={`for ${goal}%`}
+              tone={{ ...T.idle, fg: live && p.canReach ? colors.accent : colors.muted, bg: colors.brandBg || colors.inset }}
+            />
           </View>
 
-          {/* Numbers */}
-          <StatRow
-            items={[
-              { k: 'Left', v: ready ? String(left) : '–', s: 'holidays excluded' },
-              { k: 'Can skip', v: live && p.canReach ? String(p.canSkip) : '–', s: live && !p.canReach ? 'out of reach' : 'and hit goal', color: active ? colors.okFg : undefined },
-              { k: 'Must attend', v: live && p.canReach ? String(p.need) : '–', s: 'to hit goal' },
-            ]}
-          />
+          {live && p.canReach && left > 0 ? (
+            <View style={[s.split, { backgroundColor: colors.track || colors.line }]}>
+              {p.need > 0 ? <View style={{ flex: p.need, backgroundColor: colors.accent, borderRadius: 999 }} /> : null}
+              {p.canSkip > 0 ? <View style={{ flex: p.canSkip, backgroundColor: T.ok.solid, borderRadius: 999 }} /> : null}
+            </View>
+          ) : null}
 
-          <Text style={{ fontSize: 12, color: colors.muted }}>A prediction, not a promise. A new holiday or cancellation will change it.</Text>
+          <View style={[s.status, { backgroundColor: T[st.t].bg }]}>
+            <StIcon size={14} color={T[st.t].fg} />
+            <Text numberOfLines={2} style={[s.statusText, { color: T[st.t].fg }]}>{st.msg}</Text>
+          </View>
+
+          {/* 4 ─ What if */}
+          {canSim && (
+            <Block
+              icon={SlidersHorizontal}
+              title="What if…"
+              open={ui.whatif}
+              onToggle={() => flip('whatif')}
+              right={
+                !ui.whatif ? (
+                  <Text style={[s.tiny, { color: colors.muted }]}>
+                    {skipping ? 'Skip' : 'Attend'} {n} → {fmt(after)}
+                  </Text>
+                ) : null
+              }
+            >
+              {/* segmented */}
+              <View style={[s.seg, { backgroundColor: colors.surface, borderColor: colors.lineSoft || colors.line }]}>
+                {[
+                  { k: 'skip', l: 'I skip', I: TrendingDown },
+                  { k: 'attend', l: 'I attend', I: TrendingUp },
+                ].map(({ k, l, I }) => {
+                  const on = mode === k;
+                  return (
+                    <Pressable
+                      key={k}
+                      onPress={() => {
+                        animate();
+                        setMode(k);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on }}
+                      style={[s.segBtn, on && { backgroundColor: colors.accent }]}
+                    >
+                      <I size={14} color={on ? '#FFFFFF' : colors.body} />
+                      <Text style={[s.segText, { color: on ? '#FFFFFF' : colors.body }]}>{l}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {/* stepper + quick picks */}
+              <View style={s.stepRow}>
+                <View style={[s.stepper, { backgroundColor: colors.surface, borderColor: colors.lineSoft || colors.line }]}>
+                  <Pressable
+                    onPress={() => setN(n - 1)}
+                    disabled={n <= 1}
+                    hitSlop={6}
+                    accessibilityLabel="One fewer class"
+                    style={[s.stepBtn, { opacity: n <= 1 ? 0.35 : 1 }]}
+                  >
+                    <Minus size={15} color={colors.ink} />
+                  </Pressable>
+                  <Text style={[s.stepNum, { color: colors.ink }]}>{n}</Text>
+                  <Pressable
+                    onPress={() => setN(n + 1)}
+                    disabled={n >= left}
+                    hitSlop={6}
+                    accessibilityLabel="One more class"
+                    style={[s.stepBtn, { opacity: n >= left ? 0.35 : 1 }]}
+                  >
+                    <Plus size={15} color={colors.ink} />
+                  </Pressable>
+                </View>
+                <View style={s.quickRow}>
+                  {quick.map((q) => (
+                    <Chip key={q} on={q === n} onPress={() => setN(q)}>
+                      {q}
+                    </Chip>
+                  ))}
+                  {skipping && p.canSkip > 0 && !quick.includes(p.canSkip) ? (
+                    <Chip on={n === p.canSkip} onPress={() => setN(p.canSkip)}>
+                      Max {p.canSkip}
+                    </Chip>
+                  ) : null}
+                </View>
+              </View>
+
+              {/* result */}
+              <View style={[s.result, { backgroundColor: colors.surface, borderColor: rt.line }]}>
+                <View style={s.resTop}>
+                  <Text style={[s.resNow, { color: colors.muted }]}>{fmt(now)}</Text>
+                  <ArrowRight size={14} color={colors.muted} />
+                  <Text style={[s.resAfter, { color: rt.fg }]}>{fmt(after)}</Text>
+                  {delta != null ? (
+                    <View style={[s.delta, { backgroundColor: delta < 0 ? T.bad.bg : T.ok.bg }]}>
+                      <Text style={[s.deltaText, { color: delta < 0 ? T.bad.fg : T.ok.fg }]}>
+                        {delta > 0 ? '+' : ''}
+                        {delta.toFixed(1)}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={[s.tiny, { color: colors.muted, marginTop: 2 }]}>
+                  Right after {skipping ? 'skipping' : 'attending'} the next {plural(n, 'class')}
+                </Text>
+                <View style={{ marginTop: 9 }}>
+                  <Meter value={after} goal={goal} solid={rt.solid} />
+                </View>
+
+                <View style={s.minis}>
+                  {skipping ? (
+                    <>
+                      <Mini label="finish at" value={fmt(finish)} color={finish >= goal - EPS ? T.ok.fg : T.bad.fg} />
+                      <Mini
+                        label={budgetLeft >= 0 ? 'skips spare' : 'over budget'}
+                        value={String(Math.abs(budgetLeft))}
+                        color={budgetLeft >= 0 ? T.ok.fg : T.bad.fg}
+                      />
+                      <Mini label="left after" value={String(left - n)} />
+                    </>
+                  ) : (
+                    <>
+                      <Mini label="in a row to goal" value={rowNeed === 0 ? '✓' : Number.isFinite(rowNeed) ? String(rowNeed) : '–'} color={rowNeed === 0 ? T.ok.fg : undefined} />
+                      <Mini label="skips spare" value={p.canReach ? String(p.canSkip) : '–'} color={T.ok.fg} />
+                      <Mini label="left after" value={String(left - n)} />
+                    </>
+                  )}
+                </View>
+                <Text style={[s.verdict, { color: colors.body }]}>{verdict}</Text>
+              </View>
+            </Block>
+          )}
+
+          <Text style={[s.tiny, { color: colors.muted, textAlign: 'center' }]}>
+            A prediction, not a promise. Holidays or cancellations can change it.
+          </Text>
         </View>
       )}
     </Card>
   );
 }
+
+const s = StyleSheet.create({
+  card: { padding: 0, borderRadius: 20, overflow: 'hidden' },
+  flex1: { flex: 1, minWidth: 0 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
+  tiny: { fontSize: 10.5, fontWeight: '600', letterSpacing: 0.3 },
+  dot: { width: 9, height: 9, borderRadius: 5, flexShrink: 0 },
+
+  /* header */
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
+  headIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  headTitle: { fontSize: 15.5, fontWeight: '700', letterSpacing: -0.2 },
+  headSub: { flex: 1, textAlign: 'right', fontSize: 12, fontWeight: '700' },
+  body: { paddingHorizontal: 12, paddingBottom: 12, gap: 8 },
+
+  /* collapsible block */
+  block: { borderRadius: 14, borderWidth: 1, overflow: 'hidden' },
+  blockHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 12 },
+  blockTitle: { fontSize: 13.5, fontWeight: '700' },
+  blockBody: { paddingHorizontal: 10, paddingBottom: 10, gap: 9 },
+  pickRow: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 42, paddingHorizontal: 8, borderRadius: 10 },
+  pickName: { flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: '600' },
+  pickPct: { fontSize: 13, fontWeight: '800', minWidth: 36, textAlign: 'right' },
+
+  /* info strip */
+  info: { flexDirection: 'row', borderRadius: 12, paddingVertical: 7 },
+  infoCell: { flex: 1, minWidth: 0, paddingHorizontal: 11 },
+  divider: { borderLeftWidth: StyleSheet.hairlineWidth },
+  infoVal: { fontSize: 15, fontWeight: '800', letterSpacing: -0.3, marginTop: 1 },
+  infoOf: { fontSize: 12, fontWeight: '600' },
+  chips: { gap: 6 },
+  chip: { height: 30, minWidth: 30, paddingHorizontal: 10, borderRadius: 15, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  chipText: { fontSize: 12, fontWeight: '700' },
+
+  /* tiles */
+  tiles: { flexDirection: 'row', gap: 6 },
+  tile: { flex: 1, minWidth: 0, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingVertical: 7 },
+  tileLabel: { fontSize: 9, fontWeight: '800', letterSpacing: 0.6 },
+  tileValue: { fontSize: 22, fontWeight: '800', letterSpacing: -0.6, lineHeight: 26 },
+  tileSub: { fontSize: 10, marginTop: -1 },
+  split: { height: 5, borderRadius: 999, overflow: 'hidden', flexDirection: 'row', gap: 2 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 },
+  statusText: { flex: 1, fontSize: 12, fontWeight: '600', lineHeight: 16 },
+
+  /* what-if */
+  seg: { flexDirection: 'row', borderRadius: 11, borderWidth: StyleSheet.hairlineWidth, padding: 3 },
+  segBtn: { flex: 1, height: 32, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  segText: { fontSize: 12.5, fontWeight: '700' },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stepper: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, padding: 2 },
+  stepBtn: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  stepNum: { minWidth: 28, textAlign: 'center', fontSize: 15, fontWeight: '800' },
+  quickRow: { flex: 1, minWidth: 0, flexDirection: 'row', justifyContent: 'flex-end', gap: 5, flexWrap: 'nowrap' },
+
+  result: { borderRadius: 12, borderWidth: 1, padding: 10 },
+  resTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  resNow: { fontSize: 15, fontWeight: '700' },
+  resAfter: { fontSize: 21, fontWeight: '800', letterSpacing: -0.5 },
+  delta: { marginLeft: 'auto', paddingHorizontal: 7, height: 20, borderRadius: 10, justifyContent: 'center' },
+  deltaText: { fontSize: 11, fontWeight: '800' },
+  meter: { height: 6, borderRadius: 999, justifyContent: 'center' },
+  tick: { position: 'absolute', top: -3, bottom: -3, width: 2, marginLeft: -1, borderRadius: 1 },
+  minis: { flexDirection: 'row', gap: 6, marginTop: 10 },
+  mini: { flex: 1, minWidth: 0, borderRadius: 9, paddingVertical: 6, alignItems: 'center' },
+  miniVal: { fontSize: 15, fontWeight: '800' },
+  verdict: { fontSize: 12, lineHeight: 17, marginTop: 8 },
+});

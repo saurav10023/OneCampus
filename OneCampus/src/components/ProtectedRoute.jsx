@@ -1,20 +1,14 @@
 import React from 'react';
-import { ActivityIndicator, View } from 'react-native';
 import { Navigate, Outlet, useLocation } from '@/lib/router';
 import { useAuth } from '@/context/AuthContext';
-import { useThemeTokens } from '@/styles/darkTheme';
+import { PageSpinner } from '@/components/Ui';
 
 const ProtectedRoute = ({ roles, children }) => {
   const { user, loading } = useAuth();
   const location = useLocation();
-  const { colors } = useThemeTokens();
 
   if (loading) {
-    return (
-      <View style={{ minHeight: 320, alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator size="large" color={colors.accent} />
-      </View>
-    );
+    return <PageSpinner label="Restoring session" sub="Preparing your OneCampus workspace…" />;
   }
 
   if (!user) {

@@ -1,26 +1,33 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, PanResponder, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import {
   AlertCircle,
   Ban,
-  CalendarDays,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleDashed,
   ClipboardList,
   Clock,
+  Search,
+  X,
   GraduationCap,
   MapPin,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Sun,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react-native';
 import { eventsApi, occurrencesApi, errMsg, toDateInput } from '@/api/endpoints';
 import { normOcc } from '@/api/home';
 import { useOutletContext } from '@/lib/router';
-import { Button, Card, Modal } from '@/components/Ui';
+import { usePullToRefresh } from '@/ScrollToTop';
+import { Button, Card, Modal, PageSpinner } from '@/components/Ui';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { toneFor } from '@/styles/tones';
 
@@ -149,107 +156,527 @@ const Dot = ({ c, onDark }) => {
   );
 };
 
-const Cell = ({ date, inMonth, selected, isToday, classes, events, onPick, colors }) => {
-  const ev = events[0];
-  const toneMeta = ev ? evTone(ev) : null;
-  const evColors = toneMeta ? toneFor(colors, toneMeta.toneKey) : null;
-  const EvIcon = toneMeta?.icon;
-  const weekend = dowMon(date) >= 5;
+const codeOf = (c) => {
+  const raw = String(c.code || c.name || '');
+  return raw.length > 7 && !c.code ? raw.split(/\s+/).map((w) => w[0]).join('').slice(0, 5).toUpperCase() : raw;
+};
+const classColor = (c) => DOT[c.status] || c.color || '#4F46E5';
+const countable = (list) => list.filter((c) => c.status !== 'cancelled' && c.status !== 'not_counted');
 
-  const bg = selected
-    ? colors.accent
-    : inMonth
-    ? evColors
-      ? evColors.bg
-      : weekend
-      ? colors.inset
-      : colors.surface
-    : colors.inset;
+/* ───────── Zoom ───────── */
+const ZOOMS = {
+  month: { min: 52, max: 156, base: 86, step: 26 }, // day cell height
+  time: { min: 36, max: 144, base: 60, step: 18 }, // height of one hour
+  agenda: { min: 0, max: 2, base: 1, step: 1 }, // detail level
+};
+const zoomKind = (view) => (view === 'month' ? 'month' : view === 'week' || view === 'day' ? 'time' : view === 'agenda' ? 'agenda' : null);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const NATIVE = Platform.OS !== 'web';
 
-  const bd = selected
-    ? colors.accent
-    : isToday
-    ? colors.accent
-    : inMonth
-    ? evColors
-      ? evColors.bd
-      : colors.line
-    : 'transparent';
+// Remembered while the app is open, so leaving the screen keeps your view and zoom.
+const prefs = { view: 'month', zoom: { month: ZOOMS.month.base, time: ZOOMS.time.base, agenda: ZOOMS.agenda.base }, hidden: {} };
 
+/* ───────── Time helpers ───────── */
+const toMin = (s) => {
+  const m = /(\d{1,2}):(\d{2})\s*([ap]m)?/i.exec(String(s || ''));
+  if (!m) return null;
+  let h = Number(m[1]);
+  if (m[3]) h = (h % 12) + (m[3].toLowerCase() === 'pm' ? 12 : 0);
+  return h * 60 + Number(m[2]);
+};
+const hourLabel = (h) => `${h % 12 || 12} ${h % 24 < 12 ? 'AM' : 'PM'}`;
+const nowMinutes = (tz) => {
+  try {
+    return toMin(new Intl.DateTimeFormat('en-GB', { timeZone: tz || 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()));
+  } catch {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  }
+};
+const inDays = (n) => (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `in ${n} days`);
+
+/* Side-by-side columns for classes that overlap in time */
+const layoutDay = (classes) => {
+  const items = classes
+    .map((c) => {
+      const s = toMin(c.start);
+      if (s === null) return null;
+      const e = toMin(c.end);
+      return { c, s, e: e !== null && e > s ? e : s + 60, col: 0, cols: 1 };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.s - b.s || b.e - a.e);
+  let group = [];
+  let ends = [];
+  let groupEnd = -1;
+  const flush = () => {
+    group.forEach((it) => (it.cols = ends.length));
+    group = [];
+    ends = [];
+  };
+  items.forEach((it) => {
+    if (it.s >= groupEnd) flush();
+    let col = ends.findIndex((end) => end <= it.s);
+    if (col < 0) col = ends.length;
+    ends[col] = it.e;
+    it.col = col;
+    group.push(it);
+    groupEnd = Math.max(groupEnd, it.e);
+  });
+  flush();
+  return items;
+};
+
+/* Stack multi-day events into lanes so they draw as one continuous bar */
+const laneEvents = (days, events) => {
+  const first = days[0];
+  const last = days[days.length - 1];
+  const lanes = [];
+  return events
+    .filter((e) => e.start <= last && e.end >= first)
+    .sort((a, b) => a.start.localeCompare(b.start) || b.end.localeCompare(a.end))
+    .map((e) => {
+      // visible columns can skip weekends, so find positions instead of subtracting dates
+      const from = days.findIndex((d) => d >= e.start && d <= e.end);
+      if (from < 0) return null;
+      let to = from;
+      while (to + 1 < days.length && days[to + 1] <= e.end) to += 1;
+      let lane = lanes.findIndex((end) => end < from);
+      if (lane < 0) lane = lanes.length;
+      lanes[lane] = to;
+      return { e, from, to, lane, startsHere: e.start >= days[from], endsHere: e.end <= days[to] };
+    })
+    .filter(Boolean);
+};
+
+const EventBar = ({ seg, count, top, height, colors, label }) => {
+  const t = toneFor(colors, evTone(seg.e).toneKey);
   return (
-    <View style={styles.cellCol}>
-      <TouchableOpacity
-        onPress={() => onPick(date)}
-        activeOpacity={0.75}
-        style={[
-          styles.cell,
-          {
-            backgroundColor: bg,
-            borderColor: bd,
-            borderWidth: isToday && !selected ? 2 : 1,
-            opacity: inMonth || selected ? 1 : 0.5,
-          },
-        ]}
+    <View
+      style={{
+        position: 'absolute',
+        top,
+        height,
+        left: `${(seg.from * 100) / count}%`,
+        width: `${((seg.to - seg.from + 1) * 100) / count}%`,
+        paddingLeft: seg.startsHere ? 3 : 0,
+        paddingRight: seg.endsHere ? 3 : 0,
+      }}
+    >
+      <View
+        style={{
+          flex: 1,
+          justifyContent: 'center',
+          paddingHorizontal: label ? 4 : 0,
+          backgroundColor: t.solid,
+          opacity: seg.e.draft ? 0.6 : 1,
+          borderTopLeftRadius: seg.startsHere ? 4 : 0,
+          borderBottomLeftRadius: seg.startsHere ? 4 : 0,
+          borderTopRightRadius: seg.endsHere ? 4 : 0,
+          borderBottomRightRadius: seg.endsHere ? 4 : 0,
+        }}
       >
-        <View style={styles.cellTop}>
-          <View
-            style={[
-              styles.dayCircle,
-              isToday
-                ? { backgroundColor: selected ? '#FFFFFF' : colors.accent }
-                : null,
-            ]}
-          >
-            <Text
-              style={[
-                styles.dayNum,
-                {
-                  color: isToday
-                    ? selected
-                      ? colors.accent
-                      : '#FFFFFF'
-                    : selected
-                    ? '#FFFFFF'
-                    : colors.ink,
-                },
-              ]}
-            >
-              {Number(date.slice(8))}
-            </Text>
-          </View>
-          {EvIcon ? (
-            <EvIcon size={13} color={selected ? '#FFFFFF' : evColors.tx} />
-          ) : null}
-        </View>
-
-        <View style={styles.dotsRow}>
-          {classes.slice(0, 6).map((c) => (
-            <Dot key={c.id} c={c} onDark={selected} />
-          ))}
-          {classes.length > 6 ? (
-            <Text style={[styles.moreDots, { color: selected ? '#FFFFFF' : colors.body }]}>
-              +{classes.length - 6}
-            </Text>
-          ) : null}
-        </View>
-
-        {ev ? (
-          <View
-            style={[
-              styles.evBar,
-              { backgroundColor: selected ? 'rgba(255,255,255,0.85)' : evColors.solid },
-            ]}
-          />
-        ) : null}
-      </TouchableOpacity>
+        {label ? <Text numberOfLines={1} style={styles.barText}>{seg.e.title}</Text> : null}
+      </View>
     </View>
   );
 };
 
-const EventCard = ({ e, colors }) => {
+/* ───────── Month view: content grows smoothly with the cell height ───────── */
+const WeekRow = ({ days, mk, height, selected, today, classesOn, events, onPick, onAdd, colors }) => {
+  const labelled = height >= 68;
+  const barH = labelled ? 14 : 4;
+  const maxLanes = height >= 104 ? 3 : 2;
+  const segs = laneEvents(days, events);
+  const lanes = Math.min(maxLanes, segs.reduce((n, s) => Math.max(n, s.lane + 1), 0));
+  const barsH = lanes * (barH + 2);
+
+  return (
+    <View style={[styles.mRow, { borderTopColor: colors.line }]}>
+      {days.map((d, i) => {
+        const inMonth = d.slice(0, 7) === mk;
+        const isToday = d === today;
+        const on = d === selected;
+        const classes = classesOn(d);
+        const hidden = segs.filter((s) => s.lane >= maxLanes && s.from <= i && s.to >= i).length;
+        const room = height >= 104 ? Math.max(0, Math.floor((height - 30 - barsH) / 15)) : 0;
+        const shown = room >= classes.length ? classes.length : Math.max(0, room - 1);
+        const dayEvents = events.filter((e) => e.start <= d && e.end >= d);
+        return (
+          <TouchableOpacity
+            key={d}
+            onPress={() => onPick(d)}
+            onLongPress={() => onAdd(d)}
+            delayLongPress={350}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={`${fmtLong(d)}${dayEvents.length ? `, ${dayEvents.map((e) => e.title).join(', ')}` : ''}${classes.length ? `, ${plural(classes.length, 'class', 'classes')}` : ''}`}
+            style={[
+              styles.mCell,
+              { height, backgroundColor: on ? colors.brandBg : i >= 5 ? colors.inset : 'transparent', borderColor: on ? colors.accent : 'transparent' },
+            ]}
+          >
+            <View style={{ opacity: inMonth ? 1 : 0.35 }}>
+              <View style={[styles.mNum, isToday && { backgroundColor: colors.accent }]}>
+                <Text style={[styles.mNumText, { color: isToday ? '#FFFFFF' : colors.ink }]}>{Number(d.slice(8))}</Text>
+              </View>
+              <View style={{ height: barsH }} />
+              {shown ? (
+                classes.slice(0, shown).map((c) => (
+                  <View key={c.id} style={[styles.mClass, { borderLeftColor: classColor(c), backgroundColor: colors.surface }]}>
+                    <Text numberOfLines={1} style={[styles.mClassText, { color: colors.ink }, c.status === 'cancelled' && styles.struck]}>{codeOf(c)}</Text>
+                  </View>
+                ))
+              ) : classes.length ? (
+                <View style={styles.mDots}>
+                  {classes.slice(0, 4).map((c) => <Dot key={c.id} c={c} />)}
+                  {classes.length > 4 ? <Text style={[styles.moreDots, { color: colors.body }]}>+{classes.length - 4}</Text> : null}
+                </View>
+              ) : null}
+              {(shown && shown < classes.length) || hidden ? (
+                <Text numberOfLines={1} style={[styles.mMore, { color: colors.muted }]}>+{(shown ? classes.length - shown : 0) + hidden}</Text>
+              ) : null}
+            </View>
+          </TouchableOpacity>
+        );
+      })}
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { top: 27 }]}>
+        {segs.filter((s) => s.lane < maxLanes).map((s) => (
+          <EventBar key={s.e.id} seg={s} count={7} top={s.lane * (barH + 2)} height={barH} colors={colors} label={labelled} />
+        ))}
+      </View>
+    </View>
+  );
+};
+
+/* ───────── Week / Day view: real timeline ───────── */
+const GUTTER = 42;
+const TimeGrid = ({ days, hourH, today, now, selected, classesOn, events, onPick, onSelect, onAdd, colors }) => {
+  const single = days.length === 1;
+  const laid = days.map((d) => layoutDay(classesOn(d)));
+  const all = laid.flat();
+  const first = Math.floor(Math.min(8 * 60, ...all.map((x) => x.s)) / 60);
+  const last = Math.ceil(Math.max(18 * 60, ...all.map((x) => x.e)) / 60);
+  const hours = Array.from({ length: last - first }, (_, i) => first + i);
+  const y = (min) => ((min - first * 60) / 60) * hourH;
+  const segs = laneEvents(days, events);
+  const lanes = segs.reduce((n, s) => Math.max(n, s.lane + 1), 0);
+  const showNow = days.includes(today) && now >= first * 60 && now <= last * 60;
+
+  return (
+    <View style={{ marginTop: 10 }}>
+      {!single ? (
+        <View style={{ flexDirection: 'row', paddingLeft: GUTTER }}>
+          {days.map((d) => (
+            <TouchableOpacity key={d} onPress={() => onSelect(d)} style={styles.tHead} accessibilityLabel={`Open ${fmtLong(d)}`}>
+              <Text style={[styles.tDow, { color: d === today ? colors.accent : colors.muted }]}>{WEEK[dowMon(d)].toUpperCase()}</Text>
+              <View style={[styles.tNum, d === today ? { backgroundColor: colors.accent } : d === selected ? { backgroundColor: colors.brandBg } : null]}>
+                <Text style={[styles.tNumText, { color: d === today ? '#FFFFFF' : colors.ink }]}>{Number(d.slice(8))}</Text>
+              </View>
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : null}
+
+      {lanes ? (
+        <View style={[styles.allDay, { borderColor: colors.line }]}>
+          <Text style={[styles.tHour, { color: colors.muted, width: GUTTER }]}>all day</Text>
+          <View style={{ flex: 1, height: lanes * 20 }}>
+            {segs.map((s) => (
+              <EventBar key={s.e.id} seg={s} count={days.length} top={s.lane * 20} height={18} colors={colors} label />
+            ))}
+            <View style={[StyleSheet.absoluteFill, { flexDirection: 'row' }]}>
+              {days.map((d) => <TouchableOpacity key={d} style={{ flex: 1 }} onPress={() => onPick(d)} accessibilityLabel={`Events on ${fmtLong(d)}`} />)}
+            </View>
+          </View>
+        </View>
+      ) : null}
+
+      <View style={{ flexDirection: 'row', paddingTop: 8 }}>
+        <View style={{ width: GUTTER, height: hours.length * hourH }}>
+          {hours.map((h) => (
+            <Text key={h} style={[styles.tHour, { color: colors.muted, position: 'absolute', top: y(h * 60) - 7 }]}>{hourLabel(h)}</Text>
+          ))}
+        </View>
+        <View style={{ flex: 1, height: hours.length * hourH }}>
+          {hours.map((h) => (
+            <View key={h} style={[styles.tLine, { top: y(h * 60), backgroundColor: colors.line }]} />
+          ))}
+          <View style={[StyleSheet.absoluteFill, { flexDirection: 'row' }]}>
+            {days.map((d, i) => (
+              <View key={d} style={[styles.tCol, { borderLeftColor: colors.line }]}>
+                <TouchableOpacity activeOpacity={1} style={StyleSheet.absoluteFill} onPress={() => onSelect(d, true)} onLongPress={() => onAdd(d)} accessibilityLabel={`${fmtLong(d)}, long press to add an event`} />
+                {laid[i].map(({ c, s, e, col, cols }) => {
+                  const h = Math.max(18, y(e) - y(s) - 2);
+                  const tint = c.color || colors.accent;
+                  return (
+                    <TouchableOpacity
+                      key={c.id}
+                      onPress={() => onPick(d)}
+                      accessibilityLabel={`${c.name || c.code}, ${c.start} to ${c.end}, ${statusFor(c, d, today).label}`}
+                      style={[
+                        styles.tBlock,
+                        {
+                          top: y(s) + 1,
+                          height: h,
+                          left: `${(col * 100) / cols}%`,
+                          width: `${100 / cols}%`,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.tBlockIn, { backgroundColor: colors.inset, borderColor: colors.line, borderLeftColor: tint }]}>
+                        <View style={styles.tBlockTop}>
+                          {DOT[c.status] ? <View style={[styles.dot, { backgroundColor: DOT[c.status] }]} /> : null}
+                          <Text numberOfLines={1} style={[styles.tName, { color: colors.ink }, c.status === 'cancelled' && styles.struck]}>
+                            {single ? c.name || c.code : codeOf(c)}
+                          </Text>
+                        </View>
+                        {h >= 34 ? (
+                          <Text numberOfLines={1} style={[styles.tMeta, { color: colors.body }]}>
+                            {single ? [`${c.start}–${c.end || ''}`, c.type, c.room].filter(Boolean).join(' · ') : c.start}
+                          </Text>
+                        ) : null}
+                        {!single && h >= 50 && c.room ? <Text numberOfLines={1} style={[styles.tMeta, { color: colors.muted }]}>{c.room}</Text> : null}
+                        {single && h >= 56 ? <Text style={[styles.tMeta, { color: colors.muted }]}>{statusFor(c, d, today).label}</Text> : null}
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+                {showNow && d === today ? (
+                  <View pointerEvents="none" style={[styles.nowLine, { top: y(now) }]}>
+                    <View style={styles.nowDot} />
+                  </View>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+};
+
+/* ───────── Year view ───────── */
+const YearView = ({ year, today, events, onMonth, colors }) => (
+  <View style={styles.yearGrid}>
+    {MONTHS_LONG.map((name, m) => {
+      const mk = monthKey(year, m);
+      const first = `${mk}-01`;
+      const count = new Date(Date.UTC(year, m + 1, 0)).getUTCDate();
+      const cells = [...Array(dowMon(first)).fill(null), ...Array.from({ length: count }, (_, i) => addDays(first, i))];
+      return (
+        <TouchableOpacity key={name} onPress={() => onMonth(year, m)} style={styles.yearMonth} accessibilityLabel={`Open ${name} ${year}`}>
+          <Text style={[styles.yearName, { color: mk === today.slice(0, 7) ? colors.accent : colors.ink }]}>{name.slice(0, 3)}</Text>
+          <View style={styles.yearDays}>
+            {cells.map((d, i) => {
+              const ev = d ? events.find((e) => e.start <= d && e.end >= d) : null;
+              const tone = ev ? toneFor(colors, evTone(ev).toneKey) : null;
+              return (
+                <View key={d || `x${i}`} style={styles.yearCell}>
+                  {d ? (
+                    <View style={[styles.yearDot, d === today ? { backgroundColor: colors.accent } : tone ? { backgroundColor: tone.solid } : null]}>
+                      <Text style={[styles.yearNum, { color: d === today || tone ? '#FFFFFF' : colors.body }]}>{Number(d.slice(8))}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+          </View>
+        </TouchableOpacity>
+      );
+    })}
+  </View>
+);
+
+/* ───────── Tap a start day, then an end day ───────── */
+const RangePicker = ({ start, end, onChange, colors }) => {
+  const [cur, setCur] = useState({ y: Number(start.slice(0, 4)), m: Number(start.slice(5, 7)) - 1 });
+  const [picking, setPicking] = useState(false); // true after the first tap
+  const mk = monthKey(cur.y, cur.m);
+  const days = gridFor(cur.y, cur.m);
+  const tap = (d) => {
+    if (picking && d >= start && diffDays(start, d) < 60) {
+      onChange(start, d);
+      setPicking(false);
+    } else {
+      onChange(d, d);
+      setPicking(true);
+    }
+  };
+  const arrow = (n, Icon, label) => (
+    <TouchableOpacity onPress={() => setCur(shiftMonth(cur.y, cur.m, n))} accessibilityLabel={label} style={[styles.stepBtn, { borderColor: colors.lineStrong, backgroundColor: colors.surface }]}>
+      <Icon size={16} color={colors.ink} />
+    </TouchableOpacity>
+  );
+  return (
+    <View style={[styles.range, { borderColor: colors.line, backgroundColor: colors.inset }]}>
+      <View style={styles.mPickerHead}>
+        {arrow(-1, ChevronLeft, 'Previous month')}
+        <Text style={[styles.rangeTitle, { color: colors.ink }]}>{fmtMonthYear(`${mk}-01`)}</Text>
+        {arrow(1, ChevronRight, 'Next month')}
+      </View>
+      <View style={styles.rangeGrid}>
+        {WEEK.map((w) => <Text key={w} style={[styles.rangeDow, { color: colors.muted }]}>{w.slice(0, 2)}</Text>)}
+        {days.map((d) => {
+          const edge = d === start || d === end;
+          const within = d >= start && d <= end;
+          return (
+            <TouchableOpacity key={d} onPress={() => tap(d)} accessibilityLabel={fmtLong(d)} style={[styles.rangeCell, within && { backgroundColor: colors.brandBg }]}>
+              <View style={[styles.mNum, edge && { backgroundColor: colors.accent }]}>
+                <Text style={[styles.mNumText, { color: edge ? '#FFFFFF' : colors.ink, opacity: d.slice(0, 7) === mk || edge ? 1 : 0.35 }]}>{Number(d.slice(8))}</Text>
+              </View>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+      <Text style={[styles.rangeHint, { color: colors.body }]}>
+        {start === end ? `${fmtDm(start)}${picking ? ' · tap another day for a range' : ''}` : `${fmtDm(start)} – ${fmtDm(end)} · ${diffDays(start, end) + 1} days`}
+      </Text>
+    </View>
+  );
+};
+
+/* One day as a block (week + agenda views). Zoom changes how much is shown. */
+const DayBlock = ({ date, classes, events, today, zoom, colors, onPress, active }) => {
+  const isToday = date === today;
+  const past = date < today;
+  const counted = countable(classes);
+  const done = counted.filter((c) => c.status !== 'pending').length;
+  const d = new Date(toUtc(date));
+  return (
+    <TouchableOpacity
+      activeOpacity={0.8}
+      onPress={() => onPress(date)}
+      style={[
+        styles.dayBlock,
+        {
+          backgroundColor: colors.surface,
+          borderColor: active ? colors.accent : colors.line,
+          borderWidth: active ? 1.5 : 1,
+          opacity: past && !isToday ? 0.78 : 1,
+        },
+      ]}
+    >
+      <View style={[styles.dayBadge, { backgroundColor: isToday ? colors.accent : colors.inset }]}>
+        <Text style={[styles.dayBadgeDow, { color: isToday ? '#FFFFFF' : colors.muted }]}>{DAYS_LONG[d.getUTCDay()].slice(0, 3).toUpperCase()}</Text>
+        <Text style={[styles.dayBadgeNum, { color: isToday ? '#FFFFFF' : colors.ink }]}>{d.getUTCDate()}</Text>
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+        <View style={styles.dayHead}>
+          <Text numberOfLines={1} style={[styles.dayHeadText, { color: colors.ink }]}>
+            {isToday ? 'Today' : fmtDm(date)}
+          </Text>
+          <Text style={[styles.dayHeadMeta, { color: colors.muted }]}>
+            {counted.length ? `${done}/${counted.length} marked` : classes.length ? 'no counted classes' : events.length ? '' : 'Free day'}
+          </Text>
+        </View>
+
+        {events.map((e) => {
+          const t = toneFor(colors, evTone(e).toneKey);
+          const Icon = evTone(e).icon;
+          return (
+            <View key={e.id} style={[styles.dayEv, { backgroundColor: t.bg, borderColor: t.bd }]}>
+              <Icon size={12} color={t.tx} />
+              <Text numberOfLines={1} style={[styles.dayEvText, { color: t.tx }]}>{e.title}</Text>
+            </View>
+          );
+        })}
+
+        {classes.length ? (
+          zoom === 0 ? (
+            <View style={[styles.dotsRow, { marginTop: 0 }]}>
+              {classes.map((c) => <Dot key={c.id} c={c} />)}
+              <Text style={[styles.moreDots, { color: colors.body, marginLeft: 3 }]}>{plural(classes.length, 'class', 'classes')}</Text>
+            </View>
+          ) : (
+            classes.map((c) => {
+              const st = statusFor(c, date, today);
+              const tone = toneFor(colors, st.toneKey);
+              return (
+                <View key={c.id} style={styles.dayClass}>
+                  <View style={[styles.dayClassBar, { backgroundColor: c.color || colors.accent }]} />
+                  <Text style={[styles.dayClassTime, { color: colors.body }]}>{c.start}</Text>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.dayClassName, { color: colors.ink }, c.status === 'cancelled' && { textDecorationLine: 'line-through', opacity: 0.6 }]}
+                    >
+                      {c.name || c.code}
+                    </Text>
+                    {zoom === 2 && (c.room || c.type) ? (
+                      <Text numberOfLines={1} style={[styles.dayClassMeta, { color: colors.muted }]}>
+                        {[c.end ? `till ${c.end}` : null, c.type, c.room].filter(Boolean).join(' · ')}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View style={[styles.dayStatus, { backgroundColor: tone.bg, borderColor: tone.bd }]}>
+                    <Text style={[styles.dayStatusText, { color: tone.tx }]}>{st.label}</Text>
+                  </View>
+                </View>
+              );
+            })
+          )
+        ) : null}
+      </View>
+    </TouchableOpacity>
+  );
+};
+
+/* Month + year quick jump */
+const MonthPicker = ({ cursor, today, colors, onPick }) => {
+  const [year, setYear] = useState(cursor.y);
+  return (
+    <View style={[styles.mPicker, { backgroundColor: colors.inset, borderColor: colors.line }]}>
+      <View style={styles.mPickerHead}>
+        <TouchableOpacity onPress={() => setYear(year - 1)} style={[styles.stepBtn, { borderColor: colors.lineStrong, backgroundColor: colors.surface }]}>
+          <ChevronLeft size={16} color={colors.ink} />
+        </TouchableOpacity>
+        <Text style={[styles.mPickerYear, { color: colors.ink }]}>{year}</Text>
+        <TouchableOpacity onPress={() => setYear(year + 1)} style={[styles.stepBtn, { borderColor: colors.lineStrong, backgroundColor: colors.surface }]}>
+          <ChevronRight size={16} color={colors.ink} />
+        </TouchableOpacity>
+      </View>
+      <View style={styles.mPickerGrid}>
+        {MONTHS_SHORT.map((m, i) => {
+          const on = year === cursor.y && i === cursor.m;
+          const isNow = monthKey(year, i) === today.slice(0, 7);
+          return (
+            <TouchableOpacity
+              key={m}
+              onPress={() => onPick(year, i)}
+              style={[
+                styles.mPickerCell,
+                {
+                  backgroundColor: on ? colors.accent : colors.surface,
+                  borderColor: isNow && !on ? colors.accent : on ? colors.accent : colors.line,
+                },
+              ]}
+            >
+              <Text style={[styles.mPickerText, { color: on ? '#FFFFFF' : isNow ? colors.accent : colors.ink }]}>{m}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+};
+
+const EventCard = ({ e, colors, onDelete }) => {
   const t = evTone(e);
   const Icon = t.icon;
   const c = toneFor(colors, t.toneKey);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const del = async () => {
+    if (!confirm) return setConfirm(true);
+    setBusy(true);
+    try {
+      await onDelete(e);
+    } finally {
+      setBusy(false);
+      setConfirm(false);
+    }
+  };
   return (
     <View
       style={[
@@ -279,6 +706,136 @@ const EventCard = ({ e, colors }) => {
           {rangeText(e)}
           {e.start !== e.end ? ` · ${lengthText(e)}` : ''}
         </Text>
+      </View>
+      {onDelete ? (
+        <TouchableOpacity
+          onPress={del}
+          disabled={busy}
+          accessibilityRole="button"
+          accessibilityLabel={confirm ? `Confirm delete ${e.title}` : `Delete ${e.title}`}
+          hitSlop={6}
+          style={[
+            styles.delBtn,
+            confirm
+              ? { backgroundColor: colors.badSolid || '#F43F5E', borderColor: colors.badSolid || '#F43F5E' }
+              : { backgroundColor: colors.surface, borderColor: c.bd },
+          ]}
+        >
+          {busy ? (
+            <ActivityIndicator size="small" color={confirm ? '#FFFFFF' : c.tx} />
+          ) : confirm ? (
+            <Text style={styles.delConfirmText}>Delete?</Text>
+          ) : (
+            <Trash2 size={15} color={c.tx} />
+          )}
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+};
+
+/* ───────── Add event form (shown inside the day dialog) ───────── */
+const TYPES = ['holiday', 'exam', 'quiz', 'other'];
+
+const AddEventForm = ({ date, setupId, colors, onCancel, onSaved }) => {
+  const [title, setTitle] = useState('');
+  const [type, setType] = useState('other');
+  const [start, setStart] = useState(date);
+  const [days, setDays] = useState(1);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
+
+  const end = addDays(start, days - 1);
+  const tone = toneFor(colors, evTone({ type }).toneKey);
+  const ready = title.trim().length > 0 && !saving;
+
+  const save = async () => {
+    if (!title.trim()) return setErr('Give the event a name.');
+    setSaving(true);
+    setErr('');
+    try {
+      await eventsApi.create(setupId, { title: title.trim(), type, startDate: start, endDate: end });
+      onSaved(start);
+    } catch (e) {
+      setErr(errMsg(e, 'Could not save this event'));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View style={{ gap: 14 }}>
+      {/* Type */}
+      <View style={{ gap: 6 }}>
+        <Text style={[styles.formLabel, { color: colors.muted }]}>TYPE</Text>
+        <View style={styles.typeRow}>
+          {TYPES.map((k) => {
+            const meta = EV[k];
+            const tc = toneFor(colors, meta.toneKey);
+            const on = type === k;
+            const Icon = meta.icon;
+            return (
+              <TouchableOpacity
+                key={k}
+                onPress={() => setType(k)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                style={[
+                  styles.typeChip,
+                  { backgroundColor: on ? tc.solid : colors.surface, borderColor: on ? tc.solid : colors.line },
+                ]}
+              >
+                <Icon size={15} color={on ? '#FFFFFF' : tc.tx} />
+                <Text style={[styles.typeText, { color: on ? '#FFFFFF' : colors.ink }]}>{meta.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Title */}
+      <View style={{ gap: 6 }}>
+        <Text style={[styles.formLabel, { color: colors.muted }]}>NAME</Text>
+        <TextInput
+          value={title}
+          onChangeText={(v) => {
+            setTitle(v);
+            if (err) setErr('');
+          }}
+          placeholder={type === 'holiday' ? 'e.g. Diwali break' : type === 'exam' ? 'e.g. DBMS mid-sem' : type === 'quiz' ? 'e.g. OS quiz 2' : 'e.g. Tech fest'}
+          placeholderTextColor={colors.muted}
+          maxLength={80}
+          autoFocus
+          returnKeyType="done"
+          onSubmitEditing={save}
+          style={[styles.input, { color: colors.ink, backgroundColor: colors.surface, borderColor: err ? colors.badSolid || '#F43F5E' : colors.lineStrong }]}
+        />
+      </View>
+
+      {/* Dates */}
+      <RangePicker start={start} end={end} colors={colors} onChange={(s, e) => {
+        setStart(s);
+        setDays(Math.min(60, diffDays(s, e) + 1));
+      }} />
+
+      {/* Preview */}
+      <View style={[styles.previewRow, { backgroundColor: tone.bg, borderColor: tone.bd }]}>
+        <View style={[styles.previewDot, { backgroundColor: tone.solid }]} />
+        <Text numberOfLines={2} style={{ flex: 1, fontSize: 12.5, color: tone.tx, fontWeight: '600' }}>
+          {title.trim() || EV[type].label} · {start === end ? fmtDm(start) : `${fmtDm(start)} – ${fmtDm(end)}`}
+          {type === 'holiday' ? '\nClasses on these days may be cancelled.' : ''}
+        </Text>
+      </View>
+
+      {err ? <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.badFg || colors.warnFg }}>{err}</Text> : null}
+
+      <View style={styles.formBtns}>
+        <TouchableOpacity onPress={onCancel} disabled={saving} style={[styles.btn, { borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.surface }]}>
+          <Text style={[styles.btnText, { color: colors.ink }]}>Cancel</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={save} disabled={!ready} style={[styles.btn, { flex: 1.4, backgroundColor: colors.accent, opacity: ready ? 1 : 0.5 }]}>
+          {saving ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Plus size={16} color="#FFFFFF" />}
+          <Text style={[styles.btnText, { color: '#FFFFFF' }]}>{saving ? 'Saving…' : 'Add event'}</Text>
+        </TouchableOpacity>
       </View>
     </View>
   );
@@ -342,6 +899,34 @@ const ClassRow = ({ c, date, today, colors }) => {
   );
 };
 
+const MonthProgressBar = ({ trackColor, barColor }) => {
+  const slide = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(slide, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(slide, { toValue: 0, duration: 0, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [slide]);
+
+  return (
+    <View style={[styles.topProgress, { backgroundColor: trackColor, overflow: 'hidden' }]}>
+      <Animated.View
+        style={[
+          styles.topProgressBar,
+          {
+            backgroundColor: barColor,
+            transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [-140, 420] }) }],
+          },
+        ]}
+      />
+    </View>
+  );
+};
+
 export default function Calendar() {
   const { setup } = useOutletContext();
   const { colors } = useThemeTokens();
@@ -357,7 +942,24 @@ export default function Calendar() {
   const [months, setMonths] = useState({});
   const [events, setEvents] = useState([]);
   const [evError, setEvError] = useState(false);
+  const [mode, setMode] = useState('day'); // 'day' | 'add'
+  const [view, setView] = useState(prefs.view); // 'year' | 'month' | 'week' | 'day' | 'agenda'
+  const [zoom, setZoom] = useState(prefs.zoom);
+  const [hidden, setHidden] = useState(prefs.hidden);
+  const [query, setQuery] = useState(null); // null = search closed
+  const [jump, setJump] = useState(false);
+  const [toast, setToast] = useState('');
+  const [now, setNow] = useState(() => nowMinutes(setup.timezone));
   const asked = useRef(new Set());
+
+  useEffect(() => {
+    Object.assign(prefs, { view, zoom, hidden });
+  }, [view, zoom, hidden]);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(nowMinutes(setup.timezone)), 60000);
+    return () => clearInterval(t);
+  }, [setup.timezone]);
 
   const mk = monthKey(cursor.y, cursor.m);
   const cacheKey = `${setupId}|${mk}`;
@@ -397,24 +999,55 @@ export default function Calendar() {
     loadMonth(cacheKey, grid);
   }, [cacheKey, grid, loadMonth]);
 
+  // Once this month is in, fetch its neighbours so swiping feels instant.
   useEffect(() => {
-    let dead = false;
-    setEvError(false);
-    eventsApi
-      .list(setupId)
-      .then((l) => {
-        if (!dead) setEvents(l.map(normEv).filter((e) => e.start));
-      })
-      .catch(() => {
-        if (!dead) setEvError(true);
-      });
+    if (cur?.status !== 'ready') return;
+    [-1, 1].forEach((n) => {
+      const x = shiftMonth(cursor.y, cursor.m, n);
+      loadMonth(`${setupId}|${monthKey(x.y, x.m)}`, gridFor(x.y, x.m));
+    });
+  }, [cur?.status, cursor, setupId, loadMonth]);
+
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
     return () => {
-      dead = true;
+      alive.current = false;
     };
+  }, []);
+
+  const loadEvents = useCallback(async () => {
+    setEvError(false);
+    try {
+      const l = await eventsApi.list(setupId);
+      if (alive.current) setEvents(l.map(normEv).filter((e) => e.start));
+    } catch {
+      if (alive.current) setEvError(true);
+    }
   }, [setupId]);
 
-  const eventsOn = useCallback((d) => events.filter((e) => e.start <= d && e.end >= d), [events]);
-  const classesOn = (d) => cur?.days?.[d] || [];
+  useEffect(() => {
+    loadEvents();
+  }, [loadEvents]);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const t = setTimeout(() => setToast(''), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Events like holidays can cancel classes, so refresh both after a change.
+  const refreshAfterChange = useCallback(async () => {
+    asked.current.clear();
+    await Promise.all([loadEvents(), loadMonth(cacheKey, grid)]);
+  }, [loadEvents, loadMonth, cacheKey, grid]);
+
+  usePullToRefresh(refreshAfterChange);
+
+  const shownEvents = useMemo(() => events.filter((e) => !hidden[EV[e.type] ? e.type : 'other']), [events, hidden]);
+  const allClassesOn = (d) => cur?.days?.[d] || [];
+  const classesOn = (d) => (hidden.classes ? [] : allClassesOn(d));
+  const eventsOn = (d) => shownEvents.filter((e) => e.start <= d && e.end >= d);
 
   const select = (d) => {
     setSelected(d);
@@ -423,25 +1056,185 @@ export default function Calendar() {
     if (y !== cursor.y || m !== cursor.m) setCursor({ y, m });
   };
 
-  const goMonth = (n) => {
-    const next = shiftMonth(cursor.y, cursor.m, n);
-    setCursor(next);
-    setSelected(
-      monthKey(next.y, next.m) === today.slice(0, 7) ? today : `${monthKey(next.y, next.m)}-01`
-    );
+  const jumpTo = (y, m) => {
+    setCursor({ y, m });
+    setSelected(monthKey(y, m) === today.slice(0, 7) ? today : `${monthKey(y, m)}-01`);
+    setJump(false);
   };
 
-  const goToday = () => select(today);
+  const weekStart = addDays(selected, -dowMon(selected));
+  const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  // Empty weekends are hidden so weekday columns get more room.
+  const busyWeekend = weekDays.slice(5).some((d) => allClassesOn(d).length || eventsOn(d).length || d === today);
+  const gridDays = view === 'day' ? [selected] : busyWeekend ? weekDays : weekDays.slice(0, 5);
+
+  const slide = useRef(new Animated.Value(0)).current;
+  const go = (n) => {
+    if (view === 'week') select(addDays(selected, 7 * n));
+    else if (view === 'day') select(addDays(selected, n));
+    else {
+      const x = shiftMonth(cursor.y, cursor.m, view === 'year' ? 12 * n : n);
+      jumpTo(x.y, x.m);
+    }
+    slide.setValue(n * 60);
+    Animated.spring(slide, { toValue: 0, useNativeDriver: NATIVE, bounciness: 3, speed: 18 }).start();
+  };
+
+  /* ───── zoom ───── */
+  const kind = zoomKind(view);
+  const range = kind ? ZOOMS[kind] : null;
+  const level = kind ? zoom[kind] : 0;
+  const tween = useRef(null);
+  const stopTween = () => {
+    if (tween.current) cancelAnimationFrame(tween.current);
+    tween.current = null;
+  };
+  useEffect(() => stopTween, []);
+  const setLevel = (k, v) => setZoom((z) => (z[k] === v ? z : { ...z, [k]: v }));
+  const zoomTo = (target) => {
+    if (!kind) return;
+    stopTween();
+    const k = kind;
+    const to = clamp(target, ZOOMS[k].min, ZOOMS[k].max);
+    if (k === 'agenda') return setLevel(k, to);
+    const from = zoom[k];
+    const t0 = Date.now();
+    const frame = () => {
+      const p = Math.min(1, (Date.now() - t0) / 180);
+      setLevel(k, from + (to - from) * (1 - (1 - p) ** 3));
+      tween.current = p < 1 ? requestAnimationFrame(frame) : null;
+    };
+    frame();
+  };
+
+  /* ───── gestures: pinch to zoom, swipe to move ───── */
+  const live = useRef({});
+  live.current = { go, zoomTo, kind, level };
+  const pinch = useRef({ dist: 0, from: 0, used: false });
+  const pan = useRef(null);
+  if (!pan.current) {
+    const two = (e) => (e.nativeEvent.touches?.length || 0) >= 2;
+    const sideways = (g) => Math.abs(g.dx) > 18 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6;
+    const settle = () => Animated.spring(slide, { toValue: 0, useNativeDriver: NATIVE }).start();
+    pan.current = PanResponder.create({
+      // capture phase, so day cells don't swallow the second finger
+      onStartShouldSetPanResponderCapture: (e) => two(e),
+      onMoveShouldSetPanResponderCapture: (e, g) => two(e) || sideways(g),
+      onPanResponderGrant: () => {
+        pinch.current = { dist: 0, from: 0, used: false };
+      },
+      onPanResponderMove: (e, g) => {
+        const t = e.nativeEvent.touches;
+        const { kind: k, level: v } = live.current;
+        if (t?.length >= 2) {
+          const dist = Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY);
+          pinch.current.used = true;
+          slide.setValue(0);
+          if (!k) return;
+          if (!pinch.current.dist) {
+            stopTween();
+            pinch.current.dist = dist || 1;
+            pinch.current.from = v;
+            return;
+          }
+          const ratio = dist / pinch.current.dist;
+          const { min, max } = ZOOMS[k];
+          const next = k === 'agenda' ? Math.round(pinch.current.from + Math.log2(ratio) * 2) : Math.round(pinch.current.from * ratio);
+          setLevel(k, clamp(next, min, max));
+        } else if (!pinch.current.used) {
+          slide.setValue(g.dx * 0.35);
+        }
+      },
+      onPanResponderRelease: (e, g) => {
+        if (!pinch.current.used && Math.abs(g.dx) > 55) live.current.go(g.dx < 0 ? 1 : -1);
+        else settle();
+      },
+      onPanResponderTerminate: settle,
+      onPanResponderTerminationRequest: () => false,
+    });
+  }
+
+  // Web: trackpad pinch / Ctrl + scroll zooms, and keyboard shortcuts.
+  const surface = useRef(null);
+  useEffect(() => {
+    const node = surface.current;
+    if (Platform.OS !== 'web' || !node?.addEventListener) return undefined;
+    const onWheel = (e) => {
+      const { kind: k } = live.current;
+      if (!e.ctrlKey || !k || k === 'agenda') return;
+      e.preventDefault();
+      stopTween();
+      setZoom((z) => ({ ...z, [k]: clamp(z[k] * Math.exp(-clamp(e.deltaY, -40, 40) / 200), ZOOMS[k].min, ZOOMS[k].max) }));
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => node.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const keys = useRef(null);
+  keys.current = (e) => {
+    if (open || e.ctrlKey || e.metaKey || e.altKey || /input|textarea|select/i.test(e.target?.tagName || '')) return;
+    const views = { y: 'year', m: 'month', w: 'week', d: 'day', a: 'agenda' };
+    const k = e.key.toLowerCase();
+    if (views[k]) setView(views[k]);
+    else if (k === 't') select(today);
+    else if (k === 'n') startAdd(selected);
+    else if (k === 'arrowleft') go(-1);
+    else if (k === 'arrowright') go(1);
+    else if ((k === '+' || k === '=') && range) zoomTo(level + range.step);
+    else if (k === '-' && range) zoomTo(level - range.step);
+  };
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return undefined;
+    const onKey = (e) => keys.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const pick = (d) => {
     select(d);
+    setMode('day');
     setOpen(true);
+  };
+  const startAdd = (d) => {
+    select(d);
+    setMode('add');
+    setOpen(true);
+  };
+  // In week view, tapping a date opens its timeline.
+  const focusDay = (d) => {
+    select(d);
+    setView('day');
+  };
+  const onEventSaved = async (start) => {
+    select(start);
+    setMode('day');
+    setToast('Event added');
+    await refreshAfterChange();
+  };
+  const onEventDelete = async (e) => {
+    try {
+      await eventsApi.remove(setupId, e.id);
+      setToast('Event deleted');
+      await refreshAfterChange();
+    } catch (err) {
+      setToast(errMsg(err, 'Could not delete this event'));
+    }
   };
 
   const loading = cur?.status === 'loading';
   const failed = cur?.status === 'error';
-  const onToday = selected === today && mk === today.slice(0, 7);
-  const dayClasses = classesOn(selected);
-  const dayEvents = eventsOn(selected);
+  const onToday = view === 'year' ? cursor.y === Number(today.slice(0, 4)) : view === 'month' || view === 'agenda' ? mk === today.slice(0, 7) && selected === today : view === 'week' ? weekDays.includes(today) : selected === today;
+  const title =
+    view === 'year'
+      ? String(cursor.y)
+      : view === 'week'
+      ? `${weekDays[0].slice(0, 7) === weekDays[6].slice(0, 7) ? Number(weekDays[0].slice(8)) : fmtDm(weekDays[0])} – ${fmtDm(weekDays[6])}`
+      : view === 'day'
+      ? `${fmtWeekday(selected).slice(0, 3)}, ${fmtDm(selected)}`
+      : `${MONTHS_SHORT[cursor.m]} ${cursor.y}`;
+  const agendaDays = grid.filter((d) => d.slice(0, 7) === mk && (classesOn(d).length || eventsOn(d).length));
+  const dayClasses = allClassesOn(selected);
+  const dayEvents = events.filter((e) => e.start <= selected && e.end >= selected);
 
   const relTitle =
     selected === today
@@ -451,7 +1244,13 @@ export default function Calendar() {
       : selected === addDays(today, -1)
       ? 'Yesterday'
       : fmtWeekday(selected);
-  const hasHoliday = dayEvents.some((e) => e.type === 'holiday');
+  const monthEvents = shownEvents
+    .filter((e) => e.start <= `${mk}-31` && e.end >= `${mk}-01`)
+    .sort((a, b) => a.start.localeCompare(b.start));
+  const upcoming = shownEvents
+    .filter((e) => e.end >= today)
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .slice(0, 3);
   const summary = [
     dayClasses.length ? plural(dayClasses.length, 'class', 'classes') : null,
     dayEvents.length ? plural(dayEvents.length, 'event', 'events') : null,
@@ -459,58 +1258,140 @@ export default function Calendar() {
     .filter(Boolean)
     .join(' · ');
 
+  // Search covers every event, plus classes in the months already loaded.
+  const q = (query || '').trim().toLowerCase();
+  const results = [];
+  if (q) {
+    events.forEach((e) => {
+      if (`${e.title} ${evTone(e).label}`.toLowerCase().includes(q)) results.push({ key: `e${e.id}`, date: e.start, title: e.title, sub: `${evTone(e).label} · ${rangeText(e)}`, color: toneFor(colors, evTone(e).toneKey).solid });
+    });
+    const seen = new Set();
+    Object.entries(months).forEach(([key, month]) => {
+      if (!key.startsWith(`${setupId}|`)) return;
+      Object.entries(month.days).forEach(([d, list]) =>
+        list.forEach((c) => {
+          const id = `c${d}${c.id}`;
+          if (d < today || seen.has(id) || !`${c.name} ${c.code} ${c.room} ${c.type}`.toLowerCase().includes(q)) return;
+          seen.add(id);
+          results.push({ key: id, date: d, title: c.name || c.code, sub: [fmtDm(d), c.start, c.room].filter(Boolean).join(' · '), color: c.color || colors.accent });
+        })
+      );
+    });
+    results.sort((a, b) => (a.date < today) - (b.date < today) || a.date.localeCompare(b.date));
+  }
+
+  const iconBtn = [styles.navIconBtn, { borderColor: colors.lineStrong, backgroundColor: colors.surface }];
+
   return (
     <View style={styles.page}>
       <Card style={styles.calCard}>
-        {loading ? (
-          <View style={[styles.topProgress, { backgroundColor: colors.track }]}>
-            <View style={[styles.topProgressBar, { backgroundColor: colors.accent }]} />
-          </View>
-        ) : null}
+        {loading ? <MonthProgressBar trackColor={colors.track} barColor={colors.accent} /> : null}
 
         <View style={styles.inner}>
           <View style={styles.monthBar}>
-            <Text style={[styles.monthTitle, { color: colors.ink }]} numberOfLines={1}>
-              {fmtMonthYear(`${mk}-01`)}
-            </Text>
+            <TouchableOpacity
+              onPress={() => setJump((v) => !v)}
+              accessibilityRole="button"
+              accessibilityLabel="Jump to month"
+              accessibilityState={{ expanded: jump }}
+              style={styles.titleBtn}
+            >
+              <Text style={[styles.monthTitle, { color: colors.ink, flexGrow: 0, flexShrink: 1, flexBasis: 'auto' }]} numberOfLines={1}>
+                {title}
+              </Text>
+              <ChevronDown size={18} color={colors.muted} style={{ transform: [{ rotate: jump ? '180deg' : '0deg' }] }} />
+            </TouchableOpacity>
             <View style={styles.navBtns}>
-              <TouchableOpacity
-                onPress={() => goMonth(-1)}
-                style={[styles.navIconBtn, { borderColor: colors.lineStrong, backgroundColor: colors.surface }]}
-              >
+              <TouchableOpacity onPress={() => setQuery(query === null ? '' : null)} accessibilityLabel={query === null ? 'Search' : 'Close search'} style={iconBtn}>
+                {query === null ? <Search size={17} color={colors.ink} /> : <X size={17} color={colors.ink} />}
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => go(-1)} accessibilityLabel="Previous" style={iconBtn}>
                 <ChevronLeft size={18} color={colors.ink} />
               </TouchableOpacity>
               <TouchableOpacity
-                onPress={goToday}
+                onPress={() => select(today)}
                 disabled={onToday}
-                style={[
-                  styles.todayBtn,
-                  {
-                    borderColor: colors.lineStrong,
-                    backgroundColor: colors.surface,
-                    opacity: onToday ? 0.5 : 1,
-                  },
-                ]}
+                style={[styles.todayBtn, { borderColor: colors.lineStrong, backgroundColor: colors.surface, opacity: onToday ? 0.5 : 1 }]}
               >
-                <CalendarDays size={15} color={colors.ink} />
                 <Text style={[styles.todayBtnText, { color: colors.ink }]}>Today</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => goMonth(1)}
-                style={[styles.navIconBtn, { borderColor: colors.lineStrong, backgroundColor: colors.surface }]}
-              >
+              <TouchableOpacity onPress={() => go(1)} accessibilityLabel="Next" style={iconBtn}>
                 <ChevronRight size={18} color={colors.ink} />
               </TouchableOpacity>
             </View>
           </View>
 
+          {query !== null ? (
+            <View style={{ marginTop: 10, gap: 6 }}>
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                autoFocus
+                placeholder="Search events, subjects, rooms"
+                placeholderTextColor={colors.muted}
+                style={[styles.input, { color: colors.ink, backgroundColor: colors.surface, borderColor: colors.lineStrong }]}
+              />
+              {results.slice(0, 8).map((r) => (
+                <TouchableOpacity
+                  key={r.key}
+                  onPress={() => {
+                    setQuery(null);
+                    pick(r.date);
+                  }}
+                  style={[styles.result, { borderColor: colors.line, backgroundColor: colors.surface }]}
+                >
+                  <View style={[styles.dayClassBar, { backgroundColor: r.color }]} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text numberOfLines={1} style={[styles.dayClassName, { color: colors.ink }]}>{r.title}</Text>
+                    <Text numberOfLines={1} style={[styles.dayClassMeta, { color: colors.muted }]}>{r.sub}</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+              {q && !results.length ? <Text style={[styles.empty, { color: colors.muted }]}>No matches for “{query.trim()}”.</Text> : null}
+            </View>
+          ) : null}
+
+          <View style={[styles.seg, { marginTop: 10, backgroundColor: colors.inset, borderColor: colors.line }]}>
+            {['year', 'month', 'week', 'day', 'agenda'].map((k) => {
+              const on = view === k;
+              return (
+                <TouchableOpacity
+                  key={k}
+                  onPress={() => setView(k)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  style={[styles.segBtn, on && { backgroundColor: colors.surface, borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth }]}
+                >
+                  <Text style={[styles.segText, { color: on ? colors.accent : colors.body, textTransform: 'capitalize' }]}>{k}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* Filters double as the colour legend */}
+          <View style={styles.filters}>
+            {['classes', ...TYPES].map((k) => {
+              const off = !!hidden[k];
+              const color = k === 'classes' ? colors.accent : toneFor(colors, EV[k].toneKey).solid;
+              return (
+                <TouchableOpacity
+                  key={k}
+                  onPress={() => setHidden((h) => ({ ...h, [k]: !h[k] }))}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: !off }}
+                  style={[styles.filter, { borderColor: colors.line, backgroundColor: off ? 'transparent' : colors.inset, opacity: off ? 0.5 : 1 }]}
+                >
+                  <View style={[styles.filterDot, { borderColor: color, backgroundColor: off ? 'transparent' : color }]} />
+                  <Text style={[styles.legendText, { color: colors.body }]}>{k === 'classes' ? 'Classes' : EV[k].label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {jump ? <MonthPicker key={`${cursor.y}`} cursor={cursor} today={today} colors={colors} onPick={jumpTo} /> : null}
+
           {failed || evError ? (
-            <View
-              style={[
-                styles.warnBar,
-                { backgroundColor: colors.warnBg, borderColor: colors.warnLine },
-              ]}
-            >
+            <View style={[styles.warnBar, { backgroundColor: colors.warnBg, borderColor: colors.warnLine }]}>
               <Text style={[styles.warnText, { color: colors.warnFg }]}>
                 {failed ? cur.message : "Couldn't load holidays and events."}
               </Text>
@@ -520,38 +1401,207 @@ export default function Calendar() {
                   <Text style={[styles.retryLink, { color: colors.warnFg }]}>Retry</Text>
                 </TouchableOpacity>
               ) : null}
+              {evError ? (
+                <TouchableOpacity onPress={loadEvents} style={styles.retryRow}>
+                  <RefreshCw size={13} color={colors.warnFg} />
+                  <Text style={[styles.retryLink, { color: colors.warnFg }]}>Reload events</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           ) : null}
 
-          <View style={styles.weekRow}>
-            {WEEK.map((w, i) => (
-              <View key={w} style={styles.weekCol}>
-                <Text style={[styles.weekText, { color: i >= 5 ? colors.muted : colors.body }]}>
-                  {w}
-                </Text>
+          <View ref={surface} {...pan.current.panHandlers} style={Platform.OS === 'web' ? { touchAction: 'pan-y', userSelect: 'none', overflow: 'hidden' } : { overflow: 'hidden' }}>
+            {loading && Object.keys(cur?.days || {}).length === 0 ? (
+              <View style={{ paddingVertical: 8 }}>
+                <PageSpinner compact label="Loading calendar" sub="Syncing your month schedule and holidays…" />
               </View>
-            ))}
+            ) : null}
+            <Animated.View style={{ transform: [{ translateX: slide }] }}>
+              {view === 'year' ? (
+                <YearView
+                  year={cursor.y}
+                  today={today}
+                  events={shownEvents}
+                  colors={colors}
+                  onMonth={(y, m) => {
+                    jumpTo(y, m);
+                    setView('month');
+                  }}
+                />
+              ) : view === 'month' ? (
+                <View style={{ marginTop: 10 }}>
+                  <View style={{ flexDirection: 'row' }}>
+                    {WEEK.map((w, i) => (
+                      <Text key={w} style={[styles.mDow, { color: i >= 5 ? colors.muted : colors.body }]}>{w}</Text>
+                    ))}
+                  </View>
+                  {[0, 1, 2, 3, 4, 5].map((w) => (
+                    <WeekRow
+                      key={grid[w * 7]}
+                      days={grid.slice(w * 7, w * 7 + 7)}
+                      mk={mk}
+                      height={Math.round(level)}
+                      selected={selected}
+                      today={today}
+                      classesOn={classesOn}
+                      events={shownEvents}
+                      onPick={pick}
+                      onAdd={startAdd}
+                      colors={colors}
+                    />
+                  ))}
+                </View>
+              ) : view === 'week' || view === 'day' ? (
+                <TimeGrid
+                  days={gridDays}
+                  hourH={level}
+                  today={today}
+                  now={now}
+                  selected={selected}
+                  classesOn={classesOn}
+                  events={shownEvents}
+                  onPick={pick}
+                  onSelect={view === 'week' ? focusDay : (d) => pick(d)}
+                  onAdd={startAdd}
+                  colors={colors}
+                />
+              ) : (
+                <View style={{ gap: 8, marginTop: 12 }}>
+                  {loading && !agendaDays.length ? (
+                    [0, 1, 2].map((i) => <View key={i} style={[styles.skelRow, { backgroundColor: colors.lineSoft }]} />)
+                  ) : agendaDays.length ? (
+                    agendaDays.map((d, i) => (
+                      <View key={d} style={{ gap: 6 }}>
+                        {i === 0 || dowMon(d) === 0 || diffDays(agendaDays[i - 1], d) > 6 ? (
+                          <Text style={[styles.agendaWeek, { color: colors.muted }]}>
+                            WEEK OF {fmtDm(addDays(d, -dowMon(d))).toUpperCase()}
+                          </Text>
+                        ) : null}
+                        <DayBlock
+                          date={d}
+                          classes={classesOn(d)}
+                          events={eventsOn(d)}
+                          today={today}
+                          zoom={Math.round(level)}
+                          colors={colors}
+                          onPress={pick}
+                          active={d === today}
+                        />
+                      </View>
+                    ))
+                  ) : (
+                    <Text style={[styles.empty, { color: colors.muted }]}>Nothing scheduled in {MONTHS_LONG[cursor.m]}.</Text>
+                  )}
+                </View>
+              )}
+            </Animated.View>
           </View>
 
-          <View style={styles.grid}>
-            {grid.map((d) => (
-              <Cell
-                key={d}
-                date={d}
-                inMonth={d.slice(0, 7) === mk}
-                selected={open && d === selected}
-                isToday={d === today}
-                classes={classesOn(d)}
-                events={eventsOn(d)}
-                onPick={pick}
-                colors={colors}
-              />
-            ))}
+          <View style={styles.footer}>
+            {Platform.OS !== 'web' ? (
+              <TouchableOpacity onPress={() => startAdd(selected)} accessibilityRole="button" accessibilityLabel="Add event" style={[styles.addLink, { backgroundColor: colors.accent }]}>
+                <Plus size={15} color="#FFFFFF" />
+                <Text style={[styles.addLinkText, { color: '#FFFFFF' }]}>Add event</Text>
+              </TouchableOpacity>
+            ) : null}
+            {range ? (
+              <View style={[styles.zoomBox, { backgroundColor: colors.inset, borderColor: colors.line }]}>
+                <TouchableOpacity onPress={() => zoomTo(level - range.step)} disabled={level <= range.min} accessibilityLabel="Zoom out" style={[styles.zoomBtn, { opacity: level <= range.min ? 0.35 : 1 }]}>
+                  <ZoomOut size={16} color={colors.ink} />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => zoomTo(range.base)} accessibilityLabel="Reset zoom" style={styles.zoomValue}>
+                  <Text style={[styles.zoomText, { color: colors.ink }]}>
+                    {kind === 'agenda' ? ['Less', 'Normal', 'More'][level] : `${Math.round((level / range.base) * 100)}%`}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => zoomTo(level + range.step)} disabled={level >= range.max} accessibilityLabel="Zoom in" style={[styles.zoomBtn, { opacity: level >= range.max ? 0.35 : 1 }]}>
+                  <ZoomIn size={16} color={colors.ink} />
+                </TouchableOpacity>
+              </View>
+            ) : null}
+            <View style={styles.legend}>
+              {['present', 'absent', 'excused'].map((k) => (
+                <View key={k} style={styles.legendItem}>
+                  <View style={[styles.dot, { backgroundColor: DOT[k] }]} />
+                  <Text style={[styles.legendText, { color: colors.body }]}>{STATUS[k].label}</Text>
+                </View>
+              ))}
+            </View>
           </View>
         </View>
       </Card>
 
-      <Modal open={open} onClose={() => setOpen(false)} title={relTitle}>
+      {upcoming.length ? (
+        <Card style={[styles.calCard, { marginTop: 12 }]}>
+          <View style={[styles.inner, { gap: 8 }]}>
+            <Text style={[styles.listTitle, { color: colors.ink, flex: 0 }]}>Up next</Text>
+            {upcoming.map((e) => {
+              const t = toneFor(colors, evTone(e).toneKey);
+              const Icon = evTone(e).icon;
+              return (
+                <TouchableOpacity key={e.id} onPress={() => pick(e.start < today ? today : e.start)} style={[styles.result, { borderColor: t.bd, backgroundColor: t.bg }]}>
+                  <Icon size={16} color={t.tx} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text numberOfLines={1} style={[styles.dayClassName, { color: t.tx }]}>{e.title}</Text>
+                    <Text style={[styles.dayClassMeta, { color: t.tx }]}>{rangeText(e)}</Text>
+                  </View>
+                  <Text style={[styles.countdown, { color: t.tx }]}>{e.start <= today ? 'Now' : inDays(diffDays(today, e.start))}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </Card>
+      ) : null}
+
+      {view !== 'year' ? (
+        <Card style={[styles.calCard, { marginTop: 12 }]}>
+          <View style={[styles.inner, { gap: 10 }]}>
+            <Text style={[styles.listTitle, { color: colors.ink, flex: 0 }]}>Events in {MONTHS_LONG[cursor.m]}</Text>
+            {monthEvents.length ? (
+              monthEvents.map((e) => (
+                <TouchableOpacity key={e.id} activeOpacity={0.8} onPress={() => pick(e.start < `${mk}-01` ? `${mk}-01` : e.start)}>
+                  <EventCard e={e} colors={colors} />
+                </TouchableOpacity>
+              ))
+            ) : (
+              <Text style={{ fontSize: 13, color: colors.muted }}>No events to show. Tap + or long-press a day to add one.</Text>
+            )}
+          </View>
+        </Card>
+      ) : null}
+
+      {/* Floating on web. On phones the page scrolls, so the button sits under the grid instead. */}
+      {Platform.OS === 'web' ? (
+        <TouchableOpacity onPress={() => startAdd(selected)} accessibilityRole="button" accessibilityLabel="Add event" style={[styles.fab, { backgroundColor: colors.accent }]}>
+          <Plus size={24} color="#FFFFFF" />
+        </TouchableOpacity>
+      ) : null}
+
+      {toast ? (
+        <View pointerEvents="none" style={[styles.toast, Platform.OS === 'web' && { position: 'fixed' }, { backgroundColor: colors.ink }]}>
+          <CheckCircle2 size={15} color={colors.surface} />
+          <Text style={[styles.toastText, { color: colors.surface }]}>{toast}</Text>
+        </View>
+      ) : null}
+
+      <Modal
+        open={open}
+        onClose={() => {
+          setOpen(false);
+          setMode('day');
+        }}
+        title={mode === 'add' ? 'New event' : relTitle}
+      >
+        {mode === 'add' ? (
+          <AddEventForm
+            key={selected}
+            date={selected}
+            setupId={setupId}
+            colors={colors}
+            onCancel={() => setMode('day')}
+            onSaved={onEventSaved}
+          />
+        ) : (
         <View style={{ gap: 12 }}>
           <View style={styles.modalSubRow}>
             <Text style={[styles.modalDateText, { color: colors.body }]}>
@@ -575,7 +1625,7 @@ export default function Calendar() {
           </View>
 
           {dayEvents.map((e) => (
-            <EventCard key={e.id} e={e} colors={colors} />
+            <EventCard key={e.id} e={e} colors={colors} onDelete={onEventDelete} />
           ))}
 
           {failed && !dayClasses.length ? (
@@ -616,11 +1666,7 @@ export default function Calendar() {
               ]}
             >
               <View style={[styles.emptyDialogIcon, { backgroundColor: colors.brandBg }]}>
-                {hasHoliday ? (
-                  <Sun size={20} color={colors.accent} />
-                ) : (
-                  <Sparkles size={20} color={colors.accent} />
-                )}
+                <Sparkles size={20} color={colors.accent} />
               </View>
               <Text style={[styles.emptyDialogTitle, { color: colors.ink }]}>No classes</Text>
               <Text style={[styles.emptyDialogSub, { color: colors.body }]}>
@@ -628,7 +1674,17 @@ export default function Calendar() {
               </Text>
             </View>
           )}
+
+          <TouchableOpacity
+            onPress={() => setMode('add')}
+            accessibilityRole="button"
+            style={[styles.addDayBtn, { borderColor: colors.accent, backgroundColor: colors.brandBg }]}
+          >
+            <Plus size={16} color={colors.accent} />
+            <Text style={[styles.btnText, { color: colors.accent }]}>Add event on {fmtDm(selected)}</Text>
+          </TouchableOpacity>
         </View>
+        )}
       </Modal>
     </View>
   );
@@ -652,7 +1708,8 @@ const styles = StyleSheet.create({
   },
   topProgressBar: {
     height: '100%',
-    width: '40%',
+    width: 140,
+    borderRadius: 999,
   },
   inner: {
     padding: 12,
@@ -665,8 +1722,8 @@ const styles = StyleSheet.create({
   },
   monthTitle: {
     flex: 1,
-    fontSize: 20,
-    fontWeight: '700',
+    fontSize: 18,
+    fontWeight: '800',
   },
   navBtns: {
     flexDirection: 'row',
@@ -719,51 +1776,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textDecorationLine: 'underline',
   },
-  weekRow: {
-    flexDirection: 'row',
-    marginTop: 12,
-    marginBottom: 4,
-  },
-  weekCol: {
-    width: '14.285%',
-    alignItems: 'center',
-    paddingVertical: 4,
-  },
-  weekText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-  cellCol: {
-    width: '14.285%',
-    padding: 2,
-  },
-  cell: {
-    minHeight: 64,
-    borderRadius: 10,
-    padding: 4,
-    justifyContent: 'space-between',
-  },
-  cellTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  dayCircle: {
-    minWidth: 22,
-    height: 22,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-  dayNum: {
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
   dotsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -778,11 +1790,6 @@ const styles = StyleSheet.create({
   moreDots: {
     fontSize: 9.5,
     fontWeight: '700',
-  },
-  evBar: {
-    height: 4,
-    borderRadius: 999,
-    marginTop: 4,
   },
   modalSubRow: {
     flexDirection: 'row',
@@ -954,4 +1961,109 @@ const styles = StyleSheet.create({
     height: 70,
     borderRadius: 12,
   },
+  titleBtn: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 },
+  seg: { minWidth: 0, flexDirection: 'row', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 3 },
+  segBtn: { flex: 1, height: 32, borderRadius: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  segText: { fontSize: 12.5, fontWeight: '700' },
+  zoomBox: { flexDirection: 'row', alignItems: 'center', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 3 },
+  zoomBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
+  mPicker: { marginTop: 10, borderRadius: 14, borderWidth: 1, padding: 10, gap: 10 },
+  mPickerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  mPickerYear: { fontSize: 16, fontWeight: '800' },
+  mPickerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  mPickerCell: { width: '23.4%', height: 38, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  mPickerText: { fontSize: 13, fontWeight: '700' },
+  dayBlock: { flexDirection: 'row', gap: 10, borderRadius: 14, padding: 10 },
+  dayBadge: { width: 46, borderRadius: 11, alignItems: 'center', justifyContent: 'center', paddingVertical: 6, alignSelf: 'flex-start' },
+  dayBadgeDow: { fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6 },
+  dayBadgeNum: { fontSize: 19, fontWeight: '800', letterSpacing: -0.4 },
+  dayHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
+  dayHeadText: { fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  dayHeadMeta: { fontSize: 11.5, fontWeight: '600' },
+  dayEv: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 8, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4 },
+  dayEvText: { flex: 1, fontSize: 12, fontWeight: '700' },
+  dayClass: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 26 },
+  dayClassBar: { width: 3, alignSelf: 'stretch', borderRadius: 2 },
+  dayClassTime: { width: 40, fontSize: 12, fontWeight: '700' },
+  dayClassName: { fontSize: 13, fontWeight: '600' },
+  dayClassMeta: { fontSize: 11, textTransform: 'capitalize' },
+  dayStatus: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 7, paddingVertical: 2 },
+  dayStatusText: { fontSize: 10.5, fontWeight: '700' },
+  strip: { flexDirection: 'row', gap: 4 },
+  stripDay: { flex: 1, alignItems: 'center', borderRadius: 12, borderWidth: 1.5, paddingVertical: 6, gap: 1 },
+  stripDow: { fontSize: 10.5, fontWeight: '800' },
+  stripNum: { fontSize: 16, fontWeight: '800' },
+  stripMarks: { flexDirection: 'row', gap: 2, height: 4, marginTop: 2 },
+  stripMark: { width: 4, height: 4, borderRadius: 2 },
+  agendaWeek: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.7, marginTop: 4 },
+  delBtn: { minWidth: 32, height: 32, paddingHorizontal: 8, borderRadius: 9, borderWidth: 1, alignItems: 'center', justifyContent: 'center', alignSelf: 'center' },
+  delConfirmText: { fontSize: 12, fontWeight: '800', color: '#FFFFFF' },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 6, paddingHorizontal: 2 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  legendText: { fontSize: 12, fontWeight: '600' },
+  listTitle: { flex: 1, fontSize: 16, fontWeight: '700' },
+  addLink: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 30, paddingHorizontal: 11, borderRadius: 15 },
+  addLinkText: { fontSize: 13, fontWeight: '700' },
+  toast: { position: 'absolute', bottom: 18, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 14, height: 38, borderRadius: 19 },
+  toastText: { fontSize: 13, fontWeight: '700' },
+  addDayBtn: { height: 44, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  formLabel: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.7 },
+  typeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  typeChip: { flexGrow: 1, flexBasis: '22%', minWidth: 72, height: 40, borderRadius: 11, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  typeText: { fontSize: 13, fontWeight: '700' },
+  input: { height: 46, borderRadius: 12, borderWidth: 1, paddingHorizontal: 13, fontSize: 15 },
+  previewRow: { flexDirection: 'row', alignItems: 'center', gap: 9, borderRadius: 11, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 9 },
+  previewDot: { width: 4, alignSelf: 'stretch', borderRadius: 2 },
+  formBtns: { flexDirection: 'row', gap: 8 },
+  btn: { flex: 1, height: 46, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  btnText: { fontSize: 14, fontWeight: '700' },
+  mDow: { flex: 1, textAlign: 'center', fontSize: 11.5, fontWeight: '700', paddingBottom: 6 },
+  mRow: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
+  mCell: { flex: 1, minWidth: 0, overflow: 'hidden', borderRadius: 8, borderWidth: 1, paddingHorizontal: 2, paddingTop: 2 },
+  mNum: { alignSelf: 'center', width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  mNumText: { fontSize: 12.5, fontWeight: '700' },
+  mDots: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 3, marginTop: 4 },
+  mClass: { height: 14, marginBottom: 1, borderLeftWidth: 2.5, borderRadius: 3, paddingHorizontal: 2, justifyContent: 'center' },
+  mClassText: { fontSize: 9, fontWeight: '700' },
+  mMore: { fontSize: 9.5, fontWeight: '700', textAlign: 'center' },
+  barText: { fontSize: 9, fontWeight: '700', color: '#FFFFFF' },
+  struck: { textDecorationLine: 'line-through', opacity: 0.6 },
+  tHead: { flex: 1, alignItems: 'center', gap: 2, paddingBottom: 6 },
+  tDow: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  tNum: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  tNumText: { fontSize: 15, fontWeight: '800' },
+  allDay: { flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 4 },
+  tHour: { fontSize: 10, fontWeight: '600' },
+  tLine: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth },
+  tCol: { flex: 1, minWidth: 0, borderLeftWidth: StyleSheet.hairlineWidth },
+  tBlock: { position: 'absolute', paddingHorizontal: 1 },
+  tBlockIn: { flex: 1, overflow: 'hidden', borderRadius: 7, borderWidth: StyleSheet.hairlineWidth, borderLeftWidth: 3, paddingHorizontal: 4, paddingVertical: 2 },
+  tBlockTop: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  tName: { flex: 1, fontSize: 11, fontWeight: '800' },
+  tMeta: { fontSize: 10, textTransform: 'capitalize' },
+  nowLine: { position: 'absolute', left: 0, right: 0, height: 2, backgroundColor: '#F43F5E' },
+  nowDot: { position: 'absolute', left: -4, top: -3, width: 8, height: 8, borderRadius: 4, backgroundColor: '#F43F5E' },
+  yearGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 10 },
+  yearMonth: { width: '33.33%', padding: 5 },
+  yearName: { fontSize: 13, fontWeight: '800', marginBottom: 4 },
+  yearDays: { flexDirection: 'row', flexWrap: 'wrap' },
+  yearCell: { width: '14.28%', height: 15, alignItems: 'center', justifyContent: 'center' },
+  yearDot: { width: 14, height: 14, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+  yearNum: { fontSize: 8, fontWeight: '600' },
+  range: { borderRadius: 12, borderWidth: 1, padding: 8, gap: 6 },
+  rangeTitle: { fontSize: 14, fontWeight: '800' },
+  rangeGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  rangeDow: { width: '14.28%', textAlign: 'center', fontSize: 10.5, fontWeight: '700' },
+  rangeCell: { width: '14.28%', height: 30, alignItems: 'center', justifyContent: 'center' },
+  rangeHint: { fontSize: 12, fontWeight: '600', textAlign: 'center' },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 8 },
+  filter: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 28, paddingHorizontal: 7, borderRadius: 14, borderWidth: 1 },
+  filterDot: { width: 8, height: 8, borderRadius: 4, borderWidth: 1.5 },
+  result: { flexDirection: 'row', alignItems: 'center', gap: 9, borderRadius: 11, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 8 },
+  countdown: { fontSize: 12, fontWeight: '800' },
+  empty: { fontSize: 13, paddingVertical: 12, textAlign: 'center' },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 10 },
+  zoomValue: { minWidth: 50, height: 32, alignItems: 'center', justifyContent: 'center' },
+  zoomText: { fontSize: 12, fontWeight: '700' },
+  fab: { position: 'fixed', right: 18, bottom: 22, width: 54, height: 54, borderRadius: 18, alignItems: 'center', justifyContent: 'center', elevation: 6, shadowColor: '#000000', shadowOpacity: 0.25, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
 });

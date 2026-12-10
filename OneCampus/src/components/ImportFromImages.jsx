@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { launchImageLibrary } from 'react-native-image-picker';
 import { Image as ImageIcon } from 'lucide-react-native';
@@ -7,6 +7,7 @@ import { WEEKDAYS } from '@/lib/dates';
 import { isWithdrawn } from '@/lib/prompt';
 import { Alert, Button, Field } from './Ui';
 import { FormModal } from './FormKit';
+import { ImportBetaModal } from './ImportBetaWarning';
 import DraftSections from './DraftSections';
 import { extractFromImageWithGemini, parseHolidays } from '@/lib/imageImport';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -28,9 +29,14 @@ const ImportFromImages = ({ open, onClose, schedule, scheduleId, onDone }) => {
   const [progress, setProgress] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [betaAck, setBetaAck] = useState(false);
 
   const semStart = toDateInput(schedule?.semesterStart);
   const semEnd = toDateInput(schedule?.semesterEnd);
+
+  useEffect(() => {
+    if (!open) setBetaAck(false);
+  }, [open]);
 
   const close = () => {
     setTtFile(null);
@@ -39,6 +45,7 @@ const ImportFromImages = ({ open, onClose, schedule, scheduleId, onDone }) => {
     setDraft(null);
     setNotes([]);
     setError('');
+    setBetaAck(false);
     onClose();
   };
 
@@ -220,11 +227,21 @@ const ImportFromImages = ({ open, onClose, schedule, scheduleId, onDone }) => {
   const nClasses = draft?.classes.filter((c) => c.on).length || 0;
   const nHolidays = draft?.holidays.filter((h) => h.on).length || 0;
 
+  if (open && !betaAck) {
+    return (
+      <ImportBetaModal
+        open
+        onClose={close}
+        onContinue={() => setBetaAck(true)}
+      />
+    );
+  }
+
   return (
     <FormModal
-      open={open}
+      open={Boolean(open && betaAck)}
       onClose={close}
-      title={draft ? 'Review before saving' : 'Import from images'}
+      title={draft ? 'Review before saving' : 'Import from images (Beta)'}
       onSubmit={draft ? save : read}
       submitLabel={draft ? `Save ${draft.subjects.length} subjects, ${nClasses} classes, ${nHolidays} holidays` : 'Read'}
       saving={busy}
@@ -233,6 +250,9 @@ const ImportFromImages = ({ open, onClose, schedule, scheduleId, onDone }) => {
     >
       {!draft ? (
         <View style={{ gap: 14 }}>
+          <Alert type="warning">
+            Beta version: detailed review is required on every extracted subject, time slot, and holiday before saving.
+          </Alert>
           <View style={{ gap: 6 }}>
             <Text style={{ fontSize: 13, fontWeight: '500', color: colors.body }}>Class timetable image</Text>
             <Button variant="glass" onPress={() => pickImage(setTtFile)}>

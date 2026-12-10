@@ -40,7 +40,7 @@ export const FadeIn = ({ delay = 0, style, children }) => {
   return <Animated.View style={[{ opacity, transform: [{ translateY }] }, style]}>{children}</Animated.View>;
 };
 
-// Flat placeholder: no border, soft pulse.
+// Flat placeholder: hairline surface border, soft pulse.
 export const Skeleton = ({ height = 80, style }) => {
   const { colors } = useThemeTokens();
   const pulse = useRef(new Animated.Value(0.5)).current;
@@ -48,8 +48,8 @@ export const Skeleton = ({ height = 80, style }) => {
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0.5, duration: 800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 780, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0.48, duration: 780, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
       ])
     );
     loop.start();
@@ -60,7 +60,17 @@ export const Skeleton = ({ height = 80, style }) => {
     <Animated.View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[{ height, borderRadius: 16, backgroundColor: colors.lineSoft, opacity: pulse }, style]}
+      style={[
+        {
+          height,
+          borderRadius: 16,
+          backgroundColor: colors.surface,
+          borderWidth: HAIR,
+          borderColor: colors.line,
+          opacity: pulse,
+        },
+        style,
+      ]}
     />
   );
 };

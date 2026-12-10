@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Navigate, OutletDataProvider } from '@/lib/router';
+import { usePullToRefresh } from '@/ScrollToTop';
 import { resolveActiveSetup, errMsg } from '@/api/endpoints';
 import { Alert, Button, PageSpinner } from '@/components/Ui';
 
@@ -33,7 +34,11 @@ const ActiveSetupRoute = ({ children }) => {
     }, [load])
   );
 
-  if (state.loading) return <PageSpinner />;
+  usePullToRefresh(load);
+
+  if (state.loading) {
+    return <PageSpinner label="Opening semester" sub="Checking your active setup…" />;
+  }
   if (state.redirect) return <Navigate to={state.redirect} replace />;
 
   if (state.error || !state.setup) {

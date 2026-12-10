@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   KeyboardAvoidingView,
   Modal as RNModal,
   PanResponder,
@@ -25,6 +27,7 @@ import {
   Clock,
   Eye,
   EyeOff,
+  GraduationCap,
   Info,
   X,
 } from 'lucide-react-native';
@@ -54,11 +57,213 @@ export const Spinner = ({ size = 'small', color }) => {
   return <ActivityIndicator size={size} color={color || colors.accent} />;
 };
 
-export const PageSpinner = () => {
+/**
+ * Three staggered bouncing dots (Fabric-safe native-driver animation).
+ */
+export const LoadingDots = ({ color, size = 6 }) => {
   const { colors } = useThemeTokens();
+  const c = color || colors.accent;
+  const d0 = useRef(new Animated.Value(0)).current;
+  const d1 = useRef(new Animated.Value(0)).current;
+  const d2 = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const bounce = (val, delay) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(val, { toValue: 1, duration: 320, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+          Animated.timing(val, { toValue: 0, duration: 320, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+          Animated.delay(Math.max(0, 480 - delay)),
+        ])
+      );
+    const loops = [bounce(d0, 0), bounce(d1, 150), bounce(d2, 300)];
+    loops.forEach((l) => l.start());
+    return () => loops.forEach((l) => l.stop());
+  }, [d0, d1, d2]);
+
   return (
-    <View style={{ minHeight: 260, alignItems: 'center', justifyContent: 'center' }}>
-      <ActivityIndicator size="large" color={colors.accent} />
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ flexDirection: 'row', alignItems: 'center', gap: Math.max(4, Math.round(size * 0.7)) }}
+    >
+      {[d0, d1, d2].map((v, i) => (
+        <Animated.View
+          key={i}
+          style={{
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            backgroundColor: c,
+            opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
+            transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, -3.5] }) }],
+          }}
+        />
+      ))}
+    </View>
+  );
+};
+
+/**
+ * Softly pulsing rectangular bar for designed loading states.
+ */
+export const ShimmerBar = ({ width = '100%', height = 12, radius = 8, delay = 0, style }) => {
+  const { colors } = useThemeTokens();
+  const pulse = useRef(new Animated.Value(0.45)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(delay),
+        Animated.timing(pulse, { toValue: 0.95, duration: 750, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0.45, duration: 750, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [delay, pulse]);
+
+  return (
+    <Animated.View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[
+        {
+          width,
+          height,
+          borderRadius: radius,
+          backgroundColor: colors.lineSoft,
+          opacity: pulse,
+        },
+        style,
+      ]}
+    />
+  );
+};
+
+/**
+ * Designed animated page loader with sonar emblem, status copy, and optional preview skeletons.
+ */
+export const PageSpinner = ({
+  label = 'Loading OneCampus',
+  sub = 'Getting the latest updates ready…',
+  compact = false,
+  children,
+}) => {
+  const { colors } = useThemeTokens();
+  const halo = useRef(new Animated.Value(0)).current;
+  const sweep = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const haloLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(halo, { toValue: 1, duration: 1350, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(halo, { toValue: 0, duration: 0, useNativeDriver: true }),
+      ])
+    );
+    const sweepLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(sweep, { toValue: 1, duration: 1150, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(sweep, { toValue: 0, duration: 0, useNativeDriver: true }),
+      ])
+    );
+    haloLoop.start();
+    sweepLoop.start();
+    return () => {
+      haloLoop.stop();
+      sweepLoop.stop();
+    };
+  }, [halo, sweep]);
+
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      style={{
+        width: '100%',
+        maxWidth: 680,
+        alignSelf: 'center',
+        paddingHorizontal: compact ? 0 : 14,
+        paddingVertical: compact ? 4 : 24,
+        gap: 12,
+      }}
+    >
+      <Card style={{ overflow: 'hidden' }}>
+        <View style={{ height: 3, width: '100%', backgroundColor: colors.inset, overflow: 'hidden' }}>
+          <Animated.View
+            style={{
+              height: '100%',
+              width: 110,
+              borderRadius: 999,
+              backgroundColor: colors.accent,
+              transform: [{ translateX: sweep.interpolate({ inputRange: [0, 1], outputRange: [-110, 420] }) }],
+            }}
+          />
+        </View>
+        <View style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <View style={{ width: 52, height: 52, alignItems: 'center', justifyContent: 'center' }}>
+            <Animated.View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                width: 48,
+                height: 48,
+                borderRadius: 16,
+                backgroundColor: colors.brandBg,
+                opacity: halo.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0.75, 0.2, 0] }),
+                transform: [{ scale: halo.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1.38] }) }],
+              }}
+            />
+            <View
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 14,
+                backgroundColor: colors.accent,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <GraduationCap size={20} color="#FFFFFF" strokeWidth={2.2} />
+            </View>
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Text style={{ fontSize: 15.5, fontWeight: '700', color: colors.ink }} numberOfLines={1}>
+                {label}
+              </Text>
+              <LoadingDots color={colors.accent} size={5} />
+            </View>
+            <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{sub}</Text>
+          </View>
+          <ActivityIndicator size="small" color={colors.accent} />
+        </View>
+      </Card>
+
+      {children ? (
+        children
+      ) : !compact ? (
+        <View style={{ gap: 10 }}>
+          <Card style={{ padding: 16, gap: 10 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <ShimmerBar width="46%" height={15} radius={8} />
+              <ShimmerBar width={64} height={22} radius={999} delay={120} />
+            </View>
+            <ShimmerBar width="78%" height={12} delay={180} />
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+              <ShimmerBar width="31%" height={54} radius={12} delay={80} style={{ flex: 1 }} />
+              <ShimmerBar width="31%" height={54} radius={12} delay={180} style={{ flex: 1 }} />
+              <ShimmerBar width="31%" height={54} radius={12} delay={280} style={{ flex: 1 }} />
+            </View>
+          </Card>
+          <Card style={{ padding: 16, gap: 10 }}>
+            <ShimmerBar width="38%" height={13} delay={100} />
+            <ShimmerBar width="92%" height={42} radius={12} delay={200} />
+            <ShimmerBar width="84%" height={42} radius={12} delay={300} />
+          </Card>
+        </View>
+      ) : null}
     </View>
   );
 };
@@ -428,9 +633,13 @@ const TimePickerModal = ({ open, value, onSelect, onClose }) => {
 function extractSelectOptions(children) {
   const out = [];
   React.Children.forEach(children, (child) => {
-    if (!React.isValidElement(child)) return;
     if (Array.isArray(child)) {
       out.push(...extractSelectOptions(child));
+      return;
+    }
+    if (!React.isValidElement(child)) return;
+    if (child.type === React.Fragment) {
+      out.push(...extractSelectOptions(child.props?.children));
       return;
     }
     const val = child.props?.value ?? '';

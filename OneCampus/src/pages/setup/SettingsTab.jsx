@@ -1,21 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { AlertTriangle, ChevronDown, ChevronUp, Lock, SlidersHorizontal } from 'lucide-react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Check, ChevronDown, ChevronUp, Lock, Trash2, Undo2 } from 'lucide-react-native';
 import { setupsApi, errMsg, pick, toDateInput } from '@/api/endpoints';
 import { useAuth } from '@/context/AuthContext';
 import { useNavigate } from '@/lib/router';
-import { Alert, Button, Card, Field, Warnings } from '@/components/Ui';
+import { Alert, Button, Card, Warnings } from '@/components/Ui';
 import SetupForm from '@/components/SetupForm';
 import { FadeIn, Skeleton } from '@/components/Ux';
 import { useThemeTokens } from '@/styles/darkTheme';
-import { toneFor } from '@/styles/tones';
 
-const pretty = (k) =>
-  k
-    .replace(/([A-Z])/g, ' $1')
-    .replace(/_/g, ' ')
-    .replace(/^./, (c) => c.toUpperCase());
-
+const UNDO_SECONDS = 5;
+const pretty = (k) => k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const SCOPE = ['academicYear', 'semesterLabel', 'branch', 'section'];
 const FIELDS = ['name', ...SCOPE, 'startDate', 'endDate', 'timezone', 'targetPercentage'];
 
@@ -28,33 +23,27 @@ const norm = (k, v) => {
 const diff = (setup, body) => {
   const out = {};
   FIELDS.forEach((k) => {
-    if (body[k] === undefined) return;
-    if (norm(k, body[k]) !== norm(k, setup[k])) out[k] = body[k];
+    if (body[k] !== undefined && norm(k, body[k]) !== norm(k, setup[k])) out[k] = body[k];
   });
   return out;
 };
 
-const SectionTitle = ({ icon: Icon, title, text, tone = 'brand', colors }) => {
-  const t = toneFor(colors, tone === 'bad' ? 'bad' : 'brand');
-  return (
-    <View style={styles.secTitleRow}>
-      <View style={[styles.secIcon, { backgroundColor: t.bg }]}>
-        <Icon size={18} color={t.tx} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={[styles.secTitle, { color: colors.ink }]}>{title}</Text>
-        {text ? <Text style={[styles.secText, { color: colors.muted }]}>{text}</Text> : null}
-      </View>
-    </View>
-  );
-};
+const Btn = ({ label, icon: Icon, onPress, bg, fg, disabled, style }) => (
+  <Pressable
+    onPress={onPress}
+    disabled={disabled}
+    accessibilityRole="button"
+    style={({ pressed }) => [styles.btn, { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.7 : 1 }, style]}
+  >
+    {Icon ? <Icon size={15} color={fg} /> : null}
+    <Text style={[styles.btnText, { color: fg }]}>{label}</Text>
+  </Pressable>
+);
 
 const SettingsTab = ({ setup, onUpdated, readOnly }) => {
   const navigate = useNavigate();
   const { refreshUser } = useAuth();
   const { colors } = useThemeTokens();
-  const brandTone = toneFor(colors, 'brand');
-  const okTone = toneFor(colors, 'ok');
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -63,13 +52,15 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
 
   const [impact, setImpact] = useState(null);
   const [impactError, setImpactError] = useState('');
-  const [confirmName, setConfirmName] = useState('');
   const [alsoUnpublish, setAlsoUnpublish] = useState(null);
+  const [dangerOpen, setDangerOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [countdown, setCountdown] = useState(null); // seconds left before deleting
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
-  const [dangerOpen, setDangerOpen] = useState(false);
 
   const published = Boolean(setup.publishedAs);
+  const needsChoice = published && alsoUnpublish === null;
 
   useEffect(() => {
     let alive = true;
@@ -94,9 +85,7 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
       setPendingLeave(null);
     } catch (e) {
       const message = errMsg(e, 'Could not save changes');
-      if (!leaveOfficial && setup.officialScheduleId && /official|leave/i.test(message)) {
-        setPendingLeave(changes);
-      }
+      if (!leaveOfficial && setup.officialScheduleId && /official|leave/i.test(message)) setPendingLeave(changes);
       setError(message);
     } finally {
       setSaving(false);
@@ -111,8 +100,7 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
       setError('Nothing was changed.');
       return;
     }
-    const touchesScope = SCOPE.some((k) => k in changes);
-    if (setup.officialScheduleId && touchesScope) {
+    if (setup.officialScheduleId && SCOPE.some((k) => k in changes)) {
       setPendingLeave(changes);
       return;
     }
@@ -124,7 +112,7 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
     setDeleting(true);
     setDeleteError('');
     try {
-      await setupsApi.remove(setup._id, confirmName, published ? alsoUnpublish : undefined);
+      await setupsApi.remove(setup._id, setup.name, published ? alsoUnpublish : undefined);
       await refreshUser();
       navigate('/setups', { replace: true });
     } catch (e) {
@@ -133,205 +121,160 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
     }
   };
 
-  const impactRows = impact
-    ? Object.entries(impact).filter(([, v]) => ['number', 'boolean'].includes(typeof v))
-    : [];
+  const removeRef = useRef(remove);
+  removeRef.current = remove;
+
+  const cancelDelete = () => {
+    setCountdown(null);
+    setConfirming(false);
+  };
+
+  // Delete only after the countdown ends. Leaving this screen clears the timer.
+  useEffect(() => {
+    if (countdown === null) return undefined;
+    const timer = setTimeout(() => {
+      if (countdown > 1) setCountdown(countdown - 1);
+      else {
+        cancelDelete();
+        removeRef.current();
+      }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [countdown]);
+
+  // Sending the app to the background also cancels a pending delete.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => state !== 'active' && cancelDelete());
+    return () => sub.remove();
+  }, []);
+
+  const impactText = impact
+    ? Object.entries(impact)
+        .filter(([, v]) => ['number', 'boolean'].includes(typeof v))
+        .map(([k, v]) => `${pretty(k)}: ${typeof v === 'boolean' ? (v ? 'yes' : 'no') : v}`)
+        .join(', ')
+    : '';
 
   return (
-    <View style={{ gap: 16 }}>
-      <Card style={styles.card}>
-        <SectionTitle
-          icon={SlidersHorizontal}
-          title="Setup details"
-          text="Changing the start or end date re-counts your classes. You will see exactly what changed."
-          colors={colors}
-        />
-
-        <View style={{ gap: 12 }}>
-          {setup.officialScheduleId && !readOnly ? (
-            <View
-              style={[
-                styles.lockNote,
-                { backgroundColor: brandTone.bg, borderColor: brandTone.bd },
-              ]}
-            >
-              <Lock size={15} color={brandTone.tx} style={{ marginTop: 2 }} />
-              <Text style={[styles.lockText, { color: brandTone.tx }]}>
-                This setup follows your CR's official schedule, so branch, section, semester and year are locked. You can still rename it or change dates, timezone and your target. Changing the locked ones means leaving the schedule first.
-              </Text>
-            </View>
-          ) : null}
-
-          {error ? <Alert type="error">{error}</Alert> : null}
-          {saved ? (
-            <View
-              style={[
-                styles.savedBox,
-                { backgroundColor: okTone.bg, borderColor: okTone.bd },
-              ]}
-            >
-              <Text style={{ color: okTone.tx, fontSize: 13.5, fontWeight: '500' }}>
-                Changes saved.
-              </Text>
-            </View>
-          ) : null}
-          <Warnings data={saved} />
-
-          {pendingLeave ? (
-            <Alert type="warning">
-              <View style={{ gap: 10 }}>
-                <Text style={{ color: colors.warnFg, fontSize: 13.5, lineHeight: 19 }}>
-                  To change{' '}
-                  {Object.keys(pendingLeave)
-                    .filter((k) => SCOPE.includes(k))
-                    .map(pretty)
-                    .join(', ')
-                    .toLowerCase()}
-                  , you must leave the official schedule first. Your subjects and classes are kept, but updates from your CR will stop.
-                </Text>
-                <View style={styles.btnRow}>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    loading={saving}
-                    onPress={() => send(pendingLeave, true)}
-                  >
-                    Leave official schedule & save
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="glass"
-                    disabled={saving}
-                    onPress={() => setPendingLeave(null)}
-                  >
-                    Cancel
-                  </Button>
-                </View>
-              </View>
-            </Alert>
-          ) : null}
-
-          <SetupForm
-            initial={setup}
-            submitLabel="Save changes"
-            loading={saving}
-            disabled={readOnly}
-            onSubmit={save}
-          />
+    <View style={{ gap: 12 }}>
+      {setup.officialScheduleId && !readOnly ? (
+        <View style={[styles.note, { backgroundColor: colors.brandBg }]}>
+          <Lock size={14} color={colors.brandFg} />
+          <Text style={[styles.sub, styles.flex, { color: colors.brandFg }]}>
+            Following your CR's schedule. Changing branch, section, semester or year means leaving it.
+          </Text>
         </View>
-      </Card>
+      ) : null}
 
-      <Card style={[styles.dangerCard, { borderColor: colors.badLine }]}>
-        <TouchableOpacity
-          onPress={() => setDangerOpen((v) => !v)}
-          activeOpacity={0.75}
-          style={styles.dangerTrigger}
-        >
-          <View style={styles.dangerLeft}>
-            <View style={[styles.secIcon, { backgroundColor: colors.badBg }]}>
-              <AlertTriangle size={18} color={colors.badFg} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.secTitle, { color: colors.ink }]}>Danger zone</Text>
-              <Text style={[styles.secText, { color: colors.muted }]}>
-                Delete this setup permanently
-              </Text>
+      <SetupForm initial={setup} submitLabel="Save changes" loading={saving} disabled={readOnly} onSubmit={save} />
+
+      <Text style={[styles.sub, { color: colors.muted }]}>Changing the start or end date re-counts your classes.</Text>
+
+      {/* Results sit beside the Save button so they are seen */}
+      {error ? <Alert type="error">{error}</Alert> : null}
+      {saved ? (
+        <View style={[styles.note, { backgroundColor: colors.okBg }]}>
+          <Check size={14} color={colors.okIcon} />
+          <Text style={[styles.title, { color: colors.ink }]}>Changes saved</Text>
+        </View>
+      ) : null}
+      <Warnings data={saved} />
+
+      {pendingLeave ? (
+        <Alert type="warning">
+          <View style={{ gap: 8 }}>
+            <Text style={[styles.sub, { color: colors.warnFg }]}>
+              To change {Object.keys(pendingLeave).filter((k) => SCOPE.includes(k)).map(pretty).join(', ').toLowerCase()}, you must leave
+              the official schedule. Your subjects and classes are kept, but CR updates stop.
+            </Text>
+            <View style={styles.wrap}>
+              <Button size="sm" variant="danger" loading={saving} onPress={() => send(pendingLeave, true)}>
+                Leave and save
+              </Button>
+              <Button size="sm" variant="glass" disabled={saving} onPress={() => setPendingLeave(null)}>
+                Cancel
+              </Button>
             </View>
           </View>
-          {dangerOpen ? (
-            <ChevronUp size={18} color={colors.muted} />
-          ) : (
-            <ChevronDown size={18} color={colors.muted} />
-          )}
-        </TouchableOpacity>
+        </Alert>
+      ) : null}
+
+      <Card style={[styles.danger, { borderColor: colors.badLine }]}>
+        <Pressable
+          onPress={() => {
+            cancelDelete();
+            setDangerOpen((v) => !v);
+          }}
+          disabled={deleting}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: dangerOpen }}
+          style={styles.dangerHead}
+        >
+          <Trash2 size={17} color={colors.badFg} />
+          <Text style={[styles.title, styles.flex, { color: colors.ink }]}>Delete setup</Text>
+          {dangerOpen ? <ChevronUp size={16} color={colors.faint} /> : <ChevronDown size={16} color={colors.faint} />}
+        </Pressable>
 
         {dangerOpen ? (
           <FadeIn>
-            <View style={[styles.dangerBody, { borderTopColor: colors.badLine }]}>
-              <Text style={[styles.dangerWarn, { color: colors.muted }]}>
-                This removes the setup and everything inside it. It cannot be undone. If you only want it out of the way, archive it from the Setups page instead.
+            <View style={styles.dangerBody}>
+              <Text style={[styles.sub, { color: colors.muted }]}>
+                Permanently removes this setup and everything in it. To only hide it, archive it from the Setups page.
               </Text>
-
               {impactError ? <Alert type="error">{impactError}</Alert> : null}
-              {!impact && !impactError ? <Skeleton height={64} /> : null}
-
-              {impactRows.length > 0 ? (
-                <View style={styles.impactGrid}>
-                  {impactRows.map(([k, v]) => (
-                    <View key={k} style={[styles.impactCell, { backgroundColor: colors.inset }]}>
-                      <Text style={[styles.impactVal, { color: colors.ink }]}>
-                        {typeof v === 'boolean' ? (v ? 'Yes' : 'No') : v}
-                      </Text>
-                      <Text style={[styles.impactKey, { color: colors.muted }]}>{pretty(k)}</Text>
-                    </View>
-                  ))}
-                </View>
-              ) : null}
+              {!impact && !impactError ? <Skeleton height={18} /> : null}
+              {impactText ? <Text style={[styles.sub, { color: colors.body }]}>{impactText}</Text> : null}
 
               {published ? (
-                <View
-                  style={[
-                    styles.pubBox,
-                    { backgroundColor: colors.warnBg, borderColor: colors.warnLine },
-                  ]}
-                >
-                  <Text style={[styles.pubTitle, { color: colors.ink }]}>
-                    This setup is published for classmates. What should happen to the listing?
-                  </Text>
-                  <TouchableOpacity
-                    onPress={() => setAlsoUnpublish(true)}
-                    style={styles.radioRow}
-                  >
-                    <View
-                      style={[
-                        styles.radioOuter,
-                        { borderColor: alsoUnpublish === true ? colors.accent : colors.lineStrong },
-                      ]}
-                    >
-                      {alsoUnpublish === true ? (
-                        <View style={[styles.radioInner, { backgroundColor: colors.accent }]} />
-                      ) : null}
-                    </View>
-                    <Text style={[styles.radioLabel, { color: colors.ink }]}>
-                      Take the listing down (copies people already made keep working)
+                <View style={{ gap: 6 }}>
+                  <Text style={[styles.sub, { color: colors.ink, fontWeight: '700' }]}>Your published listing</Text>
+                  <View style={styles.wrap}>
+                    {[
+                      [true, 'Take it down'],
+                      [false, 'Keep it listed'],
+                    ].map(([value, label]) => {
+                      const on = alsoUnpublish === value;
+                      return (
+                        <Btn
+                          key={label}
+                          label={label}
+                          bg={on ? colors.accent : colors.inset}
+                          fg={on ? '#FFFFFF' : colors.body}
+                          disabled={countdown !== null || deleting}
+                          onPress={() => setAlsoUnpublish(value)}
+                          style={styles.flex}
+                        />
+                      );
+                    })}
+                  </View>
+                  {alsoUnpublish !== null ? (
+                    <Text style={[styles.sub, { color: colors.muted }]}>
+                      {alsoUnpublish ? 'Copies people already made keep working.' : 'The listing can no longer be refreshed.'}
                     </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => setAlsoUnpublish(false)}
-                    style={styles.radioRow}
-                  >
-                    <View
-                      style={[
-                        styles.radioOuter,
-                        { borderColor: alsoUnpublish === false ? colors.accent : colors.lineStrong },
-                      ]}
-                    >
-                      {alsoUnpublish === false ? (
-                        <View style={[styles.radioInner, { backgroundColor: colors.accent }]} />
-                      ) : null}
-                    </View>
-                    <Text style={[styles.radioLabel, { color: colors.ink }]}>
-                      Keep it listed (it can no longer be refreshed)
-                    </Text>
-                  </TouchableOpacity>
+                  ) : null}
                 </View>
               ) : null}
 
-              <Field
-                label="Type the setup name to confirm"
-                value={confirmName}
-                onChangeText={setConfirmName}
-                placeholder={setup.name}
-              />
               {deleteError ? <Alert type="error">{deleteError}</Alert> : null}
-              <Button
-                variant="danger"
-                loading={deleting}
-                disabled={confirmName !== setup.name || (published && alsoUnpublish === null)}
-                onPress={remove}
-              >
-                Delete setup permanently
-              </Button>
+
+              {countdown !== null ? (
+                <View style={[styles.undoBar, { backgroundColor: colors.inset }]} accessibilityLiveRegion="polite">
+                  <View style={styles.undoRow}>
+                    <Text style={[styles.title, styles.flex, { color: colors.ink }]}>Deleting in {countdown}s</Text>
+                    <Btn label="Undo" icon={Undo2} bg={colors.accent} fg="#FFFFFF" onPress={cancelDelete} />
+                  </View>
+                  <View style={[styles.progress, { backgroundColor: colors.badFg, width: `${(countdown / UNDO_SECONDS) * 100}%` }]} />
+                </View>
+              ) : confirming ? (
+                <View style={styles.wrap}>
+                  <Btn label="Dismiss" bg={colors.inset} fg={colors.ink} onPress={cancelDelete} style={styles.flex} />
+                  <Btn label="Yes, delete" bg={colors.badFg} fg="#FFFFFF" disabled={needsChoice} onPress={() => setCountdown(UNDO_SECONDS)} style={styles.flex} />
+                </View>
+              ) : (
+                <Button variant="danger" loading={deleting} disabled={needsChoice} onPress={() => setConfirming(true)}>
+                  Delete setup
+                </Button>
+              )}
             </View>
           </FadeIn>
         ) : null}
@@ -341,136 +284,19 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
 };
 
 const styles = StyleSheet.create({
-  card: {
-    padding: 16,
-  },
-  secTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    marginBottom: 16,
-  },
-  secIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  secText: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 2,
-  },
-  lockNote: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  lockText: {
-    flex: 1,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  savedBox: {
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  btnRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  dangerCard: {
-    padding: 0,
-    overflow: 'hidden',
-  },
-  dangerTrigger: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    padding: 16,
-  },
-  dangerLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  dangerBody: {
-    borderTopWidth: 1,
-    padding: 16,
-    gap: 12,
-  },
-  dangerWarn: {
-    fontSize: 13.5,
-    lineHeight: 19,
-  },
-  impactGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  impactCell: {
-    minWidth: '46%',
-    flex: 1,
-    borderRadius: 11,
-    padding: 10,
-  },
-  impactVal: {
-    fontSize: 17,
-    fontWeight: '700',
-  },
-  impactKey: {
-    fontSize: 11.5,
-    marginTop: 2,
-  },
-  pubBox: {
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 12,
-    gap: 10,
-  },
-  pubTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    lineHeight: 18,
-  },
-  radioRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  radioOuter: {
-    width: 18,
-    height: 18,
-    borderRadius: 999,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 1,
-  },
-  radioInner: {
-    width: 8,
-    height: 8,
-    borderRadius: 999,
-  },
-  radioLabel: {
-    flex: 1,
-    fontSize: 13,
-    lineHeight: 18,
-  },
+  flex: { flex: 1 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, padding: 10 },
+  title: { fontSize: 14, fontWeight: '700' },
+  sub: { fontSize: 12.5, lineHeight: 18 },
+  danger: { padding: 0, borderRadius: 16, overflow: 'hidden' },
+  dangerHead: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14 },
+  dangerBody: { paddingHorizontal: 14, paddingBottom: 14, gap: 10 },
+  btn: { height: 40, paddingHorizontal: 14, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  btnText: { fontSize: 13, fontWeight: '700' },
+  undoBar: { borderRadius: 14, overflow: 'hidden' },
+  undoRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, paddingLeft: 12 },
+  progress: { height: 3 },
 });
 
 export default SettingsTab;
