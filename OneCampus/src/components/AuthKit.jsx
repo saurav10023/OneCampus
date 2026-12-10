@@ -1,8 +1,8 @@
 import React, { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { CalendarCheck } from 'lucide-react-native';
 import { useNavigate } from '@/lib/router';
 import { useThemeTokens } from '@/styles/darkTheme';
+import BrandLogo from '@/components/BrandLogo';
 
 /** Fade + rise on mount. 240 ms ease-out, native driver. */
 export const FadeIn = ({ delay = 0, children, style }) => {
@@ -93,10 +93,8 @@ export const AuthHero = ({ eyebrow, title, subtitle, children }) => {
       <View pointerEvents="none" style={[styles.ring, styles.ringC, { borderColor: colors.brandRing }]} />
 
       <View style={styles.brandRow}>
-        <View style={[styles.brandTile, { backgroundColor: colors.accent }]}>
-          <CalendarCheck size={18} color="#FFFFFF" />
-        </View>
-        <Text style={[styles.brand, { color: colors.ink }]}>OneCampus</Text>
+        <BrandLogo size={36} />
+        <Text style={[styles.brand, { color: colors.ink }]}>BitAttend</Text>
       </View>
 
       {eyebrow ? <Text style={[styles.eyebrow, { color: colors.brandFg }]}>{eyebrow}</Text> : null}
@@ -190,7 +188,6 @@ const styles = StyleSheet.create({
   ringB: { width: 120, height: 120, top: -35, right: -25, opacity: 0.5 },
   ringC: { width: 90, height: 90, bottom: -40, right: 70, opacity: 0.4 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 18 },
-  brandTile: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   brand: { fontSize: 18, fontWeight: '700', letterSpacing: -0.4 },
   eyebrow: {
     fontSize: 11,

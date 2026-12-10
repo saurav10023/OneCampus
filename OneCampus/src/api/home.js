@@ -30,16 +30,22 @@ export const initials = (s = '') => s.split(/\s+/).filter(Boolean).slice(0, 3).m
 
 export const normOcc = (o) => ({
   id: o.id ?? o._id,
-  subjectId: o.subject?.id,
+  subjectId: o.subject?.id ?? o.subject?._id,
   name: o.subject?.name || 'Class',
   code: o.subject?.code || initials(o.subject?.name),
   color: o.subject?.color || colorFor(o.subject?.id || o.subject?.name),
   start: o.plannedStartTime,
   end: o.plannedEndTime,
   room: o.room || null,
+  professor: o.professor || null,
   type: o.classType || 'lecture',
+  group: o.group || null,
+  attendanceUnits: o.attendanceUnits || 1,
+  oneOff: Boolean(o.oneOff),
   status: o.status || 'pending',
   lock: o.lock || null,
+  cancelledBy: o.cancelledBy || null,
+  reason: o.reason || null,
 });
 
 export const normEvent = (e) => ({
@@ -55,18 +61,31 @@ export const normEvent = (e) => ({
 export const normAttendance = (a, setupTarget = 75) => {
   const subjects = asList(a, 'subjects').map((s) => {
     const t = s.timetable ?? {};
-    const att = num(s.attendedUnits, s.attended, t.attendedUnits, t.attended, 0);
-    const held = num(s.heldUnits, s.held, t.heldUnits, t.held, 0);
-    const info = s.subject ?? s;
+    const att = num(s.attendedUnits, s.attended, s.present, t.attendedUnits, t.attended, 0);
+    const held = num(s.heldUnits, s.held, s.conducted, s.total, t.heldUnits, t.held, 0);
+    const subjObj = s.subject && typeof s.subject === 'object' ? s.subject : null;
+    const sidObj = s.subjectId && typeof s.subjectId === 'object' ? s.subjectId : null;
+    const info = subjObj ?? sidObj ?? s;
+    const id =
+      info.id ??
+      info._id ??
+      (typeof s.subjectId === 'string' ? s.subjectId : null) ??
+      (typeof s.subject === 'string' ? s.subject : null) ??
+      s.id ??
+      s._id;
+    const name = info.name || s.subjectName || s.name || 'Subject';
+    const code = info.code || s.code || '';
     return {
-      id: info.id ?? info._id,
-      name: info.name,
-      code: info.code,
-      color: info.color || colorFor(info.id || info.name),
+      id,
+      name,
+      code,
+      color: info.color || s.color || colorFor(id || name),
       att,
+      attended: att,
       held,
-      pct: num(s.percentage, t.percentage, held ? (att / held) * 100 : null),
-      target: num(info.targetPercentage, s.target, setupTarget),
+      pct: num(s.percentage, s.currentPercentage, t.percentage, held ? (att / held) * 100 : null),
+      target: num(info.targetPercentage, s.targetPercentage, s.target, setupTarget),
+      left: num(s.upcomingUnits, s.left, s.projection?.upcomingUnits),
     };
   });
   const o = a?.overall ?? a?.summary ?? {};

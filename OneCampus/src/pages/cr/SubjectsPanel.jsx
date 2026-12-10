@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { BookOpen, ListPlus, Plus, Search } from 'lucide-react-native';
+import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { BookOpen, ListPlus, Plus, Search, X } from 'lucide-react-native';
 import { officialSchedulesApi, errMsg } from '@/api/endpoints';
 import { isWithdrawn } from '@/lib/prompt';
 import { Alert, Badge, Button, Card, EmptyState, Field, PageSpinner } from '@/components/Ui';
@@ -141,20 +141,24 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
     : sorted;
 
   return (
-    <View style={{ gap: 14 }}>
+    <View style={{ gap: 12 }}>
       <View style={styles.topRow}>
         <Text style={[styles.countText, { color: colors.muted }]}>
-          {list.length} subject{list.length === 1 ? '' : 's'}
+          {activeList.length} subject{activeList.length === 1 ? '' : 's'}
+          {list.length > activeList.length ? `  ·  ${list.length - activeList.length} withdrawn` : ''}
         </Text>
         {!readOnly && list.length > 0 ? (
           <View style={styles.btnsRow}>
-            <Button size="sm" variant="glass" onPress={() => setBulkOpen(true)}>
-              <ListPlus size={15} color={colors.ink} />
-              <Text style={{ color: colors.ink, fontSize: 13, fontWeight: '600' }}>Add many</Text>
-            </Button>
+            <TouchableOpacity
+              onPress={() => setBulkOpen(true)}
+              activeOpacity={0.75}
+              style={[styles.roundBtn, { backgroundColor: colors.surface, borderColor: colors.line }]}
+            >
+              <ListPlus size={16} color={colors.ink} />
+            </TouchableOpacity>
             <Button size="sm" onPress={() => open(null)}>
               <Plus size={15} color="#FFFFFF" />
-              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>Add subject</Text>
+              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>Add</Text>
             </Button>
           </View>
         ) : null}
@@ -163,13 +167,8 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
       {error ? <Alert type="error">{error}</Alert> : null}
 
       {list.length > 6 ? (
-        <View
-          style={[
-            styles.searchBox,
-            { backgroundColor: colors.surface, borderColor: colors.line },
-          ]}
-        >
-          <Search size={16} color={colors.muted} />
+        <View style={[styles.searchBox, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+          <Search size={16} color={colors.faint} />
           <TextInput
             value={query}
             onChangeText={setQuery}
@@ -177,13 +176,18 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
             placeholderTextColor={colors.faint}
             style={[styles.searchInput, { color: colors.ink }]}
           />
+          {query ? (
+            <TouchableOpacity onPress={() => setQuery('')} hitSlop={8}>
+              <X size={15} color={colors.faint} />
+            </TouchableOpacity>
+          ) : null}
         </View>
       ) : null}
 
       {list.length === 0 ? (
         <EmptyState
           icon={BookOpen}
-          title="No official subjects yet"
+          title="No subjects yet"
           text="Add the subjects for your section. Weekly classes are attached to them."
           action={
             !readOnly ? (
@@ -201,21 +205,23 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
           }
         />
       ) : filtered.length === 0 ? (
-        <View style={[styles.noMatch, { backgroundColor: colors.inset }]}>
+        <View style={styles.noMatch}>
           <Text style={{ color: colors.muted, fontSize: 13.5 }}>No subject matches “{query}”.</Text>
         </View>
       ) : (
-        <View style={{ gap: 10 }}>
-          {filtered.map((s) => {
+        <Card style={styles.listCard}>
+          {filtered.map((s, i) => {
             const w = isWithdrawn(s);
             return (
-              <Card key={idOf(s)} style={[styles.card, w ? { opacity: 0.6 } : null]}>
-                <View
-                  style={[
-                    styles.codeBox,
-                    { backgroundColor: w ? colors.inset : brandTone.bg },
-                  ]}
-                >
+              <View
+                key={idOf(s)}
+                style={[
+                  styles.row,
+                  i > 0 && { borderTopWidth: 1, borderTopColor: colors.lineSoft || colors.line },
+                  w ? { opacity: 0.55 } : null,
+                ]}
+              >
+                <View style={[styles.codeBox, { backgroundColor: w ? colors.inset : brandTone.bg }]}>
                   <Text style={[styles.codeText, { color: w ? colors.muted : brandTone.tx }]}>
                     {shortOf(s.name, s.code).slice(0, 5)}
                   </Text>
@@ -225,21 +231,17 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
                     {s.name}
                   </Text>
                   <Text style={[styles.subText, { color: colors.muted }]} numberOfLines={1}>
-                    {s.code ? `Code ${s.code}` : 'No code'}
+                    {s.code || 'No code'}
                   </Text>
-                  {w ? (
-                    <View style={{ marginTop: 4, alignSelf: 'flex-start' }}>
-                      <Badge tone="amber">Withdrawn</Badge>
-                    </View>
-                  ) : null}
                 </View>
+                {w ? <Badge tone="amber">Withdrawn</Badge> : null}
                 {!readOnly ? (
                   <RowActions withdrawn={w} onEdit={() => open(s)} onToggle={() => toggle(s)} />
                 ) : null}
-              </Card>
+              </View>
             );
           })}
-        </View>
+        </Card>
       )}
 
       <FormModal
@@ -294,63 +296,49 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
 const styles = StyleSheet.create({
   topRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
-  countText: {
-    fontSize: 13.5,
-  },
-  btnsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+  countText: { fontSize: 13, flexShrink: 1 },
+  btnsRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  roundBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   searchBox: {
-    height: 44,
-    borderRadius: 12,
+    height: 42,
+    borderRadius: 999,
     borderWidth: 1,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-  },
-  noMatch: {
-    borderRadius: 12,
-    paddingVertical: 22,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-  },
-  card: {
-    padding: 14,
+  searchInput: { flex: 1, fontSize: 14, paddingVertical: 0 },
+  noMatch: { paddingVertical: 24, alignItems: 'center' },
+  listCard: { padding: 0, overflow: 'hidden' },
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
   },
   codeBox: {
-    width: 46,
-    height: 46,
+    width: 40,
+    height: 40,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  codeText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  nameText: {
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  subText: {
-    fontSize: 12.5,
-    marginTop: 2,
-  },
+  codeText: { fontSize: 11.5, fontWeight: '700' },
+  nameText: { fontSize: 15, fontWeight: '600' },
+  subText: { fontSize: 12.5, marginTop: 1 },
 });
 
 export default SubjectsPanel;

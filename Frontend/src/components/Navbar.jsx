@@ -13,7 +13,6 @@ import {
   CalendarDays,
   CalendarRange,
   ChevronRight,
-  GraduationCap,
   Home,
   Layers,
   LayoutDashboard,
@@ -27,6 +26,7 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
+import BrandLogo from "./BrandLogo";
 import { useAuth } from "../context/AuthContext";
 import ThemeToggle, { useTheme } from "./ThemeToggle";
 
@@ -70,11 +70,9 @@ const Fade = ({ hide, className, children }) => (
 );
 
 const Brand = ({ onClick, rail = false }) => (
-  <Link to="/" onClick={onClick} aria-label="OneCampus home" title={rail ? "OneCampus" : undefined} className={cx("flex items-center gap-2.5 shrink-0 rounded-xl", FOCUS)}>
-    <span className="w-9 h-9 rounded-xl bg-[color:var(--accent)] text-white flex items-center justify-center shrink-0">
-      <GraduationCap className="w-[18px] h-[18px]" strokeWidth={2.2} aria-hidden="true" />
-    </span>
-    <Fade hide={rail} className="text-[17px] font-semibold tracking-tight leading-none text-[color:var(--ink)]">OneCampus</Fade>
+  <Link to="/" onClick={onClick} aria-label="BitAttend home" title={rail ? "BitAttend" : undefined} className={cx("flex items-center gap-2.5 shrink-0 rounded-xl", FOCUS)}>
+    <BrandLogo className="w-9 h-9 rounded-xl" />
+    <Fade hide={rail} className="text-[17px] font-semibold tracking-tight leading-none text-[color:var(--ink)]">BitAttend</Fade>
   </Link>
 );
 

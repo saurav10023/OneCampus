@@ -155,14 +155,14 @@ const Support = () => {
           icon={<MessageCircle />}
           title="Chat on WhatsApp"
           subtitle={WHATSAPP_DISPLAY}
-          onPress={() => open(waLink('Hi OneCampus, I need some help.'))}
+          onPress={() => open(waLink('Hi BitAttend, I need some help.'))}
         />
         <ActionCard
           icon={<Bug />}
           title="Report a problem"
           subtitle="Opens a pre-filled message"
           onPress={() =>
-            open(waLink('Hi OneCampus, I want to report a problem.\n\nWhat happened:\nPage / screen:\nDevice:'))
+            open(waLink('Hi BitAttend, I want to report a problem.\n\nWhat happened:\nPage / screen:\nDevice:'))
           }
         />
         {user && (

@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { BellRing, CalendarDays, CalendarRange, Check, ChevronLeft, ChevronRight, Minus, RefreshCw, X } from 'lucide-react-native';
+import { BellRing, CalendarDays, CalendarRange, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react-native';
 import { Badge, Button, Modal } from '@/components/Ui';
+import AttendanceClassRow, { AdviceLine, STATUSES } from '@/components/AttendanceClassRow';
+import { adviceOf } from '@/lib/attendance';
 import { Link } from '@/lib/router';
 import { Card, IconButton, MAX_OFF, addDays, dayName, fmtLong, fmtShort, local, toIso } from './Shared';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -10,11 +12,6 @@ const HAIR = StyleSheet.hairlineWidth;
 const EVENT_TYPES = ['holiday', 'exam', 'quiz'];
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const MARKS = [
-  ['present', 'Present', Check, 'okBtn'],
-  ['absent', 'Absent', X, 'badBtn'],
-  ['excused', 'Excused', Minus, 'infoBtn'],
-];
 
 const Notice = ({ tone, icon: Icon, children }) => {
   const { colors } = useThemeTokens();
@@ -40,96 +37,8 @@ const Empty = ({ title, sub, action }) => {
   );
 };
 
-const ClassRow = ({ c, next, onPick, onOpen, readOnly }) => {
-  const { colors } = useThemeTokens();
-  const cancelled = c.status === 'cancelled';
-  const locked = c.lock === 'outside_range' || c.lock === 'official_cancellation' || c.status === 'not_counted';
-  const canMark = !readOnly && !locked;
-
-  let badge = null;
-  if (readOnly) badge = cancelled ? ['red', 'Cancelled'] : ['brand', 'Upcoming'];
-  else if (locked) badge = cancelled ? ['red', 'Cancelled by CR'] : ['amber', 'Not counted'];
-  else if (cancelled) badge = ['red', 'Cancelled'];
-  else if (next) badge = ['brand', 'Up next'];
-
-  const rest = [c.type, c.room].filter(Boolean).join(', ');
-
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        borderRadius: 14,
-        overflow: 'hidden',
-        borderWidth: HAIR,
-        borderColor: next ? colors.brandLine : 'transparent',
-        backgroundColor: next ? colors.brandBg : colors.inset,
-      }}
-    >
-      <View style={{ width: 3, backgroundColor: c.color }} />
-      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10 }}>
-        <Pressable
-          onPress={() => onOpen(c)}
-          accessibilityRole="button"
-          accessibilityLabel={`${c.name || c.code} details`}
-          style={({ pressed }) => ({ flex: 1, gap: 2, opacity: pressed ? 0.6 : 1 })}
-        >
-          <Text
-            numberOfLines={1}
-            style={{
-              fontSize: 14.5,
-              fontWeight: '600',
-              color: colors.ink,
-              textDecorationLine: cancelled ? 'line-through' : 'none',
-              opacity: cancelled ? 0.6 : 1,
-            }}
-          >
-            {c.name || c.code}
-          </Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 12, color: colors.muted, textTransform: 'capitalize' }}>
-              <Text style={{ fontWeight: '700', color: colors.ink }}>{c.start}</Text>
-              {` to ${c.end}${rest ? ` · ${rest}` : ''}`}
-            </Text>
-            {badge ? <Badge tone={badge[0]}>{badge[1]}</Badge> : null}
-          </View>
-        </Pressable>
-
-        {canMark ? (
-          <View style={{ flexDirection: 'row', gap: 4 }}>
-            {MARKS.map(([status, text, Icon, tint]) => {
-              const on = c.status === status;
-              return (
-                <Pressable
-                  key={status}
-                  onPress={() => onPick(c, status)}
-                  hitSlop={2}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Mark ${c.name} ${text.toLowerCase()}`}
-                  accessibilityState={{ selected: on }}
-                  style={({ pressed }) => ({
-                    width: 40,
-                    height: 40,
-                    borderRadius: 12,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    borderWidth: on ? 0 : HAIR,
-                    borderColor: colors.line,
-                    backgroundColor: on ? colors[tint] : pressed ? colors.line : colors.surface,
-                  })}
-                >
-                  <Icon size={17} color={on ? '#FFFFFF' : colors.body} />
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
-      </View>
-    </View>
-  );
-};
-
 const statusText = (c) =>
-  ({ present: 'Present', absent: 'Absent', excused: 'Excused', cancelled: 'Cancelled', not_counted: 'Not counted' }[c.status] || 'Not marked');
+  ({ present: 'Present', absent: 'Absent', excused: "Don't count", cancelled: 'Cancelled', not_counted: 'Not counted' }[c.status] || 'Not marked');
 
 const DetailRow = ({ label, value }) => {
   const { colors } = useThemeTokens();
@@ -142,7 +51,7 @@ const DetailRow = ({ label, value }) => {
   );
 };
 
-const DetailSheet = ({ c, date, canMark, onPick, onClose }) => {
+const DetailSheet = ({ c, date, canMark, onPick, onClose, advice }) => {
   const { colors } = useThemeTokens();
   const locked = c && (c.lock === 'outside_range' || c.lock === 'official_cancellation' || c.status === 'not_counted');
   const rows = c
@@ -165,6 +74,11 @@ const DetailSheet = ({ c, date, canMark, onPick, onClose }) => {
             <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: c.color }} />
             <Text style={{ fontSize: 13, color: colors.muted }}>Subject details</Text>
           </View>
+          {advice ? (
+            <View style={{ borderRadius: 12, backgroundColor: colors.inset, paddingHorizontal: 12, paddingVertical: 8 }}>
+              <AdviceLine advice={advice} colors={colors} />
+            </View>
+          ) : null}
           <View style={{ borderRadius: 14, backgroundColor: colors.inset, paddingHorizontal: 14 }}>
             {rows.map(([k, v], i) => (
               <View key={k} style={{ borderTopWidth: i ? HAIR : 0, borderTopColor: colors.line }}>
@@ -174,9 +88,10 @@ const DetailSheet = ({ c, date, canMark, onPick, onClose }) => {
           </View>
           {canMark && !locked ? (
             <View style={{ flexDirection: 'row', height: 46, borderRadius: 14, overflow: 'hidden', borderWidth: HAIR, borderColor: colors.line, backgroundColor: colors.surface }}>
-              {MARKS.map(([status, text, Icon, tint], i) => {
+              {STATUSES.map(({ key: status, label: text, icon: Icon, colorKey }, i) => {
                 const on = c.status === status;
-                const fg = on ? '#FFFFFF' : colors.body;
+                const activeBg = colors[colorKey];
+                const fg = on ? '#FFFFFF' : activeBg;
                 return (
                   <Pressable
                     key={status}
@@ -192,11 +107,11 @@ const DetailSheet = ({ c, date, canMark, onPick, onClose }) => {
                       gap: 6,
                       borderLeftWidth: i ? HAIR : 0,
                       borderLeftColor: colors.line,
-                      backgroundColor: on ? colors[tint] : pressed ? colors.line : 'transparent',
+                      backgroundColor: on ? activeBg : pressed ? colors.line : 'transparent',
                     })}
                   >
-                    <Icon size={15} color={fg} />
-                    <Text style={{ fontSize: 13, fontWeight: '600', color: fg }}>{text}</Text>
+                    <Icon size={15} color={fg} strokeWidth={2.3} />
+                    <Text style={{ fontSize: 12.5, fontWeight: '600', color: on ? '#FFFFFF' : colors.ink }} numberOfLines={1}>{text}</Text>
                   </Pressable>
                 );
               })}
@@ -325,7 +240,18 @@ const CalendarSheet = ({ open, base, off, events, onPick, onClose }) => {
   );
 };
 
-export default function ScheduleCard({ today, days, events, note, onMark, onLoadDay, demo }) {
+export default function ScheduleCard({
+  today,
+  days,
+  events,
+  note,
+  onMark,
+  onLoadDay,
+  demo,
+  att,
+  target = 75,
+  remaining,
+}) {
   const { colors } = useThemeTokens();
   const [off, setOff] = useState(0);
   const [ask, setAsk] = useState(null);
@@ -339,6 +265,36 @@ export default function ScheduleCard({ today, days, events, note, onMark, onLoad
   useEffect(() => {
     loadRef.current = onLoadDay;
   });
+
+  const subjectById = useMemo(() => {
+    const m = {};
+    for (const s of att?.subjects || []) {
+      const k = String(s.id ?? s._id ?? s.subjectId?._id ?? s.subjectId?.id ?? s.subjectId ?? '');
+      if (k) m[k] = s;
+    }
+    return m;
+  }, [att]);
+
+  const remainingReady =
+    remaining?.status === 'ready' && Object.keys(remaining?.bySubject || {}).length > 0;
+
+  const adviceFor = useCallback(
+    (c) => {
+      if (!c || c.lock === 'official_cancellation' || c.lock === 'outside_range' || c.status === 'cancelled' || c.status === 'not_counted') {
+        return null;
+      }
+      const sid = String(c.subjectId ?? c.subject?.id ?? c.subject?._id ?? '');
+      const s =
+        (sid && subjectById[sid]) ||
+        (att?.subjects || []).find(
+          (x) => (x.code && c.code && x.code === c.code) || (x.name && c.name && x.name === c.name)
+        ) ||
+        (!att?.subjects?.length && att ? att : att ? { attended: 0, held: 0, target } : null);
+      const left = remainingReady && sid ? (remaining.bySubject[sid] ?? s?.left ?? 0) : (s?.left ?? null);
+      return adviceOf(s, target, c.attendanceUnits || 1, left);
+    },
+    [att, remaining?.bySubject, remainingReady, subjectById, target]
+  );
 
   const base = useMemo(() => {
     const d = local(today?.date || toIso(new Date()));
@@ -522,7 +478,19 @@ export default function ScheduleCard({ today, days, events, note, onMark, onLoad
             ))
           )
         ) : classes.length ? (
-          classes.map((c) => <ClassRow key={c.id} c={c} next={c.id === nextId} onPick={pick} onOpen={(x) => setDetailId(x.id)} readOnly={!isToday} />)
+          classes.map((c) => (
+            <AttendanceClassRow
+              key={c.id}
+              c={c}
+              future={off > 0}
+              readOnly={!isToday}
+              next={c.id === nextId}
+              onMark={pick}
+              onOpen={(x) => setDetailId(x.id)}
+              colors={colors}
+              advice={adviceFor(c)}
+            />
+          ))
         ) : (
           <Empty
             title={isToday ? 'No classes today' : `No classes ${off === 1 ? 'tomorrow' : 'on ' + dayName(iso, 'long')}`}
@@ -532,10 +500,10 @@ export default function ScheduleCard({ today, days, events, note, onMark, onLoad
       </View>
 
       <Text style={{ fontSize: 12, color: colors.muted }}>
-        {isToday ? (demo ? 'Tap ✓ ✕ or – to mark a class.' : 'Tap the same mark again to clear it.') : 'Marking opens on the day itself.'}
+        {isToday ? (demo ? 'Tap ✓, ✕ or shield to mark a class.' : 'Tap the same mark again to clear it.') : 'Marking opens on the day itself.'}
       </Text>
 
-      <DetailSheet c={detail} date={fmtLong(iso)} canMark={isToday} onPick={popPick} onClose={() => setDetailId(null)} />
+      <DetailSheet c={detail} date={fmtLong(iso)} canMark={isToday} onPick={popPick} onClose={() => setDetailId(null)} advice={detail ? adviceFor(detail) : null} />
 
       <CalendarSheet
         open={calOpen}

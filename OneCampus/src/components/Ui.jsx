@@ -27,11 +27,11 @@ import {
   Clock,
   Eye,
   EyeOff,
-  GraduationCap,
   Info,
   X,
 } from 'lucide-react-native';
 import { useThemeTokens } from '@/styles/darkTheme';
+import BrandLogo from '@/components/BrandLogo';
 
 const HAIR = StyleSheet.hairlineWidth;
 
@@ -146,7 +146,7 @@ export const ShimmerBar = ({ width = '100%', height = 12, radius = 8, delay = 0,
  * Designed animated page loader with sonar emblem, status copy, and optional preview skeletons.
  */
 export const PageSpinner = ({
-  label = 'Loading OneCampus',
+  label = 'Loading BitAttend',
   sub = 'Getting the latest updates ready…',
   compact = false,
   children,
@@ -217,15 +217,17 @@ export const PageSpinner = ({
             />
             <View
               style={{
-                width: 42,
-                height: 42,
-                borderRadius: 14,
-                backgroundColor: colors.accent,
+                width: 46,
+                height: 46,
+                borderRadius: 15,
+                borderWidth: 1.5,
+                borderColor: colors.brandLine || colors.line,
+                backgroundColor: colors.surface,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <GraduationCap size={20} color="#FFFFFF" strokeWidth={2.2} />
+              <BrandLogo size={42} radius={13} border={false} />
             </View>
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: 4 }}>

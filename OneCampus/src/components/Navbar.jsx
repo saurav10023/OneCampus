@@ -6,7 +6,6 @@ import {
   CalendarDays,
   CalendarRange,
   ChevronRight,
-  GraduationCap,
   Home,
   Layers,
   LayoutDashboard,
@@ -23,6 +22,7 @@ import {
 import { Link, useLocation, useNavigate } from '@/lib/router';
 import { useAuth } from '@/context/AuthContext';
 import { useThemeTokens } from '@/styles/darkTheme';
+import BrandLogo from '@/components/BrandLogo';
 import ThemeToggle, { useTheme } from './ThemeToggle';
 
 const NAV = [
@@ -44,19 +44,8 @@ const Brand = ({ onPress }) => {
   const { colors } = useThemeTokens();
   return (
     <Link to="/" onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <View
-        style={{
-          width: 34,
-          height: 34,
-          borderRadius: 10,
-          backgroundColor: colors.accent,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <GraduationCap size={18} color="#FFFFFF" strokeWidth={2.2} />
-      </View>
-      <Text style={{ fontSize: 18, fontWeight: '700', letterSpacing: -0.4, color: colors.ink }}>OneCampus</Text>
+      <BrandLogo size={34} />
+      <Text style={{ fontSize: 18, fontWeight: '700', letterSpacing: -0.4, color: colors.ink }}>BitAttend</Text>
     </Link>
   );
 };

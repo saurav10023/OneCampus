@@ -8,7 +8,7 @@ const ProtectedRoute = ({ roles, children }) => {
   const location = useLocation();
 
   if (loading) {
-    return <PageSpinner label="Restoring session" sub="Preparing your OneCampus workspace…" />;
+    return <PageSpinner label="Restoring session" sub="Preparing your BitAttend workspace…" />;
   }
 
   if (!user) {

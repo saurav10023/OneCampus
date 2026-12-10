@@ -1,8 +1,9 @@
 import React from 'react';
-import { StatusBar } from 'react-native';
+import { StatusBar, View } from 'react-native';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { ThemeProvider, useThemeTokens } from '@/styles/darkTheme';
 import { AuthProvider } from '@/context/AuthContext';
+import AppLaunchLoader from '@/components/AppLaunchLoader';
 import SrcApp from '@/App';
 
 const AppShell = () => {
@@ -14,7 +15,10 @@ const AppShell = () => {
         backgroundColor={colors.page}
       />
       <AuthProvider>
-        <SrcApp />
+        <View style={{ flex: 1 }}>
+          <SrcApp />
+          <AppLaunchLoader />
+        </View>
       </AuthProvider>
     </>
   );

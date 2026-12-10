@@ -11,7 +11,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUp, ArrowUpRight, GraduationCap } from "lucide-react";
+import { ArrowUp, ArrowUpRight } from "lucide-react";
+import BrandLogo from "./BrandLogo";
 import { useAuth } from "../context/AuthContext";
 
 /* ---------- CONFIG ---------- */
@@ -65,9 +66,9 @@ const COLUMNS = [
 ];
 
 const supportLinks = [
-  { href: waLink("Hi OneCampus, I need some help."), label: "Chat on WhatsApp", external: true },
+  { href: waLink("Hi BitAttend, I need some help."), label: "Chat on WhatsApp", external: true },
   {
-    href: waLink("Hi OneCampus, I want to report a problem.\n\nWhat happened:\nPage / screen:\nDevice and browser:"),
+    href: waLink("Hi BitAttend, I want to report a problem.\n\nWhat happened:\nPage / screen:\nDevice and browser:"),
     label: "Report a problem",
     external: true,
   },
@@ -193,11 +194,9 @@ const Footer = () => {
             <div className="grid gap-9 grid-cols-2 md:grid-cols-4 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
               {/* brand */}
               <div className="oc-f-rise col-span-2 md:col-span-4 lg:col-span-1 max-w-sm" style={{ "--i": 0 }}>
-                <Link to="/" aria-label="OneCampus home" className={`inline-flex items-center gap-2.5 rounded-xl ${FOCUS}`}>
-                  <span className="w-10 h-10 rounded-xl bg-[#4F46E5] flex items-center justify-center">
-                    <GraduationCap className="w-5 h-5 text-white" strokeWidth={2.2} aria-hidden="true" />
-                  </span>
-                  <span className="text-[20px] font-semibold tracking-tight text-[color:var(--ink)] leading-none">OneCampus</span>
+                <Link to="/" aria-label="BitAttend home" className={`inline-flex items-center gap-2.5 rounded-xl ${FOCUS}`}>
+                  <BrandLogo className="w-10 h-10 rounded-xl" />
+                  <span className="text-[20px] font-semibold tracking-tight text-[color:var(--ink)] leading-none">BitAttend</span>
                 </Link>
 
                 <p className="text-[14px] leading-relaxed text-[color:var(--muted)] mt-4">
@@ -206,7 +205,7 @@ const Footer = () => {
 
                 <div className="flex flex-wrap items-center gap-2 mt-5">
                   <a
-                    href={waLink("Hi OneCampus, I need some help.")}
+                    href={waLink("Hi BitAttend, I need some help.")}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={`Chat on WhatsApp at ${WHATSAPP_DISPLAY}`}
@@ -250,7 +249,7 @@ const Footer = () => {
             {/* bottom bar */}
             <div className="flex flex-col-reverse items-center gap-4 mt-9 pt-5 border-t border-[color:var(--line-soft)] sm:flex-row sm:justify-between">
               <p className="text-[12.5px] text-[color:var(--muted)] text-center sm:text-left">
-                &copy; {year} OneCampus. Built for students, by students.
+                &copy; {year} BitAttend. Built for students, by students.
               </p>
 
               <button

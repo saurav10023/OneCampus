@@ -8,10 +8,12 @@ import {
   CalendarRange,
   History,
   ImagePlus,
-  Layers,
+  Lock,
+  MoreHorizontal,
   Pencil,
   Rocket,
   Undo2,
+  X,
 } from 'lucide-react-native';
 import { officialSchedulesApi, scheduleRolesApi, errMsg, toDateInput } from '@/api/endpoints';
 import { fromApiGroups, cleanGroups } from '@/lib/groups';
@@ -31,10 +33,10 @@ import HistoryPanel from './cr/HistoryPanel';
 import { useThemeTokens } from '@/styles/darkTheme';
 
 const TABS = [
-  { key: 'subjects', label: 'Subjects', short: 'Subjects', icon: BookOpen },
-  { key: 'rules', label: 'Weekly and makeup classes', short: 'Weekly', icon: CalendarClock },
-  { key: 'items', label: 'Exams, holidays and cancellations', short: 'Calendar', icon: CalendarRange },
-  { key: 'history', label: 'History', short: 'History', icon: History },
+  { key: 'subjects', short: 'Subjects', icon: BookOpen },
+  { key: 'rules', short: 'Weekly', icon: CalendarClock },
+  { key: 'items', short: 'Calendar', icon: CalendarRange },
+  { key: 'history', short: 'History', icon: History },
 ];
 
 const tone = { published: 'green', draft: 'amber', archived: 'neutral' };
@@ -61,26 +63,9 @@ const LIFECYCLE = {
   },
 };
 
-const Fact = ({ icon: Icon, label, children, colors }) => (
-  <View style={[styles.factBox, { backgroundColor: colors.inset }]}>
-    <View style={styles.factTop}>
-      <Icon size={13} color={colors.muted} />
-      <Text style={[styles.factLabel, { color: colors.muted }]}>{label}</Text>
-    </View>
-    <Text style={[styles.factValue, { color: colors.ink }]}>{children}</Text>
-  </View>
-);
-
+/* Equal-width segmented control: fits any phone, no sideways scrolling */
 const SectionTabs = ({ value, onChange, colors }) => (
-  <ScrollView
-    horizontal
-    showsHorizontalScrollIndicator={false}
-    style={{ marginBottom: 14 }}
-    contentContainerStyle={[
-      styles.tabsTrack,
-      { backgroundColor: colors.inset, borderColor: colors.line },
-    ]}
-  >
+  <View style={[styles.tabsTrack, { backgroundColor: colors.inset, borderColor: colors.line }]}>
     {TABS.map(({ key, short, icon: Icon }) => {
       const on = value === key;
       return (
@@ -90,12 +75,29 @@ const SectionTabs = ({ value, onChange, colors }) => (
           activeOpacity={0.75}
           style={[styles.tabPill, on ? { backgroundColor: colors.accent } : null]}
         >
-          <Icon size={16} color={on ? '#FFFFFF' : colors.body} />
-          <Text style={[styles.tabText, { color: on ? '#FFFFFF' : colors.body }]}>{short}</Text>
+          <Icon size={15} color={on ? '#FFFFFF' : colors.body} />
+          <Text
+            numberOfLines={1}
+            style={[styles.tabText, { color: on ? '#FFFFFF' : colors.body }]}
+          >
+            {short}
+          </Text>
         </TouchableOpacity>
       );
     })}
-  </ScrollView>
+  </View>
+);
+
+const MenuItem = ({ icon: Icon, label, onPress, color, last, colors, children }) => (
+  <TouchableOpacity
+    onPress={onPress}
+    activeOpacity={0.7}
+    style={[styles.menuItem, !last && { borderBottomWidth: 1, borderBottomColor: colors.lineSoft || colors.line }]}
+  >
+    <Icon size={16} color={color} />
+    <Text style={[styles.menuText, { color }]}>{label}</Text>
+    {children}
+  </TouchableOpacity>
 );
 
 const CRSchedule = () => {
@@ -108,6 +110,7 @@ const CRSchedule = () => {
   const [error, setError] = useState('');
   const [tab, setTab] = useState('subjects');
   const [version, setVersion] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const [importOpen, setImportOpen] = useState(false);
   const [importKey, setImportKey] = useState(0);
@@ -160,6 +163,7 @@ const CRSchedule = () => {
   const changed = () => setVersion((v) => v + 1);
 
   const openLife = (kind) => {
+    setMenuOpen(false);
     setLifeError('');
     setLife(kind);
   };
@@ -182,6 +186,7 @@ const CRSchedule = () => {
   };
 
   const openEdit = () => {
+    setMenuOpen(false);
     const f = {
       semesterStart: toDateInput(schedule.semesterStart),
       semesterEnd: toDateInput(schedule.semesterEnd),
@@ -258,7 +263,9 @@ const CRSchedule = () => {
         <Alert type="error">{error || "We couldn't find this schedule."}</Alert>
         <Link to="/cr-studio" style={styles.backRow}>
           <ArrowLeft size={15} color={colors.accent} />
-          <Text style={[styles.backAccent, { color: colors.accent }]}>Back to CR Studio</Text>
+          <Text style={[styles.backText, { color: colors.accent, fontWeight: '600' }]}>
+            Back to CR Studio
+          </Text>
         </Link>
       </View>
     );
@@ -268,85 +275,127 @@ const CRSchedule = () => {
   const published = schedule.status === 'published';
   const lifeCfg = life ? LIFECYCLE[life] : {};
   const groupList = Array.isArray(schedule.groups) ? schedule.groups : [];
-  const semesterText = [schedule.semesterLabel, schedule.academicYear].filter(Boolean).join(' · ');
+  const title =
+    [schedule.branch, schedule.section && `Section ${schedule.section}`].filter(Boolean).join(' ') ||
+    'Schedule';
+  const subline = [schedule.semesterLabel, schedule.academicYear, schedule.college]
+    .filter(Boolean)
+    .join(' · ');
+  const byline = schedule.createdByName
+    ? `By ${schedule.mine ? 'you' : schedule.createdByName}`
+    : '';
 
   return (
     <View style={styles.page}>
       <Link to="/cr-studio" style={styles.backRow}>
-        <ArrowLeft size={15} color={colors.muted} />
-        <Text style={[styles.backMuted, { color: colors.muted }]}>CR Studio</Text>
+        <ArrowLeft size={16} color={colors.muted} />
+        <Text style={[styles.backText, { color: colors.muted }]}>CR Studio</Text>
       </Link>
 
       <Card style={styles.headerCard}>
         <View style={styles.titleRow}>
-          <Text style={[styles.title, { color: colors.ink }]}>
-            {[schedule.branch, schedule.section && `Section ${schedule.section}`]
-              .filter(Boolean)
-              .join(' ') || 'Schedule'}
+          <Text style={[styles.title, { color: colors.ink }]} numberOfLines={1}>
+            {title}
           </Text>
           <Badge tone={tone[schedule.status] || 'neutral'}>
             {statusText[schedule.status] || schedule.status}
           </Badge>
         </View>
 
-        <View style={styles.metaRow}>
-          <Text style={[styles.metaText, { color: colors.muted }]}>
-            {[
-              schedule.college,
-              semesterText,
-              `${fmtDate(schedule.semesterStart)} to ${fmtDate(schedule.semesterEnd)}`,
-              schedule.createdByName ? `by ${schedule.mine ? 'you' : schedule.createdByName}` : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </Text>
-          {groupList.map((g, i) => (
-            <Badge key={g.key || i} tone="brand">
-              {g.label || g.key}
-            </Badge>
-          ))}
-        </View>
+        <Text style={[styles.subline, { color: colors.body }]} numberOfLines={2}>
+          {subline}
+        </Text>
 
-        {!archived ? (
-          <View style={styles.actionRow}>
-            {published ? (
-              <Button variant="glass" size="sm" onPress={() => openLife('unpublish')}>
-                <Undo2 size={14} color={colors.ink} />
-                <Text style={{ color: colors.ink, fontSize: 13, fontWeight: '600' }}>
-                  Move to draft
-                </Text>
-              </Button>
-            ) : (
-              <Button size="sm" onPress={() => openLife('publish')}>
-                <Rocket size={14} color="#FFFFFF" />
-                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>Publish</Text>
-              </Button>
-            )}
-            <Button variant="glass" size="sm" onPress={openEdit}>
-              <Pencil size={14} color={colors.ink} />
-              <Text style={{ color: colors.ink, fontSize: 13, fontWeight: '600' }}>Edit</Text>
-            </Button>
-            <Button variant="glass" size="sm" onPress={() => setImportOpen(true)}>
-              <ImagePlus size={14} color={colors.ink} />
-              <Text style={{ color: colors.ink, fontSize: 13, fontWeight: '600' }}>Import images</Text>
-              <BetaBadge />
-            </Button>
-            <Button variant="ghost" size="sm" onPress={() => openLife('archive')}>
-              <Archive size={14} color={colors.body} />
-              <Text style={{ color: colors.body, fontSize: 13, fontWeight: '600' }}>Archive</Text>
-            </Button>
+        {groupList.length > 0 ? (
+          <View style={styles.groupsRow}>
+            {groupList.map((g, i) => (
+              <Badge key={g.key || i} tone="brand">
+                {g.label || g.key}
+              </Badge>
+            ))}
           </View>
         ) : null}
 
-        <View style={{ marginTop: 12 }}>
+        <View style={styles.meterWrap}>
           <SemesterMeter start={schedule.semesterStart} end={schedule.semesterEnd} />
         </View>
+        <View style={styles.footRow}>
+          <Text style={[styles.footText, { color: colors.muted }]} numberOfLines={1}>
+            {fmtDate(schedule.semesterStart)} – {fmtDate(schedule.semesterEnd)}
+          </Text>
+          {byline ? (
+            <Text style={[styles.footText, { color: colors.muted }]} numberOfLines={1}>
+              {byline}
+            </Text>
+          ) : null}
+        </View>
 
-        {archived ? (
+        {!archived ? (
+          <>
+            <View style={styles.actionRow}>
+              {published ? (
+                <Button variant="glass" size="sm" onPress={() => openLife('unpublish')} style={{ flex: 1 }}>
+                  <Undo2 size={14} color={colors.ink} />
+                  <Text style={{ color: colors.ink, fontSize: 13, fontWeight: '600' }}>
+                    Move to draft
+                  </Text>
+                </Button>
+              ) : (
+                <Button size="sm" onPress={() => openLife('publish')} style={{ flex: 1 }}>
+                  <Rocket size={14} color="#FFFFFF" />
+                  <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>Publish</Text>
+                </Button>
+              )}
+              <TouchableOpacity
+                onPress={() => setMenuOpen((v) => !v)}
+                activeOpacity={0.75}
+                style={[
+                  styles.moreBtn,
+                  {
+                    backgroundColor: menuOpen ? colors.brandBg : colors.surface,
+                    borderColor: menuOpen ? colors.accent : colors.line,
+                  },
+                ]}
+              >
+                {menuOpen ? (
+                  <X size={17} color={colors.accent} />
+                ) : (
+                  <MoreHorizontal size={17} color={colors.ink} />
+                )}
+              </TouchableOpacity>
+            </View>
+
+            {menuOpen ? (
+              <View style={[styles.menu, { backgroundColor: colors.inset, borderColor: colors.line }]}>
+                <MenuItem icon={Pencil} label="Edit dates and groups" onPress={openEdit} color={colors.ink} colors={colors} />
+                <MenuItem
+                  icon={ImagePlus}
+                  label="Import from images"
+                  onPress={() => {
+                    setMenuOpen(false);
+                    setImportOpen(true);
+                  }}
+                  color={colors.ink}
+                  colors={colors}
+                >
+                  <BetaBadge />
+                </MenuItem>
+                <MenuItem
+                  icon={Archive}
+                  label="Archive schedule"
+                  onPress={() => openLife('archive')}
+                  color="#DC2626"
+                  colors={colors}
+                  last
+                />
+              </View>
+            ) : null}
+          </>
+        ) : (
           <Alert type="warning" style={{ marginTop: 12 }}>
             This schedule is archived and read-only.
           </Alert>
-        ) : null}
+        )}
       </Card>
 
       {error ? <Alert type="error" style={{ marginBottom: 12 }}>{error}</Alert> : null}
@@ -412,23 +461,19 @@ const CRSchedule = () => {
         dirty={dirty}
         error={formError}
       >
-        <Alert type="info">
-          The college, academic year, semester, branch and section decide which CRs and students can see this schedule, so they can't be changed here. You can change the semester dates and groups. If the class details are wrong, archive this schedule and create a new one.
-        </Alert>
-
-        <View style={styles.factsGrid}>
-          <Fact icon={BookOpen} label="Academic year" colors={colors}>
-            {schedule.academicYear || '-'}
-          </Fact>
-          <Fact icon={BookOpen} label="Semester" colors={colors}>
-            {schedule.semesterLabel || '-'}
-          </Fact>
-          <Fact icon={Layers} label="Branch" colors={colors}>
-            {schedule.branch || '-'}
-          </Fact>
-          <Fact icon={Layers} label="Section" colors={colors}>
-            {schedule.section || '-'}
-          </Fact>
+        <View style={[styles.lockBox, { backgroundColor: colors.inset }]}>
+          <Lock size={14} color={colors.muted} style={{ marginTop: 2 }} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.lockTitle, { color: colors.ink }]}>
+              {[schedule.academicYear, schedule.semesterLabel, schedule.branch, schedule.section && `Section ${schedule.section}`]
+                .filter(Boolean)
+                .join(' · ') || '-'}
+            </Text>
+            <Text style={[styles.lockText, { color: colors.muted }]}>
+              Class details decide who can see this schedule, so they can't be changed. If they are
+              wrong, archive this schedule and create a new one.
+            </Text>
+          </View>
         </View>
 
         <View style={styles.row2}>
@@ -476,104 +521,80 @@ const CRSchedule = () => {
 const styles = StyleSheet.create({
   page: {
     width: '100%',
-    maxWidth: 960,
+    maxWidth: 720,
     alignSelf: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 18,
+    paddingTop: 12,
+    paddingBottom: 28,
   },
   backRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 10,
+    marginBottom: 8,
     paddingVertical: 4,
+    alignSelf: 'flex-start',
   },
-  backMuted: {
-    fontSize: 13.5,
-    fontWeight: '500',
-  },
-  backAccent: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  headerCard: {
-    padding: 16,
-    marginBottom: 14,
-  },
-  titleRow: {
+  backText: { fontSize: 13.5, fontWeight: '500' },
+
+  headerCard: { padding: 14, marginBottom: 12 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  title: { flex: 1, fontSize: 22, fontWeight: '800', letterSpacing: -0.3 },
+  subline: { fontSize: 13, lineHeight: 18, marginTop: 4 },
+  groupsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  meterWrap: { marginTop: 12 },
+  footRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 8,
   },
-  title: {
-    fontSize: 23,
-    fontWeight: '700',
-  },
-  metaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  footText: { fontSize: 12, flexShrink: 1 },
+
+  actionRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
+  moreBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 999,
+    borderWidth: 1,
     alignItems: 'center',
-    gap: 6,
-    marginTop: 6,
+    justifyContent: 'center',
   },
-  metaText: {
-    fontSize: 12.5,
-    lineHeight: 18,
-  },
-  actionRow: {
+  menu: { marginTop: 10, borderRadius: 12, borderWidth: 1, overflow: 'hidden' },
+  menuItem: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 12,
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
   },
+  menuText: { fontSize: 14, fontWeight: '600', flex: 1 },
+
   tabsTrack: {
     flexDirection: 'row',
     gap: 4,
     padding: 4,
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
+    marginBottom: 12,
   },
   tabPill: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    height: 40,
-    paddingHorizontal: 13,
-    borderRadius: 12,
-  },
-  tabText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  factsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  factBox: {
-    width: '48.6%',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  factTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
+    height: 36,
+    paddingHorizontal: 6,
+    borderRadius: 10,
   },
-  factLabel: {
-    fontSize: 12,
-  },
-  factValue: {
-    fontSize: 14,
-    fontWeight: '700',
-    marginTop: 4,
-  },
-  row2: {
-    flexDirection: 'row',
-    gap: 10,
-  },
+  tabText: { fontSize: 12.5, fontWeight: '600' },
+
+  lockBox: { flexDirection: 'row', gap: 10, borderRadius: 12, padding: 12 },
+  lockTitle: { fontSize: 13.5, fontWeight: '700' },
+  lockText: { fontSize: 12.5, lineHeight: 18, marginTop: 3 },
+  row2: { flexDirection: 'row', gap: 10 },
 });
 
 export default CRSchedule;

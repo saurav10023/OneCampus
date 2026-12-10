@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { CalendarPlus, ChevronDown, ChevronUp, Plus, X } from 'lucide-react-native';
+import { CalendarPlus, ChevronDown, Plus, X } from 'lucide-react-native';
 import { officialSchedulesApi, errMsg, toDateInput } from '@/api/endpoints';
 import { WEEKDAYS } from '@/lib/dates';
 import { isWithdrawn } from '@/lib/prompt';
@@ -53,32 +53,36 @@ const plusHour = (t) => {
     : `${String(h + 1).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 };
 
-const Row = ({ r, name, readOnly, showDate, onEdit, onToggle, colors }) => {
+/* A class row: time on the left, details on the right, hairline between rows */
+const Row = ({ r, name, readOnly, showDate, onEdit, onToggle, colors, first }) => {
   const w = isWithdrawn(r);
   const meta = [showDate && fmtDate(r.effectiveStartDate), r.room, r.professor].filter(Boolean);
   return (
     <View
       style={[
         styles.rowBox,
-        { backgroundColor: colors.inset },
-        w ? { opacity: 0.6 } : null,
+        !first && { borderTopWidth: 1, borderTopColor: colors.lineSoft || colors.line },
+        w ? { opacity: 0.55 } : null,
       ]}
     >
       <View style={styles.timeCol}>
         <Text style={[styles.startTime, { color: colors.ink }]}>{r.startTime}</Text>
         <Text style={[styles.endTime, { color: colors.muted }]}>{r.endTime}</Text>
       </View>
-      <View style={[styles.sep, { backgroundColor: colors.line }]} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <View style={styles.titleRow}>
-          <Text style={[styles.rowName, { color: colors.ink }]}>{name}</Text>
+        <Text style={[styles.rowName, { color: colors.ink }]} numberOfLines={1}>
+          {name}
+        </Text>
+        <View style={styles.tagsRow}>
           {r.classType ? <Badge>{r.classType}</Badge> : null}
           {r.group ? <Badge tone="brand">{r.group}</Badge> : null}
           {w ? <Badge tone="amber">Withdrawn</Badge> : null}
+          {meta.length > 0 ? (
+            <Text style={[styles.rowMeta, { color: colors.muted }]} numberOfLines={1}>
+              {meta.join(' · ')}
+            </Text>
+          ) : null}
         </View>
-        {meta.length > 0 ? (
-          <Text style={[styles.rowMeta, { color: colors.muted }]}>{meta.join(' · ')}</Text>
-        ) : null}
       </View>
       {!readOnly ? (
         <RowActions withdrawn={w} onEdit={() => onEdit(r)} onToggle={() => onToggle(r)} />
@@ -91,31 +95,24 @@ const DayGroup = ({ title, count, shorts, today, open, onToggle, children, color
   <Card style={styles.dayCard}>
     <TouchableOpacity onPress={onToggle} activeOpacity={0.75} style={styles.dayTrigger}>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <View style={styles.titleRow}>
+        <View style={styles.dayTitleRow}>
           <Text style={[styles.dayTitle, { color: colors.ink }]}>{title}</Text>
           {today ? <Badge tone="green">Today</Badge> : null}
-          <Text style={[styles.dayCount, { color: colors.muted }]}>
-            {count} class{count === 1 ? '' : 'es'}
-          </Text>
+          <Text style={[styles.dayCount, { color: colors.muted }]}>{count}</Text>
         </View>
-        {shorts.length > 0 ? (
-          <View style={styles.shortsRow}>
-            {shorts.slice(0, 6).map((x) => (
-              <Badge key={x} tone="brand">
-                {x}
-              </Badge>
-            ))}
-            {shorts.length > 6 ? <Badge>+{shorts.length - 6}</Badge> : null}
-          </View>
+        {!open && shorts.length > 0 ? (
+          <Text style={[styles.dayShorts, { color: colors.muted }]} numberOfLines={1}>
+            {shorts.join(' · ')}
+          </Text>
         ) : null}
       </View>
-      {open ? (
-        <ChevronUp size={18} color={colors.faint} />
-      ) : (
+      <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
         <ChevronDown size={18} color={colors.faint} />
-      )}
+      </View>
     </TouchableOpacity>
-    {open ? <View style={styles.dayBody}>{children}</View> : null}
+    {open ? (
+      <View style={[styles.dayBody, { borderTopColor: colors.lineSoft || colors.line }]}>{children}</View>
+    ) : null}
   </Card>
 );
 
@@ -405,24 +402,31 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
   const setAll = (v) => setOpenDays(Object.fromEntries(groupsList.map((g) => [g.key, v])));
 
   return (
-    <View style={{ gap: 14 }}>
+    <View style={{ gap: 12 }}>
       <View style={styles.topRow}>
         <Text style={[styles.countText, { color: colors.muted }]}>
           {weekly.length} weekly · {makeups.length} makeup
         </Text>
-        {!readOnly ? (
-          <Button size="sm" onPress={() => open(null)} disabled={subjects.length === 0}>
-            <CalendarPlus size={15} color="#FFFFFF" />
-            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>Add class</Text>
-          </Button>
-        ) : null}
+        <View style={styles.topActions}>
+          {groupsList.length > 1 ? (
+            <TouchableOpacity onPress={() => setAll(!allOpen)} hitSlop={8}>
+              <Text style={[styles.expandText, { color: colors.accent }]}>
+                {allOpen ? 'Collapse' : 'Expand'}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+          {!readOnly ? (
+            <Button size="sm" onPress={() => open(null)} disabled={subjects.length === 0}>
+              <Plus size={15} color="#FFFFFF" />
+              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>Add</Text>
+            </Button>
+          ) : null}
+        </View>
       </View>
 
       {error ? <Alert type="error">{error}</Alert> : null}
       {subjects.length === 0 && !readOnly ? (
-        <Alert type="warning">
-          Add an official subject first. Classes are attached to subjects.
-        </Alert>
+        <Alert type="warning">Add a subject first. Classes are attached to subjects.</Alert>
       ) : null}
 
       {rules.length === 0 ? (
@@ -433,14 +437,6 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
         />
       ) : (
         <View style={{ gap: 10 }}>
-          {groupsList.length > 1 ? (
-            <TouchableOpacity onPress={() => setAll(!allOpen)} style={styles.expandBtn}>
-              <Text style={[styles.expandText, { color: colors.accent }]}>
-                {allOpen ? 'Collapse all' : 'Expand all'}
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-
           {groupsList.map((g) => (
             <DayGroup
               key={g.key}
@@ -452,7 +448,7 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
               onToggle={() => toggleDay(g.key)}
               colors={colors}
             >
-              {g.rows.map((r) => (
+              {g.rows.map((r, i) => (
                 <Row
                   key={idOf(r)}
                   r={r}
@@ -462,6 +458,7 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
                   onEdit={open}
                   onToggle={toggle}
                   colors={colors}
+                  first={i === 0}
                 />
               ))}
             </DayGroup>
@@ -555,9 +552,7 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
               creating ? (
                 <TouchableOpacity onPress={addSlot} style={styles.addSlotBtn}>
                   <Plus size={14} color={colors.accent} />
-                  <Text style={[styles.addSlotText, { color: colors.accent }]}>
-                    Add another slot
-                  </Text>
+                  <Text style={[styles.addSlotText, { color: colors.accent }]}>Add another slot</Text>
                 </TouchableOpacity>
               ) : null
             }
@@ -658,11 +653,7 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
           </View>
         </View>
 
-        <Field
-          label="Note for the history (optional)"
-          value={form.note}
-          onChangeText={set('note')}
-        />
+        <Field label="Note for the history (optional)" value={form.note} onChangeText={set('note')} />
       </FormModal>
 
       {noteDialog}
@@ -673,27 +664,15 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
 const styles = StyleSheet.create({
   topRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
-  countText: {
-    fontSize: 13.5,
-  },
-  expandBtn: {
-    alignSelf: 'flex-end',
-    paddingVertical: 4,
-    paddingHorizontal: 6,
-  },
-  expandText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  dayCard: {
-    padding: 0,
-    overflow: 'hidden',
-  },
+  countText: { fontSize: 13 },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  expandText: { fontSize: 13, fontWeight: '600' },
+
+  dayCard: { padding: 0, overflow: 'hidden' },
   dayTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -701,91 +680,43 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 13,
   },
-  dayTitle: {
-    fontSize: 15.5,
-    fontWeight: '700',
-  },
-  dayCount: {
-    fontSize: 12.5,
-  },
-  shortsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 5,
-    marginTop: 6,
-  },
-  dayBody: {
-    paddingHorizontal: 12,
-    paddingBottom: 12,
-    gap: 8,
-  },
+  dayTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dayTitle: { fontSize: 15.5, fontWeight: '700' },
+  dayCount: { fontSize: 12.5 },
+  dayShorts: { fontSize: 12.5, marginTop: 3 },
+  dayBody: { borderTopWidth: 1, paddingHorizontal: 14 },
+
   rowBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
+    gap: 12,
+    paddingVertical: 11,
   },
-  timeCol: {
-    width: 48,
-    alignItems: 'center',
-  },
-  startTime: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  endTime: {
-    fontSize: 11.5,
-  },
-  sep: {
-    width: 1,
-    alignSelf: 'stretch',
-  },
-  titleRow: {
+  timeCol: { width: 44 },
+  startTime: { fontSize: 13, fontWeight: '700' },
+  endTime: { fontSize: 11.5, marginTop: 1 },
+  rowName: { fontSize: 14.5, fontWeight: '600' },
+  tagsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: 6,
+    marginTop: 4,
   },
-  rowName: {
-    fontSize: 14.5,
-    fontWeight: '600',
-  },
-  rowMeta: {
-    fontSize: 12,
-    marginTop: 3,
-  },
-  row2: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  addSlotBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  addSlotText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  slotBox: {
-    borderRadius: 12,
-    padding: 12,
-  },
+  rowMeta: { fontSize: 12, flexShrink: 1 },
+
+  row2: { flexDirection: 'row', gap: 10 },
+  addSlotBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  addSlotText: { fontSize: 13, fontWeight: '600' },
+  slotBox: { borderRadius: 12, padding: 12 },
   slotHdr: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 8,
   },
-  slotTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  removeBtn: {
-    padding: 4,
-  },
+  slotTitle: { fontSize: 13, fontWeight: '600' },
+  removeBtn: { padding: 4 },
 });
 
 export default OfficialRules;

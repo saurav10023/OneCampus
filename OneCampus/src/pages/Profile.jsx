@@ -449,7 +449,7 @@ const Profile = () => {
             <SectionHead
               icon={UserRound}
               title="Personal details"
-              sub="How you appear in OneCampus"
+              sub="How you appear in BitAttend"
               colors={colors}
               right={
                 dirty ? (

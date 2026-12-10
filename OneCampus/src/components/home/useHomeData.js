@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { homeApi, normOcc, normEvent, normAttendance, msg } from '@/api/home';
 import { occurrencesApi, resolveActiveSetup } from '@/api/endpoints';
+import { shiftCounts, statusDelta } from '@/lib/attendance';
 import { toIso, addDays, pad } from './Shared';
 
 const mergeDays = (...lists) => {
@@ -268,17 +269,39 @@ export const useLive = (enabled) => {
     return got.find((d) => d.date === date);
   }, []);
 
-  const patch = (id, status) =>
-    setSt((p) => ({
-      ...p,
-      vm: { ...p.vm, today: { ...p.vm.today, classes: p.vm.today.classes.map((c) => (c.id === id ? { ...c, status } : c)) } },
-    }));
+  const patch = (id, status, c, dAtt = 0, dHeld = 0) =>
+    setSt((p) => {
+      if (!p.vm) return p;
+      const nextClasses = p.vm.today.classes.map((x) => (x.id === id ? { ...x, status } : x));
+      let nextAtt = p.vm.att;
+      if (nextAtt && (dAtt || dHeld) && c) {
+        const sid = String(c.subjectId ?? '');
+        const nextBase = shiftCounts(nextAtt, dAtt, dHeld);
+        nextAtt = {
+          ...nextBase,
+          subjects: (nextAtt.subjects || []).map((s) => {
+            const match =
+              (sid && String(s.id ?? s._id ?? '') === sid) ||
+              (s.code && c.code && s.code === c.code) ||
+              (s.name && c.name && s.name === c.name);
+            return match ? shiftCounts(s, dAtt, dHeld) : s;
+          }),
+        };
+      }
+      return {
+        ...p,
+        vm: { ...p.vm, today: { ...p.vm.today, classes: nextClasses }, att: nextAtt },
+      };
+    });
 
   const mark = async (c, status, override = false) => {
     const sid = st.vm.setup._id;
-    const clearing = c.status === status;
+    const prevStatus = c.status || 'pending';
+    const clearing = prevStatus === status;
+    const nextStatus = clearing ? 'pending' : status;
+    const { dAtt, dHeld } = statusDelta(prevStatus, nextStatus, c.attendanceUnits || 1);
     setNote('');
-    patch(c.id, clearing ? 'pending' : status);
+    patch(c.id, nextStatus, c, dAtt, dHeld);
     try {
       await (clearing ? homeApi.clear(sid, c.id) : homeApi.mark(sid, c.id, status, override));
       const [a, w] = await Promise.all([homeApi.attendance(sid), homeApi.week(sid).catch(() => null)]);
@@ -292,7 +315,7 @@ export const useLive = (enabled) => {
         },
       }));
     } catch (e) {
-      patch(c.id, c.status);
+      patch(c.id, prevStatus, c, -dAtt, -dHeld);
       setNote(msg(e));
     }
   };

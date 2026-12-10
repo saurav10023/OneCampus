@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, Check, Clock, MapPin, Sparkles } from "lucide-react";
 import { cx } from "../Ui";
+import BrandLogo from "../BrandLogo";
 import { ROUTES } from "./Shared";
 
 const perks = ["Works on phone and laptop", "Holidays handled for you", "Syncs with your CR"];
@@ -44,9 +45,15 @@ export default function LandingHero() {
   return (
     <section className="w-full min-w-0 grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] gap-10 lg:gap-14 items-center pt-2 sm:pt-8 lg:pt-12">
       <div className="text-center lg:text-left">
-        <p className="inline-flex items-center rounded-full lq-btn px-3.5 py-1.5 text-[12.5px] font-medium text-[color:var(--accent-soft)]">
-          Built for college timetables
-        </p>
+        <div className="inline-flex flex-wrap items-center justify-center lg:justify-start gap-2.5">
+          <span className="inline-flex items-center gap-2 rounded-full lq-btn pl-1.5 pr-3 py-1">
+            <BrandLogo className="w-6 h-6 rounded-lg" />
+            <span className="text-[13px] font-semibold tracking-tight text-[color:var(--ink)]">BitAttend</span>
+          </span>
+          <p className="inline-flex items-center rounded-full lq-btn px-3.5 py-1.5 text-[12.5px] font-medium text-[color:var(--accent-soft)]">
+            Built for college timetables
+          </p>
+        </div>
         <h1 className="hm-rise text-[34px] min-[380px]:text-[38px] sm:text-[50px] xl:text-[56px] font-semibold tracking-[-0.03em] leading-[1.08] text-[color:var(--ink)] mt-4">
           Know what's next, and whether you can skip it.
         </h1>

@@ -3,6 +3,7 @@ import { LayoutAnimation, Platform, Pressable, StyleSheet, Text, UIManager, View
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Minus, ShieldCheck, X, XCircle } from 'lucide-react-native';
 import { Card, CtaLink, Pill, ROUTES } from './Shared';
 import { useThemeTokens } from '@/styles/darkTheme';
+import BrandLogo from '@/components/BrandLogo';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -260,7 +261,13 @@ export default function LandingHero() {
   return (
     <View style={{ gap: 22, paddingTop: 4 }}>
       <View style={{ gap: 12 }}>
-        <Pill bg={colors.brandBg} fg={colors.brandFg}>Built for college timetables</Pill>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <BrandLogo size={32} />
+            <Text style={{ fontSize: 16, fontWeight: '800', letterSpacing: -0.4, color: colors.ink }}>BitAttend</Text>
+          </View>
+          <Pill bg={colors.brandBg} fg={colors.brandFg}>Built for college timetables</Pill>
+        </View>
         <Text style={{ fontSize: 30, fontWeight: '800', letterSpacing: -0.9, lineHeight: 35, color: colors.ink }}>
           Know what's next, and whether you can skip it.
         </Text>

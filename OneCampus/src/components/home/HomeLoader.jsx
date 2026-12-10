@@ -1,8 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
-import { CalendarClock, GraduationCap, Sparkles } from 'lucide-react-native';
+import { CalendarClock, Sparkles } from 'lucide-react-native';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { LoadingDots, ShimmerBar } from '@/components/Ui';
+import BrandLogo from '@/components/BrandLogo';
 import { Card } from './Shared';
 
 const HAIR = StyleSheet.hairlineWidth;
@@ -65,7 +66,7 @@ const HomeLoader = ({ mode = 'home' }) => {
     };
   }, [breathe, ring1, ring2, sweep]);
 
-  const title = mode === 'session' ? 'Restoring your OneCampus session' : phaseLabel();
+  const title = mode === 'session' ? 'Restoring your BitAttend session' : phaseLabel();
   const subtitle =
     mode === 'session'
       ? 'Verifying credentials and active semester setup…'
@@ -119,19 +120,20 @@ const HomeLoader = ({ mode = 'home' }) => {
               style={[
                 s.emblem,
                 {
-                  backgroundColor: colors.accent,
+                  backgroundColor: colors.surface,
+                  borderColor: colors.brandLine || colors.line,
                   transform: [{ scale: breathe.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.05] }) }],
                 },
               ]}
             >
-              <GraduationCap size={22} color="#FFFFFF" strokeWidth={2.2} />
+              <BrandLogo size={46} radius={14} border={false} />
             </Animated.View>
           </View>
 
           <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
             <View style={[s.livePill, { backgroundColor: colors.brandBg }]}>
               <Sparkles size={11} color={colors.accent} />
-              <Text style={[s.liveText, { color: colors.brandFg }]}>ONECAMPUS LIVE</Text>
+              <Text style={[s.liveText, { color: colors.brandFg }]}>BITATTEND LIVE</Text>
             </View>
             <View style={s.titleRow}>
               <Text style={[s.title, { color: colors.ink }]} numberOfLines={1}>
@@ -229,15 +231,16 @@ const s = StyleSheet.create({
   emblemStage: { width: 58, height: 58, alignItems: 'center', justifyContent: 'center' },
   haloRing: {
     position: 'absolute',
-    width: 48,
-    height: 48,
+    width: 52,
+    height: 52,
     borderRadius: 18,
     borderWidth: 1.5,
   },
   emblem: {
-    width: 46,
-    height: 46,
-    borderRadius: 15,
+    width: 50,
+    height: 50,
+    borderRadius: 16,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },

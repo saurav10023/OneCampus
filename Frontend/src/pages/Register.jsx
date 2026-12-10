@@ -5,7 +5,6 @@ import {
   AtSign,
   BookOpen,
   Building2,
-  CalendarCheck,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -21,6 +20,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { Alert, Button, Card, cx } from "../components/Ui";
+import BrandLogo from "../components/BrandLogo";
 import { errMsg } from "../api/endpoints";
 import "../styles/tones";
 
@@ -384,7 +384,7 @@ const Register = () => {
         >
           {/* brand side: desktop only */}
           <section className="hidden lg:flex flex-col items-start max-w-[520px] lg:sticky lg:top-28 rg-up">
-            <Eyebrow>Join OneCampus</Eyebrow>
+            <Eyebrow>Join BitAttend</Eyebrow>
             <h2 className="mt-6 xl:mt-8 text-[clamp(32px,min(4vw,6vh),52px)] leading-[1.08] font-semibold tracking-[-0.03em] text-[color:var(--ink)]">
               Join your class in about a minute.
             </h2>
@@ -425,13 +425,11 @@ const Register = () => {
           {/* form side */}
           <section className="w-full max-w-[520px] sm:max-w-[600px] lg:max-w-[600px] mx-auto lg:mx-0 lg:justify-self-end">
             <div className="lg:hidden flex justify-center mb-5 sm:mb-6 rg-up">
-              <Eyebrow>Join OneCampus</Eyebrow>
+              <Eyebrow>Join BitAttend</Eyebrow>
             </div>
 
             <Card className="p-4 min-[380px]:p-5 sm:p-8 rg-up" style={{ animationDelay: "120ms" }}>
-              <span className="tn tn-brand tn-soft hidden lg:flex w-12 h-12 rounded-xl items-center justify-center">
-                <CalendarCheck className="w-6 h-6" aria-hidden="true" />
-              </span>
+              <BrandLogo className="hidden lg:inline-flex w-12 h-12 rounded-xl" />
               <h1 className="text-[24px] sm:text-[26px] font-semibold tracking-tight text-[color:var(--ink)] leading-tight lg:mt-5">Create your account</h1>
               <p className="text-[14px] leading-relaxed text-[color:var(--muted)] mt-1">Pick your college, branch and section and we will find your class schedule.</p>
 

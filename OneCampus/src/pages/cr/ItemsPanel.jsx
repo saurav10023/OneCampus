@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { CalendarRange, ChevronDown, ChevronUp, Eye, Plus } from 'lucide-react-native';
+import { CalendarRange, ChevronDown, Eye, Plus } from 'lucide-react-native';
 import { officialSchedulesApi, errMsg, toDateInput } from '@/api/endpoints';
 import { isWithdrawn } from '@/lib/prompt';
 import {
@@ -99,50 +99,43 @@ const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'S
 
 const DateTile = ({ ymd, past, colors, brandTone }) => {
   const d = new Date(`${ymd}T00:00:00Z`);
+  const bad = Number.isNaN(d.getTime());
   return (
     <View
       style={[
         styles.dateTile,
-        past
-          ? { backgroundColor: colors.surface, borderColor: colors.line }
-          : { backgroundColor: brandTone.bg, borderColor: brandTone.bd },
+        { backgroundColor: past ? colors.inset : brandTone.bg },
       ]}
     >
       <Text style={[styles.tileDay, { color: past ? colors.muted : brandTone.tx }]}>
-        {Number.isNaN(d.getTime()) ? '-' : d.getUTCDate()}
+        {bad ? '-' : d.getUTCDate()}
       </Text>
       <Text style={[styles.tileMon, { color: past ? colors.muted : brandTone.tx }]}>
-        {Number.isNaN(d.getTime()) ? '' : MONTHS_SHORT[d.getUTCMonth()]}
+        {bad ? '' : MONTHS_SHORT[d.getUTCMonth()]}
       </Text>
     </View>
   );
 };
 
-const Group = ({ title, tone, count, next, chips, open, onToggle, children, colors }) => (
+const Group = ({ title, tone, count, next, open, onToggle, children, colors }) => (
   <Card style={styles.groupCard}>
     <TouchableOpacity onPress={onToggle} activeOpacity={0.75} style={styles.groupTrigger}>
       <View style={{ flex: 1, minWidth: 0 }}>
         <View style={styles.groupTitleRow}>
           <Text style={[styles.groupTitle, { color: colors.ink }]}>{title}</Text>
           <Badge tone={tone}>{count}</Badge>
-          {next ? <Text style={[styles.nextText, { color: colors.muted }]}>Next: {next}</Text> : null}
         </View>
-        {chips.length > 0 ? (
-          <View style={styles.chipsRow}>
-            {chips.slice(0, 6).map((c) => (
-              <Badge key={c}>{c}</Badge>
-            ))}
-            {chips.length > 6 ? <Badge>+{chips.length - 6}</Badge> : null}
-          </View>
+        {!open && next ? (
+          <Text style={[styles.nextText, { color: colors.muted }]}>Next: {next}</Text>
         ) : null}
       </View>
-      {open ? (
-        <ChevronUp size={18} color={colors.faint} />
-      ) : (
+      <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
         <ChevronDown size={18} color={colors.faint} />
-      )}
+      </View>
     </TouchableOpacity>
-    {open ? <View style={styles.groupBody}>{children}</View> : null}
+    {open ? (
+      <View style={[styles.groupBody, { borderTopColor: colors.lineSoft || colors.line }]}>{children}</View>
+    ) : null}
   </Card>
 );
 
@@ -398,23 +391,23 @@ const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged 
   const setAll = (v) => setOpenKinds(Object.fromEntries(groupsList.map((g) => [g.key, v])));
 
   return (
-    <View style={{ gap: 14 }}>
+    <View style={{ gap: 12 }}>
       <View style={styles.topRow}>
         <Text style={[styles.countText, { color: colors.muted }]}>
           {items.length} item{items.length === 1 ? '' : 's'}
         </Text>
         <View style={styles.topActions}>
           {groupsList.length > 1 ? (
-            <TouchableOpacity onPress={() => setAll(!allOpen)} style={styles.expandBtn}>
+            <TouchableOpacity onPress={() => setAll(!allOpen)} hitSlop={8}>
               <Text style={[styles.expandText, { color: colors.accent }]}>
-                {allOpen ? 'Collapse all' : 'Expand all'}
+                {allOpen ? 'Collapse' : 'Expand'}
               </Text>
             </TouchableOpacity>
           ) : null}
           {!readOnly ? (
             <Button size="sm" onPress={() => open(null)}>
               <Plus size={15} color="#FFFFFF" />
-              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>Add item</Text>
+              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>Add</Text>
             </Button>
           ) : null}
         </View>
@@ -426,16 +419,11 @@ const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged 
         <EmptyState
           icon={CalendarRange}
           title="Nothing here yet"
-          text="Declare quizzes, exams, holidays, mass bunks and single-class cancellations for your section."
+          text="Add quizzes, exams, holidays, mass bunks and single-class cancellations for your section."
         />
       ) : (
         <View style={{ gap: 10 }}>
           {groupsList.map(({ key, k, rows }) => {
-            const live = rows.filter((r) => !isWithdrawn(r));
-            const shorts = [...new Set(live.map(shortOfItem).filter(Boolean))];
-            const chips = shorts.length
-              ? shorts
-              : live.slice(0, 6).map((r) => (r.title.length > 18 ? `${r.title.slice(0, 17)}…` : r.title));
             const nd = nextDate({ rows });
 
             return (
@@ -445,12 +433,11 @@ const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged 
                 tone={k.tone}
                 count={rows.length}
                 next={nd ? fmtDate(nd) : ''}
-                chips={chips}
                 open={isOpen(key)}
                 onToggle={() => toggleGroup(key)}
                 colors={colors}
               >
-                {rows.map((it) => {
+                {rows.map((it, idx) => {
                   const w = isWithdrawn(it);
                   const past = isPast(it);
                   const multiDay = toDateInput(it.startDate) !== toDateInput(it.endDate);
@@ -468,8 +455,8 @@ const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged 
                       key={idOf(it)}
                       style={[
                         styles.itemRow,
-                        { backgroundColor: colors.inset },
-                        w || past ? { opacity: 0.6 } : null,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: colors.lineSoft || colors.line },
+                        w || past ? { opacity: 0.55 } : null,
                       ]}
                     >
                       <DateTile
@@ -479,18 +466,20 @@ const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged 
                         brandTone={brandTone}
                       />
                       <View style={{ flex: 1, minWidth: 0 }}>
-                        <View style={styles.titleRow}>
-                          <Text style={[styles.itemTitle, { color: colors.ink }]}>{it.title}</Text>
+                        <Text style={[styles.itemTitle, { color: colors.ink }]} numberOfLines={2}>
+                          {it.title}
+                        </Text>
+                        <View style={styles.tagsRow}>
                           {short ? <Badge tone="brand">{short}</Badge> : null}
                           {it.slotKey ? <Badge>{it.slotKey}</Badge> : null}
                           {past && !w ? <Badge>Past</Badge> : null}
                           {w ? <Badge tone="amber">Withdrawn</Badge> : null}
+                          {meta.length > 0 ? (
+                            <Text style={[styles.itemMeta, { color: colors.muted }]} numberOfLines={1}>
+                              {meta.join(' · ')}
+                            </Text>
+                          ) : null}
                         </View>
-                        {meta.length > 0 ? (
-                          <Text style={[styles.itemMeta, { color: colors.muted }]}>
-                            {meta.join(' · ')}
-                          </Text>
-                        ) : null}
                       </View>
                       {!readOnly ? (
                         <RowActions withdrawn={w} onEdit={() => open(it)} onToggle={() => toggle(it)} />
@@ -522,9 +511,7 @@ const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged 
             style={{ flex: 1 }}
           >
             <Eye size={14} color={colors.ink} />
-            <Text style={{ color: colors.ink, fontSize: 13, fontWeight: '600' }}>
-              Preview impact
-            </Text>
+            <Text style={{ color: colors.ink, fontSize: 13, fontWeight: '600' }}>Preview impact</Text>
           </Button>
         }
       >
@@ -632,7 +619,7 @@ const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged 
           </View>
         ) : null}
 
-        {(cfg.classType || cfg.group) ? (
+        {cfg.classType || cfg.group ? (
           <View style={styles.row2}>
             {cfg.classType ? (
               <View style={{ flex: 1 }}>
@@ -694,31 +681,15 @@ const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged 
 const styles = StyleSheet.create({
   topRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
-  countText: {
-    fontSize: 13.5,
-  },
-  topActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  expandBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-  },
-  expandText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  groupCard: {
-    padding: 0,
-    overflow: 'hidden',
-  },
+  countText: { fontSize: 13 },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  expandText: { fontSize: 13, fontWeight: '600' },
+
+  groupCard: { padding: 0, overflow: 'hidden' },
   groupTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -726,71 +697,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 13,
   },
-  groupTitleRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  groupTitle: {
-    fontSize: 15.5,
-    fontWeight: '700',
-  },
-  nextText: {
-    fontSize: 12.5,
-  },
-  chipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 5,
-    marginTop: 6,
-  },
-  groupBody: {
-    paddingHorizontal: 12,
-    paddingBottom: 12,
-    gap: 8,
-  },
+  groupTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  groupTitle: { fontSize: 15.5, fontWeight: '700' },
+  nextText: { fontSize: 12.5, marginTop: 3 },
+  groupBody: { borderTopWidth: 1, paddingHorizontal: 14 },
+
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
+    gap: 12,
+    paddingVertical: 11,
   },
   dateTile: {
-    width: 46,
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingVertical: 6,
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  tileDay: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  tileMon: {
-    fontSize: 10.5,
-    marginTop: 1,
-  },
-  titleRow: {
+  tileDay: { fontSize: 16, fontWeight: '700', lineHeight: 18 },
+  tileMon: { fontSize: 10.5, fontWeight: '600' },
+  itemTitle: { fontSize: 14.5, fontWeight: '600' },
+  tagsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: 6,
+    marginTop: 4,
   },
-  itemTitle: {
-    fontSize: 14.5,
-    fontWeight: '600',
-  },
-  itemMeta: {
-    fontSize: 12,
-    marginTop: 3,
-  },
-  row2: {
-    flexDirection: 'row',
-    gap: 10,
-  },
+  itemMeta: { fontSize: 12, flexShrink: 1 },
+  row2: { flexDirection: 'row', gap: 10 },
 });
 
 export default ItemsPanel;

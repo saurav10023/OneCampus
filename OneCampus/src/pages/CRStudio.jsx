@@ -2,18 +2,15 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import {
-  BookOpen,
-  CalendarClock,
-  CalendarRange,
+  ChevronDown,
   ChevronRight,
   Inbox,
   Plus,
   RefreshCw,
-  Rocket,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
-  User,
   Users,
   X,
 } from 'lucide-react-native';
@@ -46,6 +43,8 @@ import {
   withCurrent,
 } from '@/lib/academic';
 import { useThemeTokens } from '@/styles/darkTheme';
+
+/* ───────────── constants & helpers ───────────── */
 
 const roleTone = {
   approved: 'green',
@@ -81,9 +80,9 @@ const semesterNumberOf = (s) => {
 const EXISTING_PREFIX = 'existingScheduleId:';
 
 const STEPS = [
-  { icon: ShieldCheck, title: 'Request your role', text: 'Tell us your college, branch and section.' },
-  { icon: Users, title: 'A college admin approves', text: "They check that you are your class's CR." },
-  { icon: Rocket, title: 'Publish your schedule', text: 'Students join it and stay in sync with you.' },
+  { title: 'Request your role', text: 'Tell us your college, branch and section.' },
+  { title: 'An admin approves', text: "They check that you are your class's CR." },
+  { title: 'Publish your schedule', text: 'Students join and stay in sync with you.' },
 ];
 
 const STATUS_FILTERS = [
@@ -100,67 +99,11 @@ const OWNER_FILTERS = [
 ];
 
 const SORTS = [
-  { key: 'updated', label: 'Recently updated' },
-  { key: 'semester', label: 'Semester, newest first' },
-  { key: 'students', label: 'Most students' },
-  { key: 'name', label: 'Branch and section' },
+  { key: 'updated', label: 'Recent' },
+  { key: 'semester', label: 'Semester' },
+  { key: 'students', label: 'Students' },
+  { key: 'name', label: 'Branch' },
 ];
-
-const StatChip = ({ dotColor, value, label, colors }) => (
-  <View
-    style={[
-      styles.statChip,
-      { backgroundColor: colors.surface, borderColor: colors.line },
-    ]}
-  >
-    <View style={[styles.chipDot, { backgroundColor: dotColor }]} />
-    <Text style={[styles.chipNum, { color: colors.ink }]}>{value}</Text>
-    <Text style={[styles.chipLbl, { color: colors.body }]}>{label}</Text>
-  </View>
-);
-
-const SectionTitle = ({ icon: Icon, title, text, action, colors }) => (
-  <View style={styles.secHdr}>
-    <View style={{ flex: 1, minWidth: 0 }}>
-      <View style={styles.secTitleRow}>
-        {Icon ? <Icon size={17} color={colors.accent} /> : null}
-        <Text style={[styles.secTitle, { color: colors.ink }]}>{title}</Text>
-      </View>
-      {text ? <Text style={[styles.secSub, { color: colors.muted }]}>{text}</Text> : null}
-    </View>
-    {action}
-  </View>
-);
-
-const Count = ({ icon: Icon, value, label, colors }) => (
-  <View style={styles.countCell}>
-    <Icon size={14} color={colors.muted} />
-    <Text style={[styles.countVal, { color: colors.ink }]}>{value}</Text>
-    <Text style={[styles.countLbl, { color: colors.muted }]} numberOfLines={1}>
-      {label}
-    </Text>
-  </View>
-);
-
-const FilterChip = ({ active, onPress, children, count, colors }) => (
-  <TouchableOpacity
-    onPress={onPress}
-    activeOpacity={0.75}
-    style={[
-      styles.filterChip,
-      active
-        ? { backgroundColor: colors.accent, borderColor: colors.accent }
-        : { backgroundColor: colors.surface, borderColor: colors.line },
-    ]}
-  >
-    <Text style={[styles.filterChipText, { color: active ? '#FFFFFF' : colors.body }]}>
-      {children}
-      {count !== undefined ? (
-        <Text style={{ color: active ? 'rgba(255,255,255,0.8)' : colors.muted }}> {count}</Text>
-      ) : null}
-    </Text>
-  </TouchableOpacity>
-);
 
 const blankReq = { college: '', role: 'cr', branch: '', section: '', requestNote: '' };
 
@@ -173,6 +116,63 @@ const dedupeById = (list) => {
     return true;
   });
 };
+
+/* ───────────── small UI pieces ───────────── */
+
+const Pill = ({ active, onPress, children, count, colors }) => (
+  <TouchableOpacity
+    onPress={onPress}
+    activeOpacity={0.75}
+    style={[
+      styles.pill,
+      active
+        ? { backgroundColor: colors.accent, borderColor: colors.accent }
+        : { backgroundColor: 'transparent', borderColor: colors.line },
+    ]}
+  >
+    <Text style={[styles.pillText, { color: active ? '#FFFFFF' : colors.body }]}>
+      {children}
+      {count !== undefined ? (
+        <Text style={{ color: active ? 'rgba(255,255,255,0.75)' : colors.muted }}>{`  ${count}`}</Text>
+      ) : null}
+    </Text>
+  </TouchableOpacity>
+);
+
+const PillRow = ({ label, items, value, onChange, colors }) => (
+  <View style={{ gap: 6 }}>
+    <Text style={[styles.rowLabel, { color: colors.muted }]}>{label}</Text>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillScroll}>
+      {items.map((it) => (
+        <Pill key={it.key} active={value === it.key} onPress={() => onChange(it.key)} colors={colors}>
+          {it.label}
+        </Pill>
+      ))}
+    </ScrollView>
+  </View>
+);
+
+const Dot = ({ color }) => <View style={[styles.dot, { backgroundColor: color }]} />;
+
+const Stat = ({ value, label, color, colors }) => (
+  <View style={styles.stat}>
+    <Dot color={color} />
+    <Text style={[styles.statVal, { color: colors.ink }]}>{value}</Text>
+    <Text style={[styles.statLbl, { color: colors.muted }]}>{label}</Text>
+  </View>
+);
+
+const SectionHead = ({ title, sub, action, colors }) => (
+  <View style={styles.secHdr}>
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Text style={[styles.secTitle, { color: colors.ink }]}>{title}</Text>
+      {sub ? <Text style={[styles.secSub, { color: colors.muted }]}>{sub}</Text> : null}
+    </View>
+    {action}
+  </View>
+);
+
+/* ───────────── screen ───────────── */
 
 const CRStudio = () => {
   const { user } = useAuth();
@@ -191,6 +191,8 @@ const CRStudio = () => {
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [semFilter, setSemFilter] = useState('all');
   const [sort, setSort] = useState('updated');
+  const [showFilters, setShowFilters] = useState(false);
+  const [showRoles, setShowRoles] = useState(false);
 
   const approvedRoles = roles.filter(isApproved);
   const canManage = approvedRoles.length > 0;
@@ -261,6 +263,7 @@ const CRStudio = () => {
     setRefreshing(false);
   };
 
+  /* ── role request modal ── */
   const [reqOpen, setReqOpen] = useState(false);
   const [req, setReq] = useState(blankReq);
   const [reqInitial, setReqInitial] = useState('');
@@ -318,6 +321,7 @@ const CRStudio = () => {
     }
   };
 
+  /* ── approve / reject / withdraw dialog ── */
   const [dialog, setDialog] = useState(null);
   const [dialogBusy, setDialogBusy] = useState(false);
   const [dialogError, setDialogError] = useState('');
@@ -379,6 +383,7 @@ const CRStudio = () => {
         },
       }[dialog.kind];
 
+  /* ── new schedule modal ── */
   const [newOpen, setNewOpen] = useState(false);
   const [form, setForm] = useState({});
   const [groups, setGroups] = useState([]);
@@ -501,18 +506,22 @@ const CRStudio = () => {
     }
   };
 
+  /* ── derived list state ── */
   const live = schedules.filter((s) => s.status === 'published').length;
   const drafts = schedules.filter((s) => s.status === 'draft').length;
   const archivedCount = schedules.filter((s) => s.status === 'archived').length;
   const notArchived = schedules.length - archivedCount;
 
-  const semesterOptions = useMemo(() => {
+  const semesterItems = useMemo(() => {
     const nums = new Set();
     (schedules || []).forEach((s) => {
       const n = semesterNumberOf(s);
       if (n !== null) nums.add(n);
     });
-    return [...nums].sort((a, b) => b - a);
+    return [
+      { key: 'all', label: 'All' },
+      ...[...nums].sort((a, b) => b - a).map((n) => ({ key: String(n), label: `Sem ${n}` })),
+    ];
   }, [schedules]);
 
   const view = useMemo(() => {
@@ -548,6 +557,8 @@ const CRStudio = () => {
     return [...list].sort(sorters[sort] || byUpdated);
   }, [schedules, q, statusFilter, ownerFilter, semFilter, sort]);
 
+  const advancedCount =
+    (ownerFilter !== 'all' ? 1 : 0) + (semFilter !== 'all' ? 1 : 0) + (sort !== 'updated' ? 1 : 0);
   const filtersActive =
     q.trim() || statusFilter !== 'all' || ownerFilter !== 'all' || semFilter !== 'all';
   const clearFilters = () => {
@@ -568,60 +579,46 @@ const CRStudio = () => {
     return <PageSpinner label="Opening CR Studio" sub="Loading your roles and official schedules…" />;
   }
 
+  /* ── role requests (admin) ── */
   const requestsCard = isAdmin ? (
     <Card style={styles.card}>
-      <SectionTitle
-        icon={Inbox}
+      <SectionHead
         title="Role requests"
-        text="Approve only people you know."
+        sub="Approve only people you know."
         colors={colors}
         action={
-          <Button size="sm" variant="glass" onPress={load}>
-            Refresh
-          </Button>
+          <TouchableOpacity onPress={load} hitSlop={8} style={styles.iconBtn}>
+            <RefreshCw size={15} color={colors.muted} />
+          </TouchableOpacity>
         }
       />
       {reqLoadError ? <Alert type="error" style={{ marginBottom: 10 }}>{reqLoadError}</Alert> : null}
       {requests.length === 0 ? (
         !reqLoadError ? (
-          <View style={[styles.emptyReqBox, { backgroundColor: colors.inset }]}>
-            <Text style={{ color: colors.muted, fontSize: 13.5 }}>
-              No requests are waiting for review.
-            </Text>
+          <View style={styles.emptyInline}>
+            <Inbox size={16} color={colors.faint} />
+            <Text style={{ color: colors.muted, fontSize: 13 }}>No requests waiting for review.</Text>
           </View>
         ) : null
       ) : (
-        <View style={{ gap: 10 }}>
+        <View style={{ gap: 8 }}>
           {requests.map((r) => (
             <View key={idOf(r)} style={[styles.reqRow, { backgroundColor: colors.inset }]}>
               <Text style={[styles.reqTitle, { color: colors.ink }]}>
                 {who(r)}{' '}
-                <Text style={{ fontWeight: '400', color: colors.muted }}>wants to be</Text>{' '}
-                {roleName[r.role] || r.role}
+                <Text style={{ fontWeight: '400', color: colors.muted }}>
+                  · {roleName[r.role] || r.role}
+                </Text>
               </Text>
               <Text style={[styles.reqScope, { color: colors.muted }]}>{scopeOf(r)}</Text>
               {r.requestNote ? (
-                <View
-                  style={[
-                    styles.reqNoteBox,
-                    { backgroundColor: colors.surface, borderColor: colors.lineSoft },
-                  ]}
-                >
-                  <Text style={[styles.reqNoteText, { color: colors.body }]}>
-                    “{r.requestNote}”
-                  </Text>
-                </View>
+                <Text style={[styles.reqNote, { color: colors.body }]}>“{r.requestNote}”</Text>
               ) : null}
               <View style={styles.reqActions}>
                 <Button size="sm" onPress={() => openDialog('approve', r)} style={{ flex: 1 }}>
                   Approve
                 </Button>
-                <Button
-                  size="sm"
-                  variant="glass"
-                  onPress={() => openDialog('reject', r)}
-                  style={{ flex: 1 }}
-                >
+                <Button size="sm" variant="glass" onPress={() => openDialog('reject', r)} style={{ flex: 1 }}>
                   Reject
                 </Button>
               </View>
@@ -632,41 +629,100 @@ const CRStudio = () => {
     </Card>
   ) : null;
 
+  /* ── schedule card ── */
+  const renderSchedule = (s) => {
+    const sid = idOf(s);
+    const counts = s.counts || {};
+    const barColor =
+      s.status === 'published'
+        ? colors.okSolid
+        : s.status === 'draft'
+        ? colors.warnSolid
+        : colors.lineStrong;
+    const title =
+      [s.branch, s.section && `Section ${s.section}`].filter(Boolean).join(' ') || 'Schedule';
+    const sub = [s.semesterLabel, s.academicYear].filter(Boolean).join(' · ');
+    const byline = s.mine ? 'You' : s.createdByName || 'A classmate CR';
+
+    return (
+      <Link key={sid} to={`/cr-studio/${sid}`}>
+        <Card style={styles.schedCard}>
+          <View style={[styles.schedBar, { backgroundColor: barColor }]} />
+          <View style={styles.schedInner}>
+            <View style={styles.schedTop}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.schedName, { color: colors.ink }]} numberOfLines={1}>
+                  {title}
+                </Text>
+                <Text style={[styles.schedSub, { color: colors.body }]} numberOfLines={1}>
+                  {sub}
+                  {s.college ? <Text style={{ color: colors.muted }}>{`  ·  ${s.college}`}</Text> : null}
+                </Text>
+              </View>
+              <Badge tone={schedTone[s.status] || 'neutral'}>{schedLabel[s.status] || s.status}</Badge>
+              <ChevronRight size={16} color={colors.faint} />
+            </View>
+
+            <Text style={[styles.schedMeta, { color: colors.muted }]} numberOfLines={1}>
+              <Text style={[styles.metaNum, { color: colors.ink }]}>{counts.subjects ?? 0}</Text> subjects
+              {'   '}
+              <Text style={[styles.metaNum, { color: colors.ink }]}>{counts.rules ?? 0}</Text> classes
+              {'   '}
+              <Text style={[styles.metaNum, { color: colors.ink }]}>{s.students ?? 0}</Text> students
+            </Text>
+
+            <View style={styles.meterWrap}>
+              <SemesterMeter start={s.semesterStart} end={s.semesterEnd} />
+            </View>
+
+            <View style={styles.schedFoot}>
+              <Text style={[styles.footText, { color: colors.muted }]} numberOfLines={1}>
+                {fmtDate(s.semesterStart)} – {fmtDate(s.semesterEnd)}
+              </Text>
+              <Text
+                style={[styles.footText, { color: s.mine ? colors.accent : colors.muted, fontWeight: s.mine ? '600' : '400' }]}
+                numberOfLines={1}
+              >
+                By {byline}
+              </Text>
+            </View>
+          </View>
+        </Card>
+      </Link>
+    );
+  };
+
   return (
     <View style={styles.page}>
+      {/* header */}
       <View style={styles.header}>
-        <View style={styles.hdrLeft}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={[styles.title, { color: colors.ink }]}>CR Studio</Text>
           {canManage ? (
-            <View style={styles.chipsWrap}>
-              <StatChip dotColor={colors.okSolid} value={live} label="Live" colors={colors} />
-              <StatChip dotColor={colors.warnSolid} value={drafts} label="Drafts" colors={colors} />
+            <View style={styles.statsRow}>
+              <Stat value={live} label="live" color={colors.okSolid} colors={colors} />
+              <Stat value={drafts} label="drafts" color={colors.warnSolid} colors={colors} />
               {isAdmin ? (
-                <StatChip
-                  dotColor={colors.accent}
-                  value={requests.length}
-                  label="Requests"
-                  colors={colors}
-                />
+                <Stat value={requests.length} label="requests" color={colors.accent} colors={colors} />
               ) : (
-                <StatChip
-                  dotColor={colors.faint}
-                  value={archivedCount}
-                  label="Archived"
-                  colors={colors}
-                />
+                <Stat value={archivedCount} label="archived" color={colors.faint} colors={colors} />
               )}
             </View>
           ) : null}
         </View>
         {canManage ? (
           <View style={styles.hdrActions}>
-            <Button variant="glass" size="sm" onPress={refresh} disabled={refreshing}>
+            <TouchableOpacity
+              onPress={refresh}
+              disabled={refreshing}
+              hitSlop={8}
+              style={[styles.roundBtn, { borderColor: colors.line, backgroundColor: colors.surface }]}
+            >
               <RefreshCw size={15} color={colors.ink} />
-            </Button>
+            </TouchableOpacity>
             <Button size="sm" onPress={openNew}>
               <Plus size={15} color="#FFFFFF" />
-              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>New schedule</Text>
+              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>New</Text>
             </Button>
           </View>
         ) : null}
@@ -674,8 +730,8 @@ const CRStudio = () => {
 
       {error ? <Alert type="error" style={{ marginBottom: 12 }}>{error}</Alert> : null}
 
-      <View style={{ gap: 14 }}>
-        {(requests.length > 0 || Boolean(reqLoadError)) ? requestsCard : null}
+      <View style={{ gap: 12 }}>
+        {requests.length > 0 || Boolean(reqLoadError) ? requestsCard : null}
 
         {canManage ? (
           schedules.length === 0 ? (
@@ -686,8 +742,8 @@ const CRStudio = () => {
               </Button>
             ) : (
               <EmptyState
-                title="No official schedules yet"
-                text="Create a draft, add your subjects and weekly classes, then publish it so your class can join."
+                title="No schedules yet"
+                text="Create a draft, add subjects and weekly classes, then publish it so your class can join."
                 action={
                   <Button onPress={openNew}>
                     <Plus size={15} color="#FFFFFF" />
@@ -697,242 +753,161 @@ const CRStudio = () => {
               />
             )
           ) : (
-            <View style={{ gap: 12 }}>
-              <Card style={styles.filterCard}>
+            <View style={{ gap: 10 }}>
+              {/* search + filter toggle */}
+              <View style={styles.searchRow}>
                 <View
-                  style={[
-                    styles.searchBox,
-                    { backgroundColor: colors.surface, borderColor: colors.line },
-                  ]}
+                  style={[styles.searchBox, { backgroundColor: colors.surface, borderColor: colors.line }]}
                 >
                   <Search size={16} color={colors.faint} />
                   <TextInput
                     value={q}
                     onChangeText={setQ}
-                    placeholder="Search branch, section, semester or creator"
+                    placeholder="Search schedules"
                     placeholderTextColor={colors.faint}
                     style={[styles.searchInput, { color: colors.ink }]}
                   />
+                  {q ? (
+                    <TouchableOpacity onPress={() => setQ('')} hitSlop={8}>
+                      <X size={15} color={colors.faint} />
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
-
-                <View style={styles.row2}>
-                  <View style={{ flex: 1 }}>
-                    <Field as="select" value={semFilter} onChangeText={setSemFilter}>
-                      <option value="all">All semesters</option>
-                      {semesterOptions.map((n) => (
-                        <option key={n} value={String(n)}>
-                          Semester {n}
-                        </option>
-                      ))}
-                    </Field>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Field as="select" value={sort} onChangeText={setSort}>
-                      {SORTS.map((s) => (
-                        <option key={s.key} value={s.key}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </Field>
-                  </View>
-                </View>
-
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.chipsScroll}
+                <TouchableOpacity
+                  onPress={() => setShowFilters((v) => !v)}
+                  activeOpacity={0.75}
+                  style={[
+                    styles.filterBtn,
+                    {
+                      backgroundColor: showFilters || advancedCount ? colors.brandBg : colors.surface,
+                      borderColor: showFilters || advancedCount ? colors.accent : colors.line,
+                    },
+                  ]}
                 >
-                  {STATUS_FILTERS.map((f) => (
-                    <FilterChip
-                      key={f.key}
-                      active={statusFilter === f.key}
-                      onPress={() => setStatusFilter(f.key)}
-                      count={statusCount(f.key)}
-                      colors={colors}
-                    >
-                      {f.label}
-                    </FilterChip>
-                  ))}
-                  <View style={[styles.vDivider, { backgroundColor: colors.line }]} />
-                  {OWNER_FILTERS.map((f) => (
-                    <FilterChip
-                      key={f.key}
-                      active={ownerFilter === f.key}
-                      onPress={() => setOwnerFilter(f.key)}
-                      colors={colors}
-                    >
-                      {f.label}
-                    </FilterChip>
-                  ))}
-                </ScrollView>
-              </Card>
-
-              <View style={styles.showingRow}>
-                <Text style={[styles.showingText, { color: colors.muted }]}>
-                  Showing {view.length} of {statusFilter === 'archived' ? archivedCount : notArchived}
-                </Text>
-                {filtersActive ? (
-                  <TouchableOpacity onPress={clearFilters} style={styles.clearBtn}>
-                    <X size={13} color={colors.accent} />
-                    <Text style={[styles.clearText, { color: colors.accent }]}>Clear filters</Text>
-                  </TouchableOpacity>
-                ) : null}
+                  <SlidersHorizontal size={16} color={showFilters || advancedCount ? colors.accent : colors.ink} />
+                  {advancedCount ? (
+                    <View style={[styles.filterBadge, { backgroundColor: colors.accent }]}>
+                      <Text style={styles.filterBadgeText}>{advancedCount}</Text>
+                    </View>
+                  ) : null}
+                </TouchableOpacity>
               </View>
 
-              {view.length === 0 ? (
-                <View style={[styles.emptyReqBox, { backgroundColor: colors.inset }]}>
-                  <Text style={{ color: colors.muted, fontSize: 13.5 }}>
-                    No schedules match these filters.
+              {/* status pills */}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillScroll}>
+                {STATUS_FILTERS.map((f) => (
+                  <Pill
+                    key={f.key}
+                    active={statusFilter === f.key}
+                    onPress={() => setStatusFilter(f.key)}
+                    count={statusCount(f.key)}
+                    colors={colors}
+                  >
+                    {f.label}
+                  </Pill>
+                ))}
+              </ScrollView>
+
+              {/* advanced filters */}
+              {showFilters ? (
+                <Card style={styles.filterPanel}>
+                  <PillRow label="Created by" items={OWNER_FILTERS} value={ownerFilter} onChange={setOwnerFilter} colors={colors} />
+                  {semesterItems.length > 2 ? (
+                    <PillRow label="Semester" items={semesterItems} value={semFilter} onChange={setSemFilter} colors={colors} />
+                  ) : null}
+                  <PillRow label="Sort by" items={SORTS} value={sort} onChange={setSort} colors={colors} />
+                </Card>
+              ) : null}
+
+              {filtersActive ? (
+                <View style={styles.showingRow}>
+                  <Text style={[styles.showingText, { color: colors.muted }]}>
+                    {view.length} of {statusFilter === 'archived' ? archivedCount : notArchived}
                   </Text>
+                  <TouchableOpacity onPress={clearFilters} style={styles.clearBtn} hitSlop={8}>
+                    <X size={13} color={colors.accent} />
+                    <Text style={[styles.clearText, { color: colors.accent }]}>Clear</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+
+              {view.length === 0 ? (
+                <View style={styles.emptyInline}>
+                  <Text style={{ color: colors.muted, fontSize: 13.5 }}>No schedules match these filters.</Text>
                 </View>
               ) : (
-                <View style={{ gap: 12 }}>
-                  {view.map((s) => {
-                    const sid = idOf(s);
-                    const counts = s.counts || {};
-                    const barColor =
-                      s.status === 'published'
-                        ? colors.okSolid
-                        : s.status === 'draft'
-                        ? colors.warnSolid
-                        : colors.lineStrong;
-                    return (
-                      <Link key={sid} to={`/cr-studio/${sid}`}>
-                        <Card style={styles.schedCard}>
-                          <View style={[styles.schedBar, { backgroundColor: barColor }]} />
-                          <View style={styles.schedInner}>
-                            <View style={styles.schedTop}>
-                              <View style={{ flex: 1, minWidth: 0 }}>
-                                <Text style={[styles.schedName, { color: colors.ink }]}>
-                                  {[s.branch, s.section && `Section ${s.section}`]
-                                    .filter(Boolean)
-                                    .join(' ') || 'Schedule'}
-                                </Text>
-                                <Text style={[styles.schedSub, { color: colors.body }]}>
-                                  {[s.semesterLabel, s.academicYear].filter(Boolean).join(' · ')}
-                                </Text>
-                                <Text style={[styles.schedCollege, { color: colors.muted }]}>
-                                  {s.college}
-                                </Text>
-                              </View>
-                              <Badge tone={schedTone[s.status] || 'neutral'}>
-                                {schedLabel[s.status] || s.status}
-                              </Badge>
-                            </View>
-
-                            <View style={styles.creatorRow}>
-                              <User size={13} color={colors.muted} />
-                              {s.mine ? (
-                                <Text style={[styles.creatorMine, { color: colors.accent }]}>
-                                  Created by you
-                                </Text>
-                              ) : (
-                                <Text style={[styles.creatorOther, { color: colors.muted }]} numberOfLines={1}>
-                                  Created by {s.createdByName || 'a classmate CR'}
-                                </Text>
-                              )}
-                            </View>
-
-                            <View style={[styles.countsGrid, { backgroundColor: colors.inset }]}>
-                              <Count icon={BookOpen} value={counts.subjects ?? 0} label="subjects" colors={colors} />
-                              <Count icon={CalendarClock} value={counts.rules ?? 0} label="weekly classes" colors={colors} />
-                              <Count icon={CalendarRange} value={counts.items ?? 0} label="calendar items" colors={colors} />
-                              <Count icon={Users} value={s.students ?? 0} label="students joined" colors={colors} />
-                            </View>
-
-                            <View style={styles.dateRow}>
-                              <CalendarRange size={14} color={colors.muted} />
-                              <Text style={[styles.dateText, { color: colors.muted }]}>
-                                {fmtDate(s.semesterStart)} to {fmtDate(s.semesterEnd)}
-                              </Text>
-                            </View>
-
-                            <View style={{ marginTop: 10 }}>
-                              <SemesterMeter start={s.semesterStart} end={s.semesterEnd} />
-                            </View>
-
-                            <View style={styles.openRow}>
-                              <Text style={[styles.openText, { color: colors.accent }]}>
-                                Open schedule
-                              </Text>
-                              <ChevronRight size={15} color={colors.accent} />
-                            </View>
-                          </View>
-                        </Card>
-                      </Link>
-                    );
-                  })}
-                </View>
+                <View style={{ gap: 10 }}>{view.map(renderSchedule)}</View>
               )}
             </View>
           )
         ) : null}
 
+        {/* onboarding */}
         {!canManage ? (
           <Card style={styles.card}>
-            <SectionTitle
-              title="How it works"
-              text="Three steps to publish a schedule for your class."
+            <SectionHead
+              title="Publish a schedule for your class"
+              sub="It takes three steps."
               colors={colors}
-              action={
-                !hasPending ? (
-                  <Button size="sm" onPress={openReq}>
-                    <Sparkles size={14} color="#FFFFFF" />
-                    <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>
-                      Request a role
-                    </Text>
-                  </Button>
-                ) : null
-              }
             />
-            <View style={{ gap: 10 }}>
-              {STEPS.map(({ icon: Icon, title, text }, i) => (
-                <View key={title} style={[styles.howStep, { backgroundColor: colors.inset }]}>
-                  <View style={styles.howStepTop}>
-                    <View style={[styles.howNum, { backgroundColor: colors.accent }]}>
-                      <Text style={styles.howNumText}>{i + 1}</Text>
-                    </View>
-                    <Icon size={17} color={colors.accent} />
+            <View style={{ gap: 12 }}>
+              {STEPS.map(({ title, text }, i) => (
+                <View key={title} style={styles.stepRow}>
+                  <View style={[styles.stepNum, { backgroundColor: colors.brandBg }]}>
+                    <Text style={[styles.stepNumText, { color: colors.accent }]}>{i + 1}</Text>
                   </View>
-                  <Text style={[styles.howTitle, { color: colors.ink }]}>{title}</Text>
-                  <Text style={[styles.howText, { color: colors.muted }]}>{text}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.stepTitle, { color: colors.ink }]}>{title}</Text>
+                    <Text style={[styles.stepText, { color: colors.muted }]}>{text}</Text>
+                  </View>
                 </View>
               ))}
             </View>
             {hasPending ? (
-              <Alert type="info" style={{ marginTop: 12 }}>
-                Your request is with a college admin. You can create schedules as soon as it is approved.
+              <Alert type="info" style={{ marginTop: 14 }}>
+                Your request is with a college admin. You can create schedules once it is approved.
               </Alert>
-            ) : null}
+            ) : (
+              <Button onPress={openReq} style={{ marginTop: 16 }}>
+                <Sparkles size={14} color="#FFFFFF" />
+                <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '600' }}>Request a role</Text>
+              </Button>
+            )}
           </Card>
         ) : null}
 
+        {/* roles (collapsible when you can already manage) */}
         <Card style={styles.card}>
-          <SectionTitle
-            icon={ShieldCheck}
-            title="Your roles"
-            colors={colors}
-            action={
-              canManage ? (
-                <Button size="sm" variant="glass" onPress={openReq}>
-                  Request another role
-                </Button>
-              ) : null
-            }
-          />
-          {roles.length === 0 ? (
-            <Text style={{ fontSize: 14, color: colors.muted, lineHeight: 20 }}>
-              You are a regular student right now. Use “Request a role” if you are your class's CR.
-            </Text>
-          ) : (
-            <View style={{ gap: 10 }}>
-              {roles.map((r) => {
-                const RoleIcon = r.role === 'admin' ? ShieldCheck : Users;
-                return (
+          <TouchableOpacity
+            activeOpacity={canManage ? 0.7 : 1}
+            onPress={() => canManage && setShowRoles((v) => !v)}
+            style={styles.secHdr}
+          >
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <ShieldCheck size={16} color={colors.accent} />
+              <Text style={[styles.secTitle, { color: colors.ink }]}>Your roles</Text>
+              {canManage ? (
+                <Text style={{ color: colors.muted, fontSize: 12.5 }}>{roles.length}</Text>
+              ) : null}
+            </View>
+            {canManage ? (
+              <ChevronDown
+                size={16}
+                color={colors.muted}
+                style={{ transform: [{ rotate: showRoles ? '180deg' : '0deg' }] }}
+              />
+            ) : null}
+          </TouchableOpacity>
+
+          {!canManage || showRoles ? (
+            roles.length === 0 ? (
+              <Text style={{ fontSize: 13.5, color: colors.muted, lineHeight: 20 }}>
+                You are a regular student right now. Request a role if you are your class's CR.
+              </Text>
+            ) : (
+              <View style={{ gap: 8 }}>
+                {roles.map((r) => (
                   <View key={idOf(r)} style={[styles.roleRow, { backgroundColor: colors.inset }]}>
-                    <View style={[styles.roleIconBox, { backgroundColor: colors.brandBg }]}>
-                      <RoleIcon size={18} color={colors.accent} />
-                    </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <View style={styles.roleBadges}>
                         <Text style={[styles.roleTitle, { color: colors.ink }]}>
@@ -942,23 +917,31 @@ const CRStudio = () => {
                           {statusLabel[r.status] || r.status}
                         </Badge>
                       </View>
-                      <Text style={[styles.roleScope, { color: colors.muted }]}>{scopeOf(r)}</Text>
+                      <Text style={[styles.roleScope, { color: colors.muted }]} numberOfLines={2}>
+                        {scopeOf(r)}
+                      </Text>
                     </View>
-                    {(r.status === 'pending' || isApproved(r)) ? (
+                    {r.status === 'pending' || isApproved(r) ? (
                       <Button size="sm" variant="ghost" onPress={() => openDialog('withdraw', r)}>
-                        {r.status === 'pending' ? 'Cancel request' : 'Step down'}
+                        {r.status === 'pending' ? 'Cancel' : 'Step down'}
                       </Button>
                     ) : null}
                   </View>
-                );
-              })}
-            </View>
-          )}
+                ))}
+                {canManage ? (
+                  <Button size="sm" variant="glass" onPress={openReq}>
+                    Request another role
+                  </Button>
+                ) : null}
+              </View>
+            )
+          ) : null}
         </Card>
 
         {requests.length === 0 && !reqLoadError ? requestsCard : null}
       </View>
 
+      {/* request role modal */}
       <FormModal
         open={reqOpen}
         onClose={() => setReqOpen(false)}
@@ -1010,6 +993,7 @@ const CRStudio = () => {
         />
       </FormModal>
 
+      {/* new schedule modal */}
       <FormModal
         open={newOpen}
         onClose={() => setNewOpen(false)}
@@ -1149,320 +1133,168 @@ const CRStudio = () => {
   );
 };
 
+/* ───────────── styles ───────────── */
+
 const styles = StyleSheet.create({
   page: {
     width: '100%',
-    maxWidth: 960,
+    maxWidth: 720,
     alignSelf: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 18,
+    paddingTop: 16,
+    paddingBottom: 28,
   },
+
+  /* header */
   header: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
     marginBottom: 14,
   },
-  hdrLeft: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 10,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-  },
-  chipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  statChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 28,
-    paddingHorizontal: 10,
+  title: { fontSize: 26, fontWeight: '800', letterSpacing: -0.4 },
+  statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 },
+  stat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  dot: { width: 6, height: 6, borderRadius: 999 },
+  statVal: { fontSize: 13, fontWeight: '700' },
+  statLbl: { fontSize: 13 },
+  hdrActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  roundBtn: {
+    width: 36,
+    height: 36,
     borderRadius: 999,
     borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  chipDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 999,
-  },
-  chipNum: {
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  chipLbl: {
-    fontSize: 12.5,
-  },
-  hdrActions: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  card: {
-    padding: 16,
-  },
+  iconBtn: { padding: 4 },
+
+  /* generic */
+  card: { padding: 14 },
   secHdr: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    marginBottom: 12,
+    marginBottom: 10,
   },
-  secTitleRow: {
+  secTitle: { fontSize: 15.5, fontWeight: '700' },
+  secSub: { fontSize: 12.5, marginTop: 1 },
+  emptyInline: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-  },
-  secTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  secSub: {
-    fontSize: 12.5,
-    marginTop: 2,
-  },
-  emptyReqBox: {
-    borderRadius: 12,
-    paddingVertical: 20,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-  },
-  reqRow: {
-    borderRadius: 12,
-    padding: 14,
-  },
-  reqTitle: {
-    fontSize: 14.5,
-    fontWeight: '600',
-  },
-  reqScope: {
-    fontSize: 12.5,
-    marginTop: 2,
-  },
-  reqNoteBox: {
-    marginTop: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  reqNoteText: {
-    fontSize: 13,
-  },
-  reqActions: {
-    flexDirection: 'row',
+    justifyContent: 'center',
     gap: 8,
-    marginTop: 12,
+    paddingVertical: 18,
   },
-  filterCard: {
-    padding: 12,
-    gap: 10,
-  },
+  row2: { flexDirection: 'row', gap: 10 },
+
+  /* requests */
+  reqRow: { borderRadius: 12, padding: 12 },
+  reqTitle: { fontSize: 14, fontWeight: '600' },
+  reqScope: { fontSize: 12.5, marginTop: 2 },
+  reqNote: { fontSize: 13, fontStyle: 'italic', marginTop: 6 },
+  reqActions: { flexDirection: 'row', gap: 8, marginTop: 10 },
+
+  /* search & filters */
+  searchRow: { flexDirection: 'row', gap: 8 },
   searchBox: {
-    height: 42,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  searchInput: {
     flex: 1,
-    fontSize: 14,
-  },
-  row2: {
+    height: 42,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 14,
     flexDirection: 'row',
-    gap: 10,
-  },
-  chipsScroll: {
-    gap: 8,
     alignItems: 'center',
-    paddingVertical: 2,
+    gap: 8,
   },
-  filterChip: {
-    height: 36,
+  searchInput: { flex: 1, fontSize: 14, paddingVertical: 0 },
+  filterBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  filterBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
+  filterPanel: { padding: 12, gap: 12 },
+  rowLabel: { fontSize: 12, fontWeight: '600' },
+  pillScroll: { gap: 8, alignItems: 'center', paddingVertical: 2 },
+  pill: {
+    height: 32,
     paddingHorizontal: 13,
     borderRadius: 999,
     borderWidth: 1,
     justifyContent: 'center',
   },
-  filterChipText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  vDivider: {
-    width: 1,
-    height: 20,
-  },
+  pillText: { fontSize: 13, fontWeight: '600' },
   showingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    justifyContent: 'space-between',
     paddingHorizontal: 4,
   },
-  showingText: {
-    fontSize: 12.5,
-  },
-  clearBtn: {
+  showingText: { fontSize: 12.5 },
+  clearBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  clearText: { fontSize: 12.5, fontWeight: '600' },
+
+  /* schedule card */
+  schedCard: { padding: 0, overflow: 'hidden' },
+  schedBar: { height: 3, width: '100%' },
+  schedInner: { paddingHorizontal: 14, paddingVertical: 12 },
+  schedTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  schedName: { fontSize: 16, fontWeight: '700' },
+  schedSub: { fontSize: 13, marginTop: 2 },
+  schedMeta: { fontSize: 12.5, marginTop: 10 },
+  metaNum: { fontWeight: '700' },
+  meterWrap: { marginTop: 10 },
+  schedFoot: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-  },
-  clearText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  schedCard: {
-    padding: 0,
-    overflow: 'hidden',
-  },
-  schedBar: {
-    height: 4,
-    width: '100%',
-  },
-  schedInner: {
-    padding: 16,
-  },
-  schedTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 10,
+    marginTop: 8,
   },
-  schedName: {
-    fontSize: 17,
-    fontWeight: '700',
-  },
-  schedSub: {
-    fontSize: 13.5,
-    marginTop: 2,
-  },
-  schedCollege: {
-    fontSize: 12.5,
-    marginTop: 2,
-  },
-  creatorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 10,
-  },
-  creatorMine: {
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  creatorOther: {
-    fontSize: 12.5,
-    flex: 1,
-  },
-  countsGrid: {
-    marginTop: 12,
-    borderRadius: 12,
-    padding: 12,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  countCell: {
-    width: '47%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  countVal: {
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  countLbl: {
-    fontSize: 12,
-    flexShrink: 1,
-  },
-  dateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 12,
-  },
-  dateText: {
-    fontSize: 12.5,
-  },
-  openRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 12,
-  },
-  openText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  howStep: {
-    borderRadius: 12,
-    padding: 14,
-  },
-  howStepTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  howNum: {
-    width: 28,
-    height: 28,
+  footText: { fontSize: 12, flexShrink: 1 },
+
+  /* onboarding */
+  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  stepNum: {
+    width: 26,
+    height: 26,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  howNumText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  howTitle: {
-    fontSize: 14.5,
-    fontWeight: '700',
-    marginTop: 10,
-  },
-  howText: {
-    fontSize: 13,
-    marginTop: 3,
-    lineHeight: 18,
-  },
+  stepNumText: { fontSize: 12.5, fontWeight: '700' },
+  stepTitle: { fontSize: 14.5, fontWeight: '600' },
+  stepText: { fontSize: 13, marginTop: 1, lineHeight: 18 },
+
+  /* roles */
   roleRow: {
     borderRadius: 12,
-    padding: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
-  roleIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  roleBadges: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  roleTitle: {
-    fontSize: 14.5,
-    fontWeight: '600',
-  },
-  roleScope: {
-    fontSize: 12.5,
-    marginTop: 2,
-  },
+  roleBadges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  roleTitle: { fontSize: 14, fontWeight: '600' },
+  roleScope: { fontSize: 12.5, marginTop: 2 },
 });
 
 export default CRStudio;

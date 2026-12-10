@@ -200,6 +200,9 @@ export default function DashboardView({ vm, remaining, note, onMark, onReadAll, 
           onMark={onMark}
           onLoadDay={onLoadDay}
           demo={vm.demo}
+          att={vm.att}
+          target={vm.target}
+          remaining={remaining}
         />
       ) : (
         <Card style={{ padding: 16 }}>

@@ -1,40 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
-  AlertTriangle,
   ArrowRight,
-  Ban,
   CalendarClock,
-  CalendarOff,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  ClipboardList,
-  GraduationCap,
-  Lock,
-  PartyPopper,
-  ShieldCheck,
-  Sparkles,
-  Sun,
-  X,
-  XCircle,
 } from 'lucide-react-native';
 import { asList, attendanceApi, errMsg, occurrencesApi } from '@/api/endpoints';
 import { Link, useNavigate, useOutletContext } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import {
   STATUS_META,
+  adviceOf,
   overallOf,
-  pctOf,
   plural,
-  semesterPlan,
-  skipBudget,
+  readRow,
+  rowsOf,
+  shiftCounts,
+  statusDelta,
   statusOf,
 } from '@/lib/attendance';
-import { Alert, Badge, Button, Card, Modal, PageSpinner, ProgressBar } from '@/components/Ui';
+import { useRemainingClasses } from '@/lib/useRemainingClasses';
+import { Alert, Button, Card, Modal, PageSpinner, ProgressBar } from '@/components/Ui';
+import AttendanceClassRow, { AdviceLine, EVENT_KIND, KINDS, MarkButtons } from '@/components/AttendanceClassRow';
 import { FadeIn } from '@/components/AuthKit';
 import Ring from '@/components/Ring';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -87,70 +78,14 @@ const untilText = (now, start) => {
   return `in ${Math.floor(d / 60)}h${d % 60 ? ` ${d % 60}m` : ''}`;
 };
 
-const KINDS = {
-  mass_bunk: { label: 'Mass bunk', icon: PartyPopper, toneKey: 'violet' },
-  holiday: { label: 'Holiday', icon: Sun, toneKey: 'warn' },
-  calendar_event: { label: 'Day off', icon: CalendarOff, toneKey: 'warn' },
-  class_cancel: { label: 'Class cancelled', icon: Ban, toneKey: 'bad' },
-  exam: { label: 'Exam', icon: GraduationCap, toneKey: 'brand' },
-  quiz: { label: 'Quiz', icon: ClipboardList, toneKey: 'info' },
-  event: { label: 'Event', icon: Sparkles, toneKey: 'mute' },
-};
-
-const EVENT_KIND = { holiday: 'holiday', break: 'holiday', exam: 'exam', quiz: 'quiz', event: 'event' };
 const SHORT = { mass_bunk: 'Bunk', calendar_event: 'Off', class_cancel: 'Cancel' };
 
-const STATUSES = [
-  { key: 'present', label: 'Present', colorKey: 'okSolid', icon: Check },
-  { key: 'absent', label: 'Absent', colorKey: 'badSolid', icon: X },
-  { key: 'excused', label: 'Excused', colorKey: 'infoSolid', icon: ShieldCheck },
-];
-
-/* ------------------------- skip advice per class ------------------------- */
-
-const ADVICE = {
-  critical: { label: "Don't skip", icon: AlertTriangle, toneKey: 'bad' },
-  careful: { label: 'Skip with care', icon: AlertTriangle, toneKey: 'warn' },
-  safe: { label: 'Can skip', icon: CheckCircle2, toneKey: 'ok' },
-  lost: { label: 'Target out of reach', icon: XCircle, toneKey: 'mute' },
-};
-
-/* Per-subject rows from the overview response. Adjust the keys here if your API names them differently. */
-const rowsOf = (ov) => {
-  const list = ov?.subjects || ov?.rows || ov?.perSubject || ov?.bySubject;
-  return Array.isArray(list) ? list : [];
-};
-const rowKey = (r) => String(r?.id ?? r?.subjectId ?? r?._id ?? r?.subject?._id ?? r?.subject?.id ?? '');
-const classKey = (c) => String(c?.subject?.id ?? c?.subject?._id ?? c?.subjectId ?? '');
-
-/* How much does skipping this class matter, given the subject's numbers? */
-const adviceOf = (s, fallbackTarget, units = 1) => {
-  if (!s) return null;
-  const a = s.attended;
-  const h = s.held;
-  if (!(h > 0)) return null;
-  const t = Number(s.target ?? fallbackTarget ?? 75);
-  const now = pctOf(a, h);
-  const left = s.left ?? null;
-  const base = { pct: now, t };
-
-  let spare;
-  if (left != null) {
-    if (left === 0) return null;
-    const plan = semesterPlan(a, h, left, t);
-    if (!plan.canReach) return { ...base, level: 'lost', spare: 0 };
-    spare = plan.canSkip;
-  } else {
-    if (now < t) return { ...base, level: 'critical', spare: 0 };
-    spare = skipBudget(a, h, t);
-  }
-
-  if (spare !== Infinity && spare < units) return { ...base, level: 'critical', spare: Math.max(0, spare) };
-  if (spare === Infinity) return { ...base, level: now < t ? 'careful' : 'safe', spare };
-  let level = spare - units < 2 ? 'careful' : 'safe';
-  if (now < t && level === 'safe') level = 'careful';
-  return { ...base, level, spare };
-};
+const idOf = (x) => (x && typeof x === 'object' ? x.id ?? x._id : x);
+const rowKey = (r) => String(r?.id ?? r?._id ?? idOf(r?.subjectId) ?? idOf(r?.subject) ?? '');
+const classKey = (c) => String(idOf(c?.subject) ?? idOf(c?.subjectId) ?? '');
+const occIdOf = (c) => c?.id ?? c?._id;
+const statusText = (s) =>
+  ({ present: 'Present', absent: 'Absent', excused: "Don't count", cancelled: 'Cancelled', not_counted: 'Not counted' }[s] || 'Not marked');
 
 const buildBanners = (day) => {
   const out = [];
@@ -250,7 +185,18 @@ const useDay = (setupId, date, enabled = true) => {
     load();
   }, [load, enabled]);
 
-  return { day, loading, error, reload: load };
+  const patchStatus = useCallback((occId, status) => {
+    setDay((prev) =>
+      prev?.classes
+        ? {
+            ...prev,
+            classes: prev.classes.map((c) => ((c.id ?? c._id) === occId ? { ...c, status } : c)),
+          }
+        : prev
+    );
+  }, []);
+
+  return { day, loading, error, reload: load, patchStatus };
 };
 
 const useStrip = (setupId, start) => {
@@ -369,155 +315,6 @@ const Banner = ({ b, colors }) => {
   );
 };
 
-const MarkButtons = ({ c, future, busy, onMark, colors }) => (
-  <View style={styles.markGrid}>
-    {STATUSES.map((s) => {
-      const futureBlocked = s.key === 'present' && future;
-      const active = c.status === s.key;
-      const activeBg = colors[s.colorKey];
-      const Icon = s.icon;
-      return (
-        <Pressable
-          key={s.key}
-          disabled={futureBlocked || busy}
-          onPress={() => onMark(c, s.key)}
-          hitSlop={3}
-          accessibilityRole="button"
-          accessibilityState={{ selected: active, disabled: futureBlocked || busy }}
-          accessibilityLabel={`Mark ${s.label}`}
-          style={({ pressed }) => [
-            styles.markBtn,
-            active
-              ? { backgroundColor: activeBg, borderColor: activeBg }
-              : { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line },
-            (futureBlocked || busy) && { opacity: 0.4 },
-          ]}
-        >
-          <Icon size={15} color={active ? '#FFFFFF' : activeBg} strokeWidth={2.5} />
-        </Pressable>
-      );
-    })}
-  </View>
-);
-
-/* One-line, colour-coded verdict: "82% · Can skip · 3 spare" */
-const AdviceLine = ({ advice, colors }) => {
-  const A = ADVICE[advice.level];
-  const tone = toneFor(colors, A.toneKey);
-  const Icon = A.icon;
-  const pct = advice.pct == null ? '-' : `${Math.round(advice.pct)}%`;
-  let detail;
-  if (!advice.pending) {
-    detail = `target ${Math.round(advice.t)}%`;
-  } else if (advice.level === 'safe' || advice.level === 'careful') {
-    detail = `${A.label} · ${advice.spare === Infinity ? 'any' : `${advice.spare} spare`}`;
-  } else {
-    detail = A.label;
-  }
-  return (
-    <View style={styles.adviceRow} accessible accessibilityLabel={`${pct}. ${detail}`}>
-      <Icon size={11} color={tone.tx} />
-      <Text numberOfLines={1} style={[styles.adviceText, { color: tone.tx }]}>
-        <Text style={styles.adviceBold}>{pct}</Text>
-        {'  ·  '}
-        {detail}
-      </Text>
-    </View>
-  );
-};
-
-const ClassRow = ({ c, future, busy, onMark, colors, advice }) => {
-  const official = c.lock === 'official_cancellation';
-  const outside = c.lock === 'outside_range';
-  const byCause = c.lock === 'cancelled_by_cause';
-  const locked = official || outside;
-  const cancelled = c.status === 'cancelled';
-  const causeType = c.cancelledBy?.type;
-  const kind = cancelled
-    ? KINDS[causeType]
-      ? causeType
-      : official
-        ? 'class_cancel'
-        : 'calendar_event'
-    : null;
-  const K = kind ? KINDS[kind] : null;
-  const KIcon = K?.icon;
-  const kTone = K ? toneFor(colors, K.toneKey) : null;
-  const aTone = advice ? toneFor(colors, ADVICE[advice.level].toneKey) : null;
-  const tinted = advice && advice.level !== 'lost';
-
-  return (
-    <View
-      style={[
-        styles.classRow,
-        kTone
-          ? { backgroundColor: kTone.bg, borderColor: kTone.bd }
-          : aTone
-            ? { backgroundColor: tinted ? aTone.bg : colors.inset, borderColor: aTone.bd }
-            : { backgroundColor: colors.inset, borderColor: colors.lineSoft },
-      ]}
-    >
-      <View style={styles.classTop}>
-        <View style={styles.timeCol}>
-          <Text numberOfLines={1} style={[styles.startTime, { color: cancelled ? colors.muted : colors.ink }]}>
-            {c.plannedStartTime}
-          </Text>
-          <Text numberOfLines={1} style={[styles.endTime, { color: colors.muted }]}>
-            {c.plannedEndTime}
-          </Text>
-        </View>
-        <View
-          style={[styles.colorBar, { backgroundColor: c.subject?.color || '#6366F1', opacity: cancelled ? 0.4 : 1 }]}
-        />
-        <View style={styles.flex1}>
-          <Text
-            style={[
-              styles.subjName,
-              { color: cancelled ? colors.muted : colors.ink, textDecorationLine: cancelled ? 'line-through' : 'none' },
-            ]}
-            numberOfLines={2}
-          >
-            {c.subject?.name || 'Class'}
-          </Text>
-          {advice ? <AdviceLine advice={advice} colors={colors} /> : null}
-          <View style={styles.metaRow}>
-            {K && kTone ? (
-              <View style={[styles.kindBadge, { backgroundColor: colors.surface, borderColor: kTone.bd }]}>
-                {KIcon ? <KIcon size={11} color={kTone.tx} /> : null}
-                <Text style={[styles.kindBadgeText, { color: kTone.tx }]}>{K.label}</Text>
-                {official ? (
-                  <>
-                    <Lock size={10} color={kTone.tx} style={{ marginLeft: 2 }} />
-                    <Text style={[styles.kindBadgeText, { color: kTone.tx }]}>CR</Text>
-                  </>
-                ) : null}
-              </View>
-            ) : null}
-            {outside ? <Badge tone="neutral">Outside semester</Badge> : null}
-            {c.classType ? <Badge>{c.classType}</Badge> : null}
-            {c.group ? <Badge tone="brand">{c.group}</Badge> : null}
-            {c.attendanceUnits > 1 ? <Badge>{c.attendanceUnits} units</Badge> : null}
-            {c.oneOff ? <Badge tone="amber">Extra class</Badge> : null}
-          </View>
-          {cancelled && c.reason ? (
-            <Text style={[styles.cancelReason, { color: colors.muted }]} numberOfLines={2}>
-              {c.reason}
-            </Text>
-          ) : null}
-        </View>
-        {!locked ? <MarkButtons c={c} future={future} busy={busy} onMark={onMark} colors={colors} /> : null}
-      </View>
-
-      {!locked && future ? (
-        <Text style={[styles.markNote, { color: colors.muted }]}>Hasn't happened yet, so it can't be marked Present.</Text>
-      ) : null}
-      {!locked && byCause ? (
-        <Text style={[styles.markNote, { color: colors.muted }]}>Cancelled. Marking it will override the cancellation.</Text>
-      ) : null}
-    </View>
-  );
-};
-
 const statusColorOf = (colors, status) =>
   status === 'present'
     ? colors.okSolid
@@ -535,6 +332,7 @@ const DayBlock = ({
   todayStr,
   busyId,
   onMark,
+  onOpen,
   onJump,
   colors,
   adviceFor,
@@ -553,7 +351,7 @@ const DayBlock = ({
   const critical = adviceFor
     ? active.filter((c) => {
         const a = adviceFor(c);
-        return a?.pending && a.level === 'critical';
+        return a?.pending && a.toneKey === 'bad';
       }).length
     : 0;
   const allOff = classes.length > 0 && active.length === 0;
@@ -635,14 +433,14 @@ const DayBlock = ({
         {showBody && isToday && active.length > 0 ? (
           <View style={styles.progressWrap}>
             <View style={styles.segRow}>
-              {active.map((c) => (
-                <View key={c.id} style={[styles.seg, { backgroundColor: statusColorOf(colors, c.status) }]} />
+              {active.map((c, idx) => (
+                <View key={occIdOf(c) || `seg-${idx}`} style={[styles.seg, { backgroundColor: statusColorOf(colors, c.status) }]} />
               ))}
             </View>
             <View style={styles.progressMeta}>
               <Text numberOfLines={1} style={[styles.progressCount, { color: colors.muted }]}>
                 {marked} of {active.length} marked
-                {marked < active.length ? ' · tap again to undo' : ''}
+                {marked < active.length ? ' · tap a button to update' : ''}
                 {critical > 0 ? <Text style={{ color: colors.badFg, fontWeight: '700' }}> · {critical} critical</Text> : null}
               </Text>
               {marked === active.length ? (
@@ -673,17 +471,23 @@ const DayBlock = ({
               ) : null}
 
               {classes.length > 0 ? (
-                classes.map((c) => (
-                  <ClassRow
-                    key={c.id}
-                    c={c}
-                    future={future}
-                    busy={busyId === c.id}
-                    onMark={onMark}
-                    colors={colors}
-                    advice={adviceFor ? adviceFor(c) : null}
-                  />
-                ))
+                classes.map((c, idx) => {
+                  const occId = occIdOf(c);
+                  const nextId = next ? occIdOf(next) : null;
+                  return (
+                    <AttendanceClassRow
+                      key={occId || `cls-${idx}`}
+                      c={c}
+                      future={future}
+                      busy={Boolean(occId && busyId === occId)}
+                      next={Boolean(nextId && occId && occId === nextId)}
+                      onMark={onMark}
+                      onOpen={onOpen ? (cls) => onOpen(cls, shown, future) : undefined}
+                      colors={colors}
+                      advice={adviceFor ? adviceFor(c) : null}
+                    />
+                  );
+                })
               ) : (
                 <View style={[styles.emptyDay, { backgroundColor: colors.inset, borderColor: colors.lineSoft }]}>
                   <View style={[styles.emptyTile, { backgroundColor: colors.brandBg }]}>
@@ -799,10 +603,10 @@ const Dashboard = () => {
   const [busyId, setBusyId] = useState(null);
   const [markError, setMarkError] = useState('');
   const [pendingOverride, setPendingOverride] = useState(null);
+  const [inspect, setInspect] = useState(null);
   const [winStart, setWinStart] = useState(null);
   const [selected, setSelected] = useState(null);
   const [tomorrowOpen, setTomorrowOpen] = useState(false);
-  const overallTimer = useRef(null);
 
   const today = useDay(setupId, null);
   const todayStr = today.day?.isToday && today.day.date ? ymd(today.day.date) : null;
@@ -810,12 +614,13 @@ const Dashboard = () => {
   const tomorrow = useDay(setupId, tomorrowStr, Boolean(tomorrowStr));
   const detail = useDay(setupId, selected, Boolean(selected));
   const strip = useStrip(setupId, winStart);
+  const remaining = useRemainingClasses(setup);
 
   const loadOverall = useCallback(async () => {
     try {
       const ov = await attendanceApi.overview(setupId);
       setOverall(overallOf(ov));
-      setSubjectRows(rowsOf(ov));
+      setSubjectRows(rowsOf(ov).map(readRow));
     } catch {
       /* keep previous */
     }
@@ -824,8 +629,6 @@ const Dashboard = () => {
   useEffect(() => {
     loadOverall();
   }, [loadOverall]);
-
-  useEffect(() => () => clearTimeout(overallTimer.current), []);
 
   useEffect(() => {
     if (todayStr && !winStart) setWinStart(todayStr);
@@ -838,46 +641,85 @@ const Dashboard = () => {
     if (nextDay > shift(todayStr, WINDOW - 1)) setWinStart(shift(nextDay, -2));
   }, [selected, todayStr, tomorrow.day]);
 
-  /* Skip advice per class, based on its subject's numbers. Marked classes keep their colour but show only %. */
+  /* Skip advice per class, normalized across both id and populated subjectId/name shapes. */
   const bySubject = useMemo(() => {
     const m = {};
-    for (const r of subjectRows) m[rowKey(r)] = r;
+    for (const r of subjectRows) {
+      const k = rowKey(r);
+      if (k) m[k] = r;
+    }
     return m;
   }, [subjectRows]);
 
+  const remainingReady =
+    remaining.status === 'ready' && Object.keys(remaining.bySubject || {}).length > 0;
+
   const adviceFor = useCallback(
     (c) => {
-      if (c.lock || c.status === 'cancelled' || c.status === 'not_counted') return null;
-      const s = bySubject[classKey(c)] || (subjectRows.length ? null : overall);
-      const adv = adviceOf(s, target, c.attendanceUnits || 1);
+      if (!c || c.lock === 'official_cancellation' || c.lock === 'outside_range' || c.status === 'cancelled' || c.status === 'not_counted') {
+        return null;
+      }
+      const cid = classKey(c);
+      const s =
+        (cid && bySubject[cid]) ||
+        subjectRows.find(
+          (r) =>
+            (r.code && c.subject?.code && r.code === c.subject.code) ||
+            (r.name && c.subject?.name && r.name === c.subject.name)
+        ) ||
+        (subjectRows.length ? (overall ? { attended: 0, held: 0, target } : null) : overall);
+      const rem = remainingReady && cid ? (remaining.bySubject[cid] ?? s?.left ?? 0) : (s?.left ?? null);
+      const adv = adviceOf(s, target, c.attendanceUnits || 1, rem);
       if (!adv) return null;
       return { ...adv, pending: !c.status || c.status === 'pending' };
     },
-    [bySubject, subjectRows, overall, target]
+    [bySubject, subjectRows, overall, target, remainingReady, remaining.bySubject]
   );
-
-  const refreshOverallSoon = () => {
-    clearTimeout(overallTimer.current);
-    overallTimer.current = setTimeout(loadOverall, 600);
-  };
-
-  const reloadAll = async () => {
-    await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload()]);
-    refreshOverallSoon();
-  };
 
   usePullToRefresh(async () => {
     await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall()]);
   });
 
+  const patchCounts = useCallback((c, dAtt, dHeld) => {
+    if (!dAtt && !dHeld) return;
+    const cid = classKey(c);
+    setOverall((o) => shiftCounts(o, dAtt, dHeld));
+    setSubjectRows((list) =>
+      list.map((r) => {
+        const match =
+          (cid && rowKey(r) === cid) ||
+          (r.code && c.subject?.code && r.code === c.subject.code) ||
+          (r.name && c.subject?.name && r.name === c.subject.name);
+        return match ? shiftCounts(r, dAtt, dHeld) : r;
+      })
+    );
+  }, []);
+
   const applyMark = async (c, status, override = false) => {
-    setBusyId(c.id);
+    const occId = occIdOf(c);
+    if (!occId) return;
+    const prevStatus = c.status || 'pending';
+    const nextStatus = !c.lock && prevStatus === status ? 'pending' : status;
+    const { dAtt, dHeld } = statusDelta(prevStatus, nextStatus, c.attendanceUnits || 1);
+
+    setBusyId(occId);
     setMarkError('');
+    today.patchStatus(occId, nextStatus);
+    tomorrow.patchStatus(occId, nextStatus);
+    detail.patchStatus(occId, nextStatus);
+    patchCounts(c, dAtt, dHeld);
+    setInspect((cur) => (cur && occIdOf(cur.c) === occId ? { ...cur, c: { ...cur.c, status: nextStatus } } : cur));
+
     try {
-      if (!c.lock && c.status === status) await occurrencesApi.clear(setupId, c.id);
-      else await occurrencesApi.mark(setupId, c.id, status, override);
-      await reloadAll();
+      if (nextStatus === 'pending') await occurrencesApi.clear(setupId, occId);
+      else await occurrencesApi.mark(setupId, occId, nextStatus, override);
+      await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall()]);
     } catch (e) {
+      today.patchStatus(occId, prevStatus);
+      tomorrow.patchStatus(occId, prevStatus);
+      detail.patchStatus(occId, prevStatus);
+      patchCounts(c, -dAtt, -dHeld);
+      setInspect((cur) => (cur && occIdOf(cur.c) === occId ? { ...cur, c: { ...cur.c, status: prevStatus } } : cur));
       setMarkError(errMsg(e, "We couldn't save your attendance. Please try again."));
     } finally {
       setBusyId(null);
@@ -946,9 +788,9 @@ const Dashboard = () => {
             <View style={styles.overallHdr}>
               <Text style={[styles.sectionLabel, { color: colors.muted }]}>Overall attendance</Text>
               <Link to="/attendance">
-                <View style={styles.detailsRow}>
-                  <Text style={[styles.detailsLink, { color: colors.accent }]}>Details</Text>
-                  <ArrowRight size={13} color={colors.accent} />
+                <View style={[styles.detailsPill, { backgroundColor: colors.brandBg }]}>
+                  <Text style={[styles.detailsLink, { color: colors.brandFg }]}>Planner</Text>
+                  <ArrowRight size={13} color={colors.brandFg} />
                 </View>
               </Link>
             </View>
@@ -995,6 +837,7 @@ const Dashboard = () => {
               todayStr={todayStr}
               busyId={busyId}
               onMark={mark}
+              onOpen={(c, d, future) => setInspect({ c, date: d, future })}
               onJump={selectDate}
               colors={colors}
               adviceFor={adviceFor}
@@ -1014,6 +857,7 @@ const Dashboard = () => {
                 todayStr={todayStr}
                 busyId={busyId}
                 onMark={mark}
+                onOpen={(c, d, future) => setInspect({ c, date: d, future })}
                 onJump={selectDate}
                 colors={colors}
                 adviceFor={adviceFor}
@@ -1092,6 +936,7 @@ const Dashboard = () => {
                   todayStr={todayStr}
                   busyId={busyId}
                   onMark={mark}
+                  onOpen={(c, d, future) => setInspect({ c, date: d, future })}
                   onJump={selectDate}
                   colors={colors}
                   adviceFor={adviceFor}
@@ -1148,6 +993,63 @@ const Dashboard = () => {
         ) : null}
       </View>
 
+      <Modal
+        open={Boolean(inspect)}
+        onClose={() => setInspect(null)}
+        title={inspect?.c?.subject?.name || inspect?.c?.name || 'Class details'}
+      >
+        {inspect?.c ? (() => {
+          const ic = inspect.c;
+          const adv = adviceFor(ic);
+          const locked = ic.lock === 'official_cancellation' || ic.lock === 'outside_range' || ic.status === 'not_counted';
+          const factList = [
+            ['Date', longDate(inspect.date) || inspect.date],
+            ['Time', `${ic.plannedStartTime || ic.start || ''}–${ic.plannedEndTime || ic.end || ''}`],
+            ['Type', ic.classType || ic.type],
+            ['Room', ic.room],
+            ['Faculty', ic.professor],
+            ['Units', ic.attendanceUnits > 1 ? `${ic.attendanceUnits} units` : null],
+            ['Status', statusText(ic.status)],
+          ].filter(([, v]) => v);
+
+          return (
+            <View style={{ gap: 12 }}>
+              {adv ? (
+                <View style={[styles.detailAdviceBox, { backgroundColor: colors.inset }]}>
+                  <AdviceLine advice={adv} colors={colors} />
+                </View>
+              ) : null}
+              <View style={[styles.detailCardBox, { backgroundColor: colors.inset }]}>
+                {factList.map(([k, v], idx) => (
+                  <View
+                    key={k}
+                    style={[
+                      styles.detailFactRow,
+                      idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+                    ]}
+                  >
+                    <Text style={[styles.detailFactKey, { color: colors.muted }]}>{k}</Text>
+                    <Text style={[styles.detailFactVal, { color: colors.ink }]}>{v}</Text>
+                  </View>
+                ))}
+              </View>
+              {!locked ? (
+                <MarkButtons
+                  c={ic}
+                  future={inspect.future}
+                  busy={Boolean(occIdOf(ic) && busyId === occIdOf(ic))}
+                  onMark={(item, st) => {
+                    if (item.lock === 'cancelled_by_cause') setInspect(null);
+                    mark(item, st);
+                  }}
+                  colors={colors}
+                />
+              ) : null}
+            </View>
+          );
+        })() : null}
+      </Modal>
+
       <Modal open={Boolean(pendingOverride)} onClose={() => setPendingOverride(null)} title="Mark this cancelled class?">
         <View style={{ gap: 14 }}>
           <Text style={[styles.modalBody, { color: colors.body }]}>
@@ -1196,8 +1098,13 @@ const styles = StyleSheet.create({
 
   overallCard: { padding: 12, borderRadius: 18 },
   overallHdr: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  detailsRow: { flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 24 },
-  detailsLink: { fontSize: 12.5, fontWeight: '700' },
+  detailsPill: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 26, paddingHorizontal: 10, borderRadius: 999 },
+  detailsLink: { fontSize: 12, fontWeight: '700' },
+  detailAdviceBox: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  detailCardBox: { borderRadius: 14, paddingHorizontal: 14 },
+  detailFactRow: { flexDirection: 'row', alignItems: 'baseline', gap: 12, paddingVertical: 10 },
+  detailFactKey: { width: 70, fontSize: 12, fontWeight: '600' },
+  detailFactVal: { flex: 1, fontSize: 13.5, fontWeight: '500', textTransform: 'capitalize' },
   ringRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 8 },
   ringInfo: { flex: 1, minWidth: 0, gap: 5 },
   ringPct: { fontSize: 15, fontWeight: '800', letterSpacing: -0.3, textAlign: 'center' },
@@ -1277,39 +1184,6 @@ const styles = StyleSheet.create({
   bannerChipText: { fontSize: 10.5, fontWeight: '600' },
   bannerText: { fontSize: 12, lineHeight: 16, marginTop: 2 },
 
-  classRow: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 8, paddingHorizontal: 10 },
-  classTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  timeCol: { width: 40, alignItems: 'flex-end', flexShrink: 0 },
-  startTime: { fontSize: 13, fontWeight: '800' },
-  endTime: { fontSize: 10.5, marginTop: 1 },
-  colorBar: { width: 3, alignSelf: 'stretch', borderRadius: 999, flexShrink: 0 },
-  subjName: { fontSize: 14, fontWeight: '700', letterSpacing: -0.1 },
-  adviceRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2, minWidth: 0 },
-  adviceText: { flexShrink: 1, fontSize: 11, fontWeight: '600' },
-  adviceBold: { fontWeight: '800' },
-  metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 3 },
-  kindBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  kindBadgeText: { fontSize: 10.5, fontWeight: '700' },
-  cancelReason: { fontSize: 11.5, marginTop: 3 },
-
-  markGrid: { flexDirection: 'row', gap: 5, flexShrink: 0 },
-  markBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  markNote: { fontSize: 11, marginTop: 5, lineHeight: 15 },
   outsideText: { fontSize: 12, lineHeight: 16 },
 
   emptyDay: {

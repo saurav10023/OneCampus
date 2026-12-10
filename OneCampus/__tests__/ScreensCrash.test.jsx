@@ -4,14 +4,19 @@ import { RefreshControl } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import API, { clearSession } from '@/api/axios';
-import { AuthProvider } from '@/context/AuthContext';
+import { AuthContext, AuthProvider } from '@/context/AuthContext';
 import { ThemeProvider } from '@/styles/darkTheme';
 import { PageSpinner } from '@/components/Ui';
+import AppLaunchLoader from '@/components/AppLaunchLoader';
 import HomeLoader from '@/components/home/HomeLoader';
+import ScheduleCard from '@/components/home/ScheduleCard';
 import ClassesTab from '@/pages/setup/ClassesTab';
 import ImportToSetup from '@/components/ImportToSetup';
 import ImportFromImages from '@/components/ImportFromImages';
 import Attendance from '@/pages/Attendance';
+import Dashboard from '@/pages/Dashboard';
+import { normAttendance } from '@/api/home';
+import { adviceOf } from '@/lib/attendance';
 import { OutletDataProvider } from '@/lib/router';
 import Layout from '@/Layout';
 import { ScrollProvider, usePullToRefresh, useScroll } from '@/ScrollToTop';
@@ -335,7 +340,7 @@ describe('Full app screen & modal stability checks', () => {
 
     const newSchedBtn = tree.root.findAll(
       (n) => typeof n.props?.onPress === 'function' && n.props?.accessibilityRole === 'button' &&
-        n.findAll((x) => x.children?.some?.((c) => typeof c === 'string' && c === 'New schedule')).length > 0
+        n.findAll((x) => x.children?.some?.((c) => typeof c === 'string' && (c === 'New schedule' || c === 'New'))).length > 0
     );
     expect(newSchedBtn.length).toBeGreaterThan(0);
     await act(async () => {
@@ -427,7 +432,7 @@ describe('Full app screen & modal stability checks', () => {
         <ThemeProvider>
           <HomeLoader />
           <HomeLoader mode="session" />
-          <PageSpinner label="Loading dashboard" sub="Fetching data…" />
+          <PageSpinner />
           <PageSpinner compact label="Loading setups" sub="Gathering semesters…" />
         </ThemeProvider>
       );
@@ -435,9 +440,9 @@ describe('Full app screen & modal stability checks', () => {
     await flush(4);
 
     const text = JSON.stringify(tree.toJSON());
-    expect(text).toContain('ONECAMPUS LIVE');
-    expect(text).toContain('Restoring your OneCampus session');
-    expect(text).toContain('Loading dashboard');
+    expect(text).toContain('BITATTEND LIVE');
+    expect(text).toContain('Restoring your BitAttend session');
+    expect(text).toContain('Loading BitAttend');
     expect(text).toContain('Loading setups');
     expect(errors).toEqual([]);
 
@@ -643,5 +648,277 @@ describe('Full app screen & modal stability checks', () => {
     await act(async () => {
       attTree.unmount();
     });
+  });
+
+  test('computes attendance states accurately and renders colored ScheduleCard rows matching Dashboard UI', async () => {
+    expect(adviceOf({ attended: 13, held: 20, target: 75 })).toMatchObject({ label: 'Must attend', toneKey: 'bad' });
+    expect(adviceOf({ attended: 22, held: 30, target: 75 })).toMatchObject({ label: 'Should attend', toneKey: 'warn' });
+    expect(adviceOf({ attended: 19, held: 25, target: 75 })).toMatchObject({ label: "Can't skip", toneKey: 'bad' });
+    expect(adviceOf({ attended: 19, held: 25, target: 75 }, 75, 1, 15)).toMatchObject({ label: 'Should attend', toneKey: 'warn' });
+    expect(adviceOf({ attended: 21, held: 27, target: 75 })).toMatchObject({ label: 'Should attend', toneKey: 'warn' });
+    expect(adviceOf({ attended: 24, held: 30, target: 75 })).toMatchObject({ label: 'Close to target', toneKey: 'warn' });
+    expect(adviceOf({ attended: 17, held: 20, target: 75 })).toMatchObject({ label: 'Can skip', toneKey: 'ok' });
+    expect(adviceOf({ attended: 27, held: 30, target: 75 })).toMatchObject({ label: 'Can skip', toneKey: 'ok' });
+    // 100% attendance cases must stay green "Can skip" (early term without remaining OR with remaining classes)
+    expect(adviceOf({ attended: 1, held: 1, target: 75 })).toMatchObject({ label: 'Can skip', toneKey: 'ok' });
+    expect(adviceOf({ attended: 1, held: 1, target: 75 }, 75, 1, 20)).toMatchObject({ label: 'Can skip', toneKey: 'ok', spare: 5 });
+    expect(adviceOf({ attended: 2, held: 2, target: 75 }, 75, 2, null)).toMatchObject({ label: 'Can skip', toneKey: 'ok' });
+    expect(adviceOf({ attended: 3, held: 3, target: 75 })).toMatchObject({ label: 'Can skip', toneKey: 'ok', spare: 1 });
+    expect(adviceOf({ attended: 4, held: 4, target: 75 })).toMatchObject({ label: 'Can skip', toneKey: 'ok', spare: 1 });
+    expect(adviceOf({ attended: 10, held: 10, target: 75 })).toMatchObject({ label: 'Can skip', toneKey: 'ok', spare: 3 });
+    expect(adviceOf({ attended: 0, held: 0, target: 75 })).toMatchObject({
+      label: 'First class',
+      toneKey: 'info',
+      ifPresent: 100,
+      ifAbsent: 0,
+    });
+    expect(adviceOf({ attended: 4, held: 5, target: 100 })).toMatchObject({
+      label: 'Must attend',
+      toneKey: 'bad',
+      detail: 'unrecoverable',
+    });
+
+    const errors = [];
+    jest.spyOn(console, 'error').mockImplementation((...args) => errors.push(args.join(' ')));
+    const onMark = jest.fn();
+    const today = {
+      date: '2026-12-10',
+      classes: [
+        { id: 'c1', subjectId: 's1', name: 'Algorithms', start: '09:00', end: '09:50', color: '#5B52EE', status: 'pending', type: 'lecture' },
+        { id: 'c2', subjectId: 's2', name: 'Databases', start: '10:00', end: '10:50', color: '#0EA5E9', status: 'pending', type: 'lecture' },
+        { id: 'c3', subjectId: 's3', name: 'Networks', start: '11:00', end: '11:50', color: '#10B981', status: 'pending', type: 'lecture' },
+        { id: 'c4', subjectId: 's4', name: 'Operating Systems', start: '12:00', end: '12:50', color: '#F59E0B', status: 'pending', type: 'lecture' },
+        { id: 'c5', subjectId: 's5', name: 'Compilers', start: '14:00', end: '14:50', color: '#EC4899', status: 'present', type: 'lab' },
+        { id: 'c6', subjectId: 's6', name: 'Signals', start: '15:00', end: '15:50', color: '#8B5CF6', status: 'pending', type: 'lecture' },
+        { id: 'c7', subjectId: 's7', name: 'Mechanics', start: '16:00', end: '16:50', color: '#14B8A6', status: 'pending', type: 'lecture' },
+        { id: 'c8', subjectId: 's8', name: 'Data Mining', start: '17:00', end: '17:50', color: '#6366F1', status: 'pending', type: 'lecture' },
+        { id: 'c9', subjectId: 's9', name: 'Cloud', start: '18:00', end: '18:50', color: '#64748B', status: 'absent', type: 'lecture' },
+      ],
+      events: [],
+    };
+    const att = normAttendance(
+      {
+        overall: { heldUnits: 200, attendedUnits: 159 },
+        subjects: [
+          { subjectId: { _id: 's1', name: 'Algorithms', code: 'AL' }, attendedUnits: 13, heldUnits: 20 }, // Must attend (65%)
+          { subjectId: { _id: 's2', name: 'Databases', code: 'DB' }, attendedUnits: 22, heldUnits: 30 }, // Should attend (73.3%)
+          { subjectId: { _id: 's3', name: 'Networks', code: 'NW' }, attendedUnits: 19, heldUnits: 25 }, // Can't skip (76%)
+          { subjectId: { _id: 's4', name: 'Operating Systems', code: 'OS' }, attendedUnits: 24, heldUnits: 30 }, // Close to target (80%)
+          { subjectId: { _id: 's5', name: 'Compilers', code: 'CP' }, attendedUnits: 27, heldUnits: 30 }, // Present (90%) -> 89.7->90 / 90->86.7
+          { subjectId: { _id: 's6', name: 'Signals', code: 'SG' }, attendedUnits: 0, heldUnits: 0 }, // First class (0/0)
+          { subjectId: { _id: 's7', name: 'Mechanics', code: 'MC' }, attendedUnits: 5, heldUnits: 5 }, // Can skip (100% -> stays 100% / -16.7%)
+          { subjectId: { _id: 's8', name: 'Data Mining', code: 'DM' }, attendedUnits: 31, heldUnits: 40 }, // Fractional delta (77.5% -> +0.5% / -1.9%)
+          { subjectId: { _id: 's9', name: 'Cloud', code: 'CL' }, attendedUnits: 19, heldUnits: 25 }, // Absent (76%) -> If Present 76->80 / Absent 79.2->76
+        ],
+      },
+      75
+    );
+
+    let cardTree;
+    await act(async () => {
+      cardTree = ReactTestRenderer.create(
+        <ThemeProvider>
+          <ScheduleCard today={today} days={[today]} events={[]} onMark={onMark} att={att} target={75} />
+        </ThemeProvider>
+      );
+    });
+    await flush(3);
+
+    const json = JSON.stringify(cardTree.toJSON());
+    expect(json).toContain('Must attend');
+    expect(json).toContain('Should attend');
+    expect(json).toContain("Can't skip");
+    expect(json).toContain('Close to target');
+    expect(json).toContain('Can skip');
+    expect(json).toContain('66.7%');
+    expect(json).toContain('61.9%');
+    expect(json).toContain('78%');
+    expect(json).toContain('75.6%');
+    expect(json).toContain('100%');
+    expect(json).toContain('83.3%');
+    expect(json).toContain('86.7%');
+    expect(json).toContain('80%');
+    expect(json).toContain('79.2%');
+    expect(json).toContain("Don't count");
+
+    const markDontCount = cardTree.root.findAll((n) => n.props?.accessibilityLabel?.startsWith?.("Mark Algorithms Don't count"));
+    expect(markDontCount.length).toBeGreaterThan(0);
+    await act(async () => {
+      markDontCount[0].props.onPress();
+    });
+    expect(onMark).toHaveBeenCalledWith(today.classes[0], 'excused');
+    expect(errors).toEqual([]);
+
+    await act(async () => {
+      cardTree.unmount();
+    });
+  });
+
+  test('Dashboard normalizes populated attendance overview, shows colored messages, and supports optimistic marking + detail sheet', async () => {
+    const errors = [];
+    jest.spyOn(console, 'error').mockImplementation((...args) => errors.push(args.join(' ')));
+    setupApiMocks();
+
+    const patchSpy = jest.spyOn(API, 'patch').mockResolvedValue({ data: { data: {} } });
+    jest.spyOn(API, 'get').mockImplementation(async (url) => {
+      if (url.includes('/attendance')) {
+        return {
+          data: {
+            data: {
+              overall: { heldUnits: 50, attendedUnits: 40, percentage: 80 },
+              subjects: [
+                { subjectId: { _id: 'sub1', name: 'Algorithms', code: 'AL101' }, attendedUnits: 13, heldUnits: 20, timetable: { attendedUnits: 13, heldUnits: 20 } },
+                { subjectId: { _id: 'sub2', name: 'Compilers', code: 'CP101' }, attendedUnits: 27, heldUnits: 30, timetable: { attendedUnits: 27, heldUnits: 30 } },
+              ],
+            },
+          },
+        };
+      }
+      if (url.includes('/occurrences/today')) {
+        return {
+          data: {
+            data: {
+              date: '2026-12-10',
+              isToday: true,
+              isWithinSetup: true,
+              events: [],
+              classes: [
+                {
+                  _id: 'occ1',
+                  subject: { _id: 'sub1', name: 'Algorithms', code: 'AL101', color: '#5B52EE' },
+                  plannedStartTime: '09:00',
+                  plannedEndTime: '09:50',
+                  classType: 'lecture',
+                  status: 'pending',
+                },
+                {
+                  id: 'occ2',
+                  subject: { id: 'sub2', name: 'Compilers', code: 'CP101', color: '#10B981' },
+                  plannedStartTime: '10:00',
+                  plannedEndTime: '10:50',
+                  classType: 'lab',
+                  status: 'pending',
+                },
+              ],
+            },
+          },
+        };
+      }
+      return { data: { data: { occurrences: [] } } };
+    });
+
+    const activeSetup = {
+      _id: 'cur1',
+      name: 'Sem 6',
+      branch: 'CSE',
+      section: 'A',
+      status: 'active',
+      startDate: '2026-08-01',
+      endDate: '2026-12-20',
+      targetPercentage: 75,
+    };
+
+    let dashTree;
+    await act(async () => {
+      dashTree = ReactTestRenderer.create(
+        <AuthProvider>
+          <ThemeProvider>
+            <ScrollProvider>
+              <OutletDataProvider value={{ setup: activeSetup, reload: async () => {} }}>
+                <Dashboard />
+              </OutletDataProvider>
+            </ScrollProvider>
+          </ThemeProvider>
+        </AuthProvider>
+      );
+    });
+    await flush(8);
+
+    const textNodes = dashTree.root
+      .findAll((n) => Array.isArray(n.children))
+      .map((n) => n.children.filter((c) => typeof c === 'string').join(''))
+      .join('\n');
+    expect(textNodes).toContain('Must attend');
+    expect(textNodes).toContain('Can skip');
+    expect(textNodes).toContain("Don't count");
+
+    // Tap "Mark Algorithms Don't count" -> optimistic status + patch with occ1
+    const markBtn = dashTree.root.findAll((n) => n.props?.accessibilityLabel?.startsWith?.("Mark Algorithms Don't count"));
+    expect(markBtn.length).toBeGreaterThan(0);
+    await act(async () => {
+      markBtn[0].props.onPress();
+    });
+    await flush(6);
+    expect(patchSpy).toHaveBeenCalledWith(
+      '/api/v1/setup/cur1/occurrences/occ1/status',
+      { status: 'excused', overrideCancellation: false }
+    );
+
+    // Tap Algorithms row header -> opens detail modal cleanly
+    const detailBtn = dashTree.root.findAll(
+      (n) => n.props?.accessibilityRole === 'button' && n.props?.accessibilityLabel?.startsWith?.('Algorithms,')
+    );
+    expect(detailBtn.length).toBeGreaterThan(0);
+    await act(async () => {
+      detailBtn[0].props.onPress();
+    });
+    await flush(3);
+
+    expect(errors).toEqual([]);
+    await act(async () => {
+      dashTree.unmount();
+    });
+  });
+
+  test('renders AppLaunchLoader startup animation and fades away once session settles', async () => {
+    const errors = [];
+    jest.spyOn(console, 'error').mockImplementation((...args) => errors.push(args.join(' ')));
+    const onFinish = jest.fn();
+
+    let splashTree;
+    try {
+      await act(async () => {
+        splashTree = ReactTestRenderer.create(
+          <AuthContext.Provider value={{ loading: true, user: null }}>
+            <ThemeProvider>
+              <AppLaunchLoader minDuration={20} maxDuration={80} onFinish={onFinish} />
+            </ThemeProvider>
+          </AuthContext.Provider>
+        );
+      });
+      await flush(2);
+
+      const initialJson = JSON.stringify(splashTree.toJSON());
+      expect(initialJson).toContain('BitAttend');
+      expect(initialJson).toContain('CAMPUS COMPANION');
+      expect(initialJson).toContain('On track');
+      expect(initialJson).toContain('Restoring your BitAttend workspace');
+
+      await act(async () => {
+        splashTree.update(
+          <AuthContext.Provider value={{ loading: false, user: { _id: 'u1' } }}>
+            <ThemeProvider>
+              <AppLaunchLoader minDuration={20} maxDuration={80} onFinish={onFinish} />
+            </ThemeProvider>
+          </AuthContext.Provider>
+        );
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 110));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+      });
+
+      expect(onFinish).toHaveBeenCalledTimes(1);
+      expect(splashTree.toJSON()).toBeNull();
+      expect(errors).toEqual([]);
+    } finally {
+      if (splashTree) {
+        await act(async () => {
+          splashTree.unmount();
+        });
+      }
+    }
   });
 });

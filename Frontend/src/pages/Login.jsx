@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { ArrowRight, CalendarCheck, Check, Eye, EyeOff, Lock, PartyPopper, Sparkles, User } from "lucide-react";
+import { ArrowRight, Check, Eye, EyeOff, Lock, PartyPopper, Sparkles, User } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { Alert, Button, Card, cx } from "../components/Ui";
+import BrandLogo from "../components/BrandLogo";
 import { errMsg } from "../api/endpoints";
 
 /* ------------------------------------------------------------------------------------------
@@ -215,7 +216,7 @@ const Login = () => {
         >
           {/* brand side: desktop only */}
           <section className="hidden lg:flex flex-col items-start max-w-[580px] lg-up">
-            <Eyebrow>Your campus, in one place</Eyebrow>
+            <Eyebrow>BitAttend · Your campus, in one place</Eyebrow>
             <h2 className="mt-6 xl:mt-8 text-[clamp(34px,min(4.4vw,6.4vh),56px)] leading-[1.08] font-semibold tracking-[-0.03em] text-[color:var(--ink)]">
               Your semester, always in view.
             </h2>
@@ -240,13 +241,11 @@ const Login = () => {
           {/* form side */}
           <section className="w-full max-w-[420px] sm:max-w-[460px] lg:max-w-[440px] mx-auto lg:mx-0 lg:justify-self-end">
             <div className="lg:hidden flex justify-center mb-5 sm:mb-6 lg-up">
-              <Eyebrow>Your campus, in one place</Eyebrow>
+              <Eyebrow>BitAttend · Your campus, in one place</Eyebrow>
             </div>
 
             <Card className="p-4 min-[380px]:p-5 sm:p-8 lg-up" style={{ animationDelay: "120ms" }}>
-              <span className="hidden lg:flex w-12 h-12 rounded-xl bg-indigo-50 text-[#4F46E5] items-center justify-center">
-                <CalendarCheck className="w-6 h-6" aria-hidden="true" />
-              </span>
+              <BrandLogo className="hidden lg:inline-flex w-12 h-12 rounded-xl" />
               <h1 className="text-[24px] sm:text-[26px] font-semibold tracking-tight text-[color:var(--ink)] leading-tight lg:mt-5">Welcome back</h1>
               <p className="text-[14px] leading-relaxed text-[color:var(--muted)] mt-1">Log in to see today's classes and your attendance.</p>
 
