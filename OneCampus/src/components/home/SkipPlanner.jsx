@@ -24,7 +24,7 @@ import {
   TrendingUp,
   XCircle,
 } from 'lucide-react-native';
-import { Card } from './Shared';
+import { GlassCard, glassSurface } from '@/components/Glass';
 import { useThemeTokens } from '@/styles/darkTheme';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -54,16 +54,46 @@ const inARow = (a, h, goal) => {
   return Math.max(0, Math.ceil((goal * h - 100 * a) / (100 - goal) - EPS));
 };
 
-const tones = (c) => ({
-  ok: { fg: c.okFg, bg: c.okBg, line: c.okLine, solid: c.okSolid },
-  warn: { fg: c.warnFg, bg: c.warnBg, line: c.warnLine, solid: c.warnSolid },
-  bad: { fg: c.badFg || c.warnFg, bg: c.badBg || c.warnBg, line: c.badLine || c.warnLine, solid: c.badSolid || c.warnSolid },
-  idle: { fg: c.muted, bg: c.inset, line: c.lineSoft || c.line, solid: c.line },
+/* Dark mode: flat, fused glass (same as AttendanceCard / ScheduleCard) — no glow, no blur */
+const DARK = {
+  fill: 'rgba(255,255,255,0.03)',
+  press: 'rgba(255,255,255,0.055)',
+  sel: 'rgba(255,255,255,0.08)',
+  line: 'rgba(255,255,255,0.06)',
+  selLine: 'rgba(255,255,255,0.12)',
+  rim: 'rgba(255,255,255,0.11)',
+  selRim: 'rgba(255,255,255,0.18)',
+  track: 'rgba(255,255,255,0.06)',
+  tick: 'rgba(255,255,255,0.35)',
+  tint: 'rgba(0,0,0,0.32)',
+};
+const HAIR = StyleSheet.hairlineWidth;
+const flat = ({ pressed, selected } = {}) => ({
+  backgroundColor: selected ? DARK.sel : pressed ? DARK.press : DARK.fill,
+  borderWidth: HAIR,
+  borderColor: selected ? DARK.selLine : DARK.line,
+  borderTopColor: selected ? DARK.selRim : DARK.rim,
 });
+
+/* Status colours kept in both themes. In dark, fills become glass and colour lives in text/lines. */
+const tones = (c, dark) => {
+  const t = (fg, bg, line, solid) => (dark ? { fg, bg: DARK.fill, line, solid } : { fg, bg, line, solid });
+  return {
+    ok: t(c.okFg, c.okBg, c.okLine, c.okSolid),
+    warn: t(c.warnFg, c.warnBg, c.warnLine, c.warnSolid),
+    bad: t(c.badFg || c.warnFg, c.badBg || c.warnBg, c.badLine || c.warnLine, c.badSolid || c.warnSolid),
+    idle: {
+      fg: c.muted,
+      bg: dark ? DARK.fill : c.inset,
+      line: dark ? DARK.line : c.lineSoft,
+      solid: c.line,
+    },
+  };
+};
 
 /* ───────── small building blocks ───────── */
 const Chip = ({ on, onPress, disabled, children }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   return (
     <Pressable
       onPress={onPress}
@@ -72,23 +102,21 @@ const Chip = ({ on, onPress, disabled, children }) => {
       accessibilityRole="button"
       accessibilityState={{ selected: !!on, disabled: !!disabled }}
       style={({ pressed }) => [
+        dark ? flat({ pressed, selected: on }) : glassSurface(dark, { strong: on, pressed, shadow: false }),
         s.chip,
-        {
-          backgroundColor: on ? colors.accent : pressed ? colors.line : colors.surface,
-          borderColor: on ? colors.accent : colors.lineSoft || colors.line,
-          opacity: disabled ? 0.35 : 1,
-        },
+        on && !dark && { backgroundColor: colors.accent, borderColor: colors.accent },
+        { opacity: disabled ? 0.35 : 1 },
       ]}
     >
-      <Text style={[s.chipText, { color: on ? '#FFFFFF' : colors.body }]}>{children}</Text>
+      <Text style={[s.chipText, { color: on ? (dark ? colors.ink : colors.onAccent) : colors.body }]}>{children}</Text>
     </Pressable>
   );
 };
 
 const Tile = ({ label, value, sub, tone }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   return (
-    <View style={[s.tile, { backgroundColor: tone.bg, borderColor: tone.line }]}>
+    <View style={[s.tile, { backgroundColor: tone.bg, borderColor: tone.line }, dark && { borderTopColor: DARK.rim }]}>
       <Text numberOfLines={1} style={[s.tileLabel, { color: tone.fg }]}>{label}</Text>
       <Text numberOfLines={1} adjustsFontSizeToFit style={[s.tileValue, { color: tone.fg === colors.muted ? colors.ink : tone.fg }]}>
         {value}
@@ -99,9 +127,9 @@ const Tile = ({ label, value, sub, tone }) => {
 };
 
 const Mini = ({ label, value, color }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   return (
-    <View style={[s.mini, { backgroundColor: colors.inset }]}>
+    <View style={[s.mini, dark ? flat() : { backgroundColor: colors.inset }]}>
       <Text numberOfLines={1} adjustsFontSizeToFit style={[s.miniVal, { color: color || colors.ink }]}>{value}</Text>
       <Text numberOfLines={1} style={[s.tiny, { color: colors.muted }]}>{label}</Text>
     </View>
@@ -109,20 +137,27 @@ const Mini = ({ label, value, color }) => {
 };
 
 const Meter = ({ value, goal, solid }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   return (
-    <View style={[s.meter, { backgroundColor: colors.track || colors.line }]}>
-      <View style={{ width: `${clamp(value ?? 0)}%`, height: '100%', borderRadius: 999, backgroundColor: solid }} />
-      <View style={[s.tick, { left: `${clamp(goal)}%`, backgroundColor: colors.tickStrong || colors.ink }]} />
+    <View style={[s.meter, { backgroundColor: dark ? DARK.track : colors.track || colors.line }]}>
+      <View style={{ width: `${clamp(value ?? 0)}%`, height: '100%', borderRadius: 999, backgroundColor: solid, opacity: dark ? 0.8 : 1 }} />
+      <View style={[s.tick, { left: `${clamp(goal)}%`, backgroundColor: dark ? DARK.tick : colors.tickStrong || colors.ink }]} />
     </View>
   );
 };
 
 /* collapsible block with a tappable header row */
 const Block = ({ icon: Icon, title, right, open, onToggle, children, label }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   return (
-    <View style={[s.block, { backgroundColor: colors.inset, borderColor: open ? colors.accent : 'transparent' }]}>
+    <View
+      style={[
+        s.block,
+        dark
+          ? [flat({ selected: open }), { borderWidth: HAIR }]
+          : { backgroundColor: colors.inset, borderColor: open ? colors.ring : 'transparent' },
+      ]}
+    >
       <Pressable
         onPress={() => {
           animate();
@@ -133,7 +168,7 @@ const Block = ({ icon: Icon, title, right, open, onToggle, children, label }) =>
         accessibilityState={{ expanded: open }}
         style={s.blockHead}
       >
-        {Icon ? <Icon size={15} color={colors.accent} /> : null}
+        {Icon ? <Icon size={15} color={dark ? colors.body || colors.ink : colors.brandFg} /> : null}
         <View style={s.flex1}>{typeof title === 'string' ? <Text numberOfLines={1} style={[s.blockTitle, { color: colors.ink }]}>{title}</Text> : title}</View>
         {right}
         <ChevronDown size={17} color={colors.muted} style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }} />
@@ -145,8 +180,10 @@ const Block = ({ icon: Icon, title, right, open, onToggle, children, label }) =>
 
 /* ───────── main ───────── */
 export default function SkipPlanner({ att, target, remaining, defaultOpen = true }) {
-  const { colors } = useThemeTokens();
-  const T = tones(colors);
+  const { colors, dark } = useThemeTokens();
+  const T = tones(colors, dark);
+  const well = dark ? flat() : { backgroundColor: colors.inset };
+  const hair = dark ? DARK.line : colors.line;
 
   const [open, setOpen] = useState(defaultOpen);
   const [sel, setSel] = useState('all');
@@ -244,7 +281,8 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
   const goals = GOALS.includes(goal) ? GOALS : [...GOALS, goal].sort((x, y) => x - y);
 
   return (
-    <Card style={s.card}>
+    <GlassCard radius={22}>
+      <View style={[s.card, { backgroundColor: dark ? DARK.tint : 'transparent' }]}>
       {/* Header */}
       <Pressable
         onPress={() => {
@@ -256,8 +294,8 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
         accessibilityState={{ expanded: open }}
         style={s.header}
       >
-        <View style={[s.headIcon, { backgroundColor: colors.brandBg }]}>
-          <CalendarClock size={17} color={colors.accentSoft || colors.accent} />
+        <View style={[s.headIcon, dark ? flat() : { backgroundColor: colors.brandBg }]}>
+          <CalendarClock size={16} color={dark ? colors.body || colors.ink : colors.brandFg} />
         </View>
         <Text style={[s.headTitle, { color: colors.ink }]}>Skip planner</Text>
         {!open && live && p.canReach ? (
@@ -277,7 +315,7 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
             label={`Subject: ${cur.name}. Change`}
             title={
               <View style={s.row}>
-                <View style={[s.dot, { backgroundColor: cur.color || colors.accent }]} />
+                <View style={[s.dot, { backgroundColor: cur.color || colors.accentSoft }]} />
                 <Text numberOfLines={1} style={[s.blockTitle, { color: colors.ink, flexShrink: 1 }]}>{cur.name}</Text>
               </View>
             }
@@ -294,15 +332,22 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
                     onPress={() => pick(o.id)}
                     accessibilityRole="button"
                     accessibilityState={{ selected: on }}
-                    style={({ pressed }) => [s.pickRow, { backgroundColor: on ? colors.brandBg : pressed ? colors.surface : 'transparent' }]}
+                    style={({ pressed }) => [
+                      s.pickRow,
+                      dark
+                        ? on
+                          ? flat({ selected: true })
+                          : { backgroundColor: pressed ? DARK.press : 'transparent' }
+                        : { backgroundColor: on ? colors.brandBg : pressed ? colors.accentTint : 'transparent' },
+                    ]}
                   >
-                    <View style={[s.dot, { backgroundColor: o.color || colors.accent }]} />
+                    <View style={[s.dot, { backgroundColor: o.color || colors.accentSoft, opacity: dark ? 0.85 : 1 }]} />
                     <Text numberOfLines={1} style={[s.pickName, { color: colors.ink }]}>{o.name}</Text>
                     <Text style={[s.tiny, { color: colors.muted }]}>{o.left != null ? `${o.left} left` : ''}</Text>
                     <Text style={[s.pickPct, { color: op == null ? colors.muted : ok ? T.ok.fg : T.bad.fg }]}>
                       {op == null ? '–' : `${Math.round(op)}%`}
                     </Text>
-                    {on ? <Check size={15} color={colors.accent} /> : <View style={{ width: 15 }} />}
+                    {on ? <Check size={15} color={dark ? colors.ink : colors.brandFg} /> : <View style={{ width: 15 }} />}
                   </Pressable>
                 );
               })}
@@ -310,12 +355,12 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
           </Block>
 
           {/* 2 ─ Compact info strip */}
-          <View style={[s.info, { backgroundColor: colors.inset }]}>
+          <View style={[s.info, well]}>
             <View style={s.infoCell}>
               <Text style={[s.tiny, { color: colors.muted }]}>NOW</Text>
               <Text style={[s.infoVal, { color: now == null ? colors.muted : now >= goal - EPS ? T.ok.fg : T.bad.fg }]}>{fmt(now)}</Text>
             </View>
-            <View style={[s.infoCell, s.divider, { borderLeftColor: colors.line }]}>
+            <View style={[s.infoCell, s.divider, { borderLeftColor: hair }]}>
               <Text style={[s.tiny, { color: colors.muted }]}>ATTENDED</Text>
               <Text style={[s.infoVal, { color: colors.ink }]}>
                 {a}
@@ -330,21 +375,21 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
               accessibilityRole="button"
               accessibilityLabel={`Target ${goal} percent. Change`}
               accessibilityState={{ expanded: ui.target }}
-              style={[s.infoCell, s.divider, { borderLeftColor: colors.line }]}
+              style={[s.infoCell, s.divider, { borderLeftColor: hair }]}
             >
               <Text style={[s.tiny, { color: colors.muted }]}>TARGET {custom != null ? '•' : ''}</Text>
               <View style={s.row}>
-                <Text style={[s.infoVal, { color: colors.accent }]}>{goal}%</Text>
-                <ChevronDown size={13} color={colors.accent} style={{ transform: [{ rotate: ui.target ? '180deg' : '0deg' }] }} />
+                <Text style={[s.infoVal, { color: colors.brandFg }]}>{goal}%</Text>
+                <ChevronDown size={13} color={colors.brandFg} style={{ transform: [{ rotate: ui.target ? '180deg' : '0deg' }] }} />
               </View>
             </Pressable>
           </View>
 
           {ui.target && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
-              {goals.map((g) => (
-                <Chip key={g} on={goal === g} onPress={() => setCustom(g === goalOf(cur) ? null : g)}>
-                  {g}%
+              {goals.map((gv) => (
+                <Chip key={gv} on={goal === gv} onPress={() => setCustom(gv === goalOf(cur) ? null : gv)}>
+                  {gv}%
                 </Chip>
               ))}
             </ScrollView>
@@ -363,18 +408,25 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
               label="MUST ATTEND"
               value={live && p.canReach ? String(p.need) : '–'}
               sub={`for ${goal}%`}
-              tone={{ ...T.idle, fg: live && p.canReach ? colors.accent : colors.muted, bg: colors.brandBg || colors.inset }}
+              tone={{ ...T.idle, fg: live && p.canReach ? colors.brandFg : colors.muted, bg: dark ? DARK.fill : colors.brandBg }}
             />
           </View>
 
           {live && p.canReach && left > 0 ? (
-            <View style={[s.split, { backgroundColor: colors.track || colors.line }]}>
-              {p.need > 0 ? <View style={{ flex: p.need, backgroundColor: colors.accent, borderRadius: 999 }} /> : null}
-              {p.canSkip > 0 ? <View style={{ flex: p.canSkip, backgroundColor: T.ok.solid, borderRadius: 999 }} /> : null}
+            <View style={[s.split, { backgroundColor: dark ? DARK.track : colors.track || colors.line }]}>
+              {p.need > 0 ? <View style={{ flex: p.need, backgroundColor: colors.accentSoft, borderRadius: 999, opacity: dark ? 0.75 : 1 }} /> : null}
+              {p.canSkip > 0 ? <View style={{ flex: p.canSkip, backgroundColor: T.ok.solid, borderRadius: 999, opacity: dark ? 0.75 : 1 }} /> : null}
             </View>
           ) : null}
 
-          <View style={[s.status, { backgroundColor: T[st.t].bg }]}>
+          <View
+            style={[
+              s.status,
+              dark
+                ? [flat(), { borderColor: T[st.t].line, borderTopColor: T[st.t].line }]
+                : { backgroundColor: T[st.t].bg },
+            ]}
+          >
             <StIcon size={14} color={T[st.t].fg} />
             <Text numberOfLines={2} style={[s.statusText, { color: T[st.t].fg }]}>{st.msg}</Text>
           </View>
@@ -395,7 +447,7 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
               }
             >
               {/* segmented */}
-              <View style={[s.seg, { backgroundColor: colors.surface, borderColor: colors.lineSoft || colors.line }]}>
+              <View style={[s.seg, well]}>
                 {[
                   { k: 'skip', l: 'I skip', I: TrendingDown },
                   { k: 'attend', l: 'I attend', I: TrendingUp },
@@ -410,10 +462,10 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
                       }}
                       accessibilityRole="button"
                       accessibilityState={{ selected: on }}
-                      style={[s.segBtn, on && { backgroundColor: colors.accent }]}
+                      style={[s.segBtn, on && (dark ? flat({ selected: true }) : glassSurface(dark, { strong: true }))]}
                     >
-                      <I size={14} color={on ? '#FFFFFF' : colors.body} />
-                      <Text style={[s.segText, { color: on ? '#FFFFFF' : colors.body }]}>{l}</Text>
+                      <I size={14} color={on ? colors.ink : colors.muted} />
+                      <Text style={[s.segText, { color: on ? colors.ink : colors.muted }]}>{l}</Text>
                     </Pressable>
                   );
                 })}
@@ -421,7 +473,7 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
 
               {/* stepper + quick picks */}
               <View style={s.stepRow}>
-                <View style={[s.stepper, { backgroundColor: colors.surface, borderColor: colors.lineSoft || colors.line }]}>
+                <View style={[dark ? flat() : glassSurface(dark, { shadow: false }), s.stepper]}>
                   <Pressable
                     onPress={() => setN(n - 1)}
                     disabled={n <= 1}
@@ -457,13 +509,27 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
               </View>
 
               {/* result */}
-              <View style={[s.result, { backgroundColor: colors.surface, borderColor: rt.line }]}>
+              <View
+                style={[
+                  s.result,
+                  dark
+                    ? { backgroundColor: DARK.fill, borderWidth: HAIR, borderColor: rt.line }
+                    : { backgroundColor: colors.surface, borderColor: rt.line },
+                ]}
+              >
                 <View style={s.resTop}>
                   <Text style={[s.resNow, { color: colors.muted }]}>{fmt(now)}</Text>
                   <ArrowRight size={14} color={colors.muted} />
                   <Text style={[s.resAfter, { color: rt.fg }]}>{fmt(after)}</Text>
                   {delta != null ? (
-                    <View style={[s.delta, { backgroundColor: delta < 0 ? T.bad.bg : T.ok.bg }]}>
+                    <View
+                      style={[
+                        s.delta,
+                        dark
+                          ? { backgroundColor: DARK.fill, borderWidth: HAIR, borderColor: delta < 0 ? T.bad.line : T.ok.line }
+                          : { backgroundColor: delta < 0 ? T.bad.bg : T.ok.bg },
+                      ]}
+                    >
                       <Text style={[s.deltaText, { color: delta < 0 ? T.bad.fg : T.ok.fg }]}>
                         {delta > 0 ? '+' : ''}
                         {delta.toFixed(1)}
@@ -507,12 +573,13 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
           </Text>
         </View>
       )}
-    </Card>
+      </View>
+    </GlassCard>
   );
 }
 
 const s = StyleSheet.create({
-  card: { padding: 0, borderRadius: 20, overflow: 'hidden' },
+  card: { borderRadius: 22, overflow: 'hidden' },
   flex1: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
   tiny: { fontSize: 10.5, fontWeight: '600', letterSpacing: 0.3 },
@@ -555,9 +622,9 @@ const s = StyleSheet.create({
   statusText: { flex: 1, fontSize: 12, fontWeight: '600', lineHeight: 16 },
 
   /* what-if */
-  seg: { flexDirection: 'row', borderRadius: 11, borderWidth: StyleSheet.hairlineWidth, padding: 3 },
-  segBtn: { flex: 1, height: 32, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  segText: { fontSize: 12.5, fontWeight: '700' },
+  seg: { flexDirection: 'row', borderRadius: 14, padding: 3 },
+  segBtn: { flex: 1, height: 34, borderRadius: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  segText: { fontSize: 12, fontWeight: '600' },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   stepper: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, padding: 2 },
   stepBtn: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },

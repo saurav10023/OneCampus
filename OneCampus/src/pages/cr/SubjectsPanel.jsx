@@ -1,26 +1,191 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { BookOpen, ListPlus, Plus, Search, X } from 'lucide-react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Archive, ArchiveRestore, BookOpen, ChevronDown, ChevronUp, ListPlus, Pencil, Plus, Search, X,
+} from 'lucide-react-native';
 import { officialSchedulesApi, errMsg } from '@/api/endpoints';
+import { getTonePalette } from '@/lib/attendance';
 import { isWithdrawn } from '@/lib/prompt';
-import { Alert, Badge, Button, Card, EmptyState, Field, PageSpinner } from '@/components/Ui';
-import { FormModal, RowActions, shortOf, useNoteDialog } from '@/components/FormKit';
+import { Alert, Field } from '@/components/Ui';
+import { FadeIn, Flash, SkeletonCards, useFlash } from '@/components/Ux';
+import { FormModal, useNoteDialog } from '@/components/FormKit';
 import BulkSubjects from '@/components/BulkSubjects';
 import { useThemeTokens } from '@/styles/darkTheme';
-import { toneFor } from '@/styles/tones';
 
 const api = officialSchedulesApi.subjects;
 const idOf = (x) => x?._id || x?.id;
 const blank = { name: '', code: '', note: '' };
 const MAX_SCHEDULE_SUBJECTS = 20;
+const COLORS = ['#6366F1', '#0EA5E9', '#10B981', '#F59E0B', '#EF4444', '#EC4899', '#8B5CF6', '#14B8A6'];
+const VIEWS = [
+  { key: 'active', label: 'Active' },
+  { key: 'withdrawn', label: 'Withdrawn' },
+  { key: 'all', label: 'All' },
+];
+
+/* ---------- glass helpers (same as SubjectsTab) ---------- */
+
+const HAIR = StyleSheet.hairlineWidth;
+const LINE = 'rgba(255,255,255,0.11)';
+const SOLID = '#F4F4F5';
+const ON_SOLID = '#111113';
+
+const surface = (colors, dark, pressed) => ({
+  borderWidth: HAIR,
+  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
+  borderColor: dark ? LINE : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+});
+
+const alpha = (c, a, fallback) => {
+  if (!/^#[0-9a-f]{6}$/i.test(c || '')) return fallback;
+  const n = parseInt(c.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+};
+
+const tinted = (color, dark) => ({
+  borderWidth: HAIR,
+  backgroundColor: alpha(color, dark ? 0.14 : 0.08, '#F1F5F9'),
+  borderColor: alpha(color, dark ? 0.38 : 0.24, 'rgba(15,23,42,0.08)'),
+});
+
+const initials = (name = '') =>
+  name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+
+// Official subjects may have no colour, so derive a stable one from the id.
+const colorOf = (s) =>
+  s.color || COLORS[[...String(idOf(s))].reduce((n, ch) => n + ch.charCodeAt(0), 0) % COLORS.length];
+
+/* ---------- small building blocks ---------- */
+
+const Pill = ({ tone = 'neutral', palette, children }) => {
+  const { colors, dark } = useThemeTokens();
+  const box = palette.box[tone] || palette.box.neutral;
+  const status = { green: colors.okSolid, amber: colors.warnSolid, red: colors.badSolid }[tone];
+  const text = dark && !status ? colors.ink : palette.text[tone] || colors.body;
+  const look = !dark ? { backgroundColor: box.backgroundColor } : status ? tinted(status, true) : surface(colors, true);
+  return (
+    <View style={[styles.pill, look]}>
+      <View style={[styles.pillDot, { backgroundColor: text }]} />
+      <Text style={[styles.pillText, { color: text }]}>{children}</Text>
+    </View>
+  );
+};
+
+const Btn = ({ icon: Icon, label, onPress, primary }) => {
+  const { colors, dark } = useThemeTokens();
+  const fg = !primary ? colors.ink : dark ? ON_SOLID : '#FFFFFF';
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={6}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.btn,
+        primary
+          ? { backgroundColor: dark ? SOLID : colors.accent, opacity: pressed ? 0.88 : 1 }
+          : surface(colors, dark, pressed),
+      ]}
+    >
+      <Icon size={14} color={fg} />
+      <Text style={[styles.btnText, { color: fg }]}>{label}</Text>
+    </Pressable>
+  );
+};
+
+const SquareBtn = ({ icon: Icon, label, onPress, primary }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [
+        styles.squareBtn,
+        primary
+          ? { backgroundColor: dark ? SOLID : colors.accent, opacity: pressed ? 0.88 : 1 }
+          : surface(colors, dark, pressed),
+      ]}
+    >
+      <Icon size={18} color={primary ? (dark ? ON_SOLID : '#FFFFFF') : colors.ink} />
+    </Pressable>
+  );
+};
+
+const Notice = ({ icon: Icon, title, text, action }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <FadeIn>
+      <View style={[styles.emptyBox, surface(colors, dark)]}>
+        <View style={[styles.iconTile, { backgroundColor: dark ? 'rgba(255,255,255,0.08)' : alpha(colors.accent, 0.12, colors.brandBg) }]}>
+          <Icon size={16} color={dark ? colors.ink : colors.accent} />
+        </View>
+        <Text style={[styles.itemName, { color: colors.ink }]}>{title}</Text>
+        <Text style={[styles.meta, styles.center, { color: colors.muted }]}>{text}</Text>
+        {action || null}
+      </View>
+    </FadeIn>
+  );
+};
+
+/* ---------- subject card ---------- */
+
+const SubjectCard = ({ subject: s, open, readOnly, palette, onToggle, onEdit, onWithdraw }) => {
+  const { colors, dark } = useThemeTokens();
+  const c = colorOf(s);
+  const withdrawn = isWithdrawn(s);
+  const Chevron = open ? ChevronUp : ChevronDown;
+
+  return (
+    <View style={[styles.card, surface(colors, dark)]}>
+      <View style={[styles.edge, { backgroundColor: withdrawn ? colors.muted : c }]} />
+      <Pressable
+        onPress={onToggle}
+        disabled={readOnly}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        style={({ pressed }) => [styles.trigger, pressed && { opacity: 0.7 }]}
+      >
+        <View style={[styles.avatar, { backgroundColor: alpha(c, dark ? 0.2 : 0.14, colors.inset), opacity: withdrawn ? 0.55 : 1 }]}>
+          <Text style={[styles.avatarText, { color: c }]}>{initials(s.name)}</Text>
+        </View>
+        <View style={styles.flex1}>
+          <Text numberOfLines={1} style={[styles.itemName, { color: withdrawn ? colors.muted : colors.ink }]}>{s.name}</Text>
+          <Text numberOfLines={1} style={[styles.meta, { color: colors.muted }]}>{s.code || 'No code'}</Text>
+        </View>
+        {withdrawn ? <Pill tone="amber" palette={palette}>Withdrawn</Pill> : null}
+        {!readOnly ? <Chevron size={16} color={colors.muted} /> : null}
+      </Pressable>
+
+      {open && !readOnly ? (
+        <View style={[styles.body, { borderTopColor: dark ? LINE : colors.line }]}>
+          <View style={styles.actions}>
+            {!withdrawn ? <Btn icon={Pencil} label="Edit" onPress={onEdit} /> : null}
+            <Btn
+              icon={withdrawn ? ArchiveRestore : Archive}
+              label={withdrawn ? 'Restore' : 'Withdraw'}
+              onPress={onWithdraw}
+            />
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
+/* ---------- panel ---------- */
 
 const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
-  const { colors } = useThemeTokens();
-  const brandTone = toneFor(colors, 'brand');
+  const { colors, dark } = useThemeTokens();
+  const palette = useMemo(() => getTonePalette(colors), [colors]);
 
   const [list, setList] = useState([]);
+  const [view, setView] = useState('active');
+  const [query, setQuery] = useState('');
+  const [openId, setOpenId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [flashMsg, flash] = useFlash();
 
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(blank);
@@ -28,9 +193,8 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
-  const [ask, noteDialog] = useNoteDialog();
-  const [query, setQuery] = useState('');
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [ask, noteDialog] = useNoteDialog();
 
   const load = useCallback(async () => {
     try {
@@ -47,9 +211,23 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
     load();
   }, [load]);
 
+  const activeList = useMemo(() => list.filter((s) => !isWithdrawn(s)), [list]);
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return list
+      .filter((s) => view === 'all' || isWithdrawn(s) === (view === 'withdrawn'))
+      .filter((s) => !q || `${s.name} ${s.code || ''}`.toLowerCase().includes(q))
+      .sort(
+        (a, b) =>
+          Number(isWithdrawn(a)) - Number(isWithdrawn(b)) ||
+          (a.name || '').localeCompare(b.name || '')
+      );
+  }, [list, view, query]);
+
   const dirty = Boolean(editing) && JSON.stringify(form) !== initial;
 
-  const open = (s) => {
+  const openForm = (s) => {
     const f = s ? { name: s.name || '', code: s.code || '', note: '' } : blank;
     setEditing(s || 'new');
     setForm(f);
@@ -70,11 +248,8 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
     if (!name) errs.name = 'Enter the subject name.';
     else if (name.length > 80) errs.name = 'Keep the name under 80 characters.';
     if (code) {
-      const clash = list.some(
-        (s) =>
-          !isWithdrawn(s) &&
-          idOf(s) !== idOf(editing) &&
-          (s.code || '').toLowerCase() === code.toLowerCase()
+      const clash = activeList.some(
+        (s) => idOf(s) !== idOf(editing) && (s.code || '').toLowerCase() === code.toLowerCase()
       );
       if (clash) errs.code = 'Another subject already uses this code.';
     }
@@ -89,12 +264,14 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
 
     setSaving(true);
     setFormError('');
+    const isNew = editing === 'new';
     const body = { name: form.name.trim(), code: form.code.trim() };
     if (form.note.trim()) body.note = form.note.trim();
     try {
-      if (editing === 'new') await api.create(scheduleId, body);
+      if (isNew) await api.create(scheduleId, body);
       else await api.update(scheduleId, idOf(editing), body);
       setEditing(null);
+      flash(isNew ? `"${body.name}" added` : 'Subject updated');
       await load();
       onChanged?.();
     } catch (err) {
@@ -104,7 +281,7 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
     }
   };
 
-  const toggle = (s) => {
+  const toggleWithdraw = (s) => {
     const withdrawn = isWithdrawn(s);
     ask({
       title: withdrawn ? 'Restore subject' : 'Withdraw subject',
@@ -116,132 +293,102 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
       run: async (note) => {
         if (withdrawn) await api.restore(scheduleId, idOf(s), note);
         else await api.withdraw(scheduleId, idOf(s), note);
+        flash(`"${s.name}" ${withdrawn ? 'restored' : 'withdrawn'}`);
         await load();
         onChanged?.();
       },
     });
   };
 
-  const sorted = useMemo(
-    () =>
-      [...list].sort(
-        (a, b) =>
-          Number(isWithdrawn(a)) - Number(isWithdrawn(b)) ||
-          (a.name || '').localeCompare(b.name || '')
-      ),
-    [list]
-  );
-  const activeList = useMemo(() => list.filter((s) => !isWithdrawn(s)), [list]);
-
-  if (loading) return <PageSpinner />;
-
-  const q = query.trim().toLowerCase();
-  const filtered = q
-    ? sorted.filter((s) => `${s.name} ${s.code || ''}`.toLowerCase().includes(q))
-    : sorted;
+  const canAdd = !readOnly && view !== 'withdrawn';
 
   return (
-    <View style={{ gap: 12 }}>
-      <View style={styles.topRow}>
-        <Text style={[styles.countText, { color: colors.muted }]}>
-          {activeList.length} subject{activeList.length === 1 ? '' : 's'}
-          {list.length > activeList.length ? `  ·  ${list.length - activeList.length} withdrawn` : ''}
-        </Text>
-        {!readOnly && list.length > 0 ? (
-          <View style={styles.btnsRow}>
-            <TouchableOpacity
-              onPress={() => setBulkOpen(true)}
-              activeOpacity={0.75}
-              style={[styles.roundBtn, { backgroundColor: colors.surface, borderColor: colors.line }]}
-            >
-              <ListPlus size={16} color={colors.ink} />
-            </TouchableOpacity>
-            <Button size="sm" onPress={() => open(null)}>
-              <Plus size={15} color="#FFFFFF" />
-              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>Add</Text>
-            </Button>
-          </View>
-        ) : null}
-      </View>
-
-      {error ? <Alert type="error">{error}</Alert> : null}
-
-      {list.length > 6 ? (
-        <View style={[styles.searchBox, { backgroundColor: colors.surface, borderColor: colors.line }]}>
-          <Search size={16} color={colors.faint} />
+    <View style={styles.stack}>
+      <View style={styles.toolbar}>
+        <View style={[styles.searchBox, surface(colors, dark)]}>
+          <Search size={15} color={colors.muted} />
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search subjects"
+            placeholder={`Search ${shown.length} subject${shown.length === 1 ? '' : 's'}`}
             placeholderTextColor={colors.faint}
             style={[styles.searchInput, { color: colors.ink }]}
           />
           {query ? (
-            <TouchableOpacity onPress={() => setQuery('')} hitSlop={8}>
-              <X size={15} color={colors.faint} />
-            </TouchableOpacity>
+            <Pressable onPress={() => setQuery('')} hitSlop={10} accessibilityLabel="Clear search">
+              <X size={14} color={colors.muted} />
+            </Pressable>
           ) : null}
         </View>
-      ) : null}
+        {canAdd ? (
+          <>
+            <SquareBtn icon={ListPlus} label="Add many subjects" onPress={() => setBulkOpen(true)} />
+            <SquareBtn primary icon={Plus} label="Add subject" onPress={() => openForm(null)} />
+          </>
+        ) : null}
+      </View>
 
-      {list.length === 0 ? (
-        <EmptyState
-          icon={BookOpen}
-          title="No subjects yet"
-          text="Add the subjects for your section. Weekly classes are attached to them."
+      <View style={[styles.segment, surface(colors, dark)]}>
+        {VIEWS.map(({ key, label }) => {
+          const on = view === key;
+          return (
+            <Pressable
+              key={key}
+              onPress={() => {
+                setView(key);
+                setOpenId(null);
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              style={[styles.segBtn, on && { backgroundColor: dark ? SOLID : colors.accent }]}
+            >
+              <Text style={[styles.btnText, { color: on ? (dark ? ON_SOLID : '#FFFFFF') : colors.body }]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {error ? <Alert type="error">{error}</Alert> : null}
+      <Flash message={flashMsg} />
+
+      {loading ? (
+        <SkeletonCards count={4} height={60} />
+      ) : shown.length === 0 ? (
+        <Notice
+          icon={query ? Search : BookOpen}
+          title={query ? 'No subjects match your search' : view === 'withdrawn' ? 'No withdrawn subjects' : 'No subjects yet'}
+          text={
+            query
+              ? 'Try a different name or code.'
+              : view === 'withdrawn'
+                ? 'Subjects you withdraw appear here and can be restored.'
+                : 'Add the subjects for your section. Weekly classes are attached to them.'
+          }
           action={
-            !readOnly ? (
-              <View style={styles.btnsRow}>
-                <Button variant="glass" onPress={() => setBulkOpen(true)}>
-                  <ListPlus size={15} color={colors.ink} />
-                  <Text style={{ color: colors.ink, fontWeight: '600' }}>Add many</Text>
-                </Button>
-                <Button onPress={() => open(null)}>
-                  <Plus size={15} color="#FFFFFF" />
-                  <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Add subject</Text>
-                </Button>
+            canAdd && !query ? (
+              <View style={styles.rowWrap}>
+                <Btn primary icon={ListPlus} label="Add all at once" onPress={() => setBulkOpen(true)} />
+                <Btn icon={Plus} label="Add one subject" onPress={() => openForm(null)} />
               </View>
             ) : null
           }
         />
-      ) : filtered.length === 0 ? (
-        <View style={styles.noMatch}>
-          <Text style={{ color: colors.muted, fontSize: 13.5 }}>No subject matches “{query}”.</Text>
-        </View>
       ) : (
-        <Card style={styles.listCard}>
-          {filtered.map((s, i) => {
-            const w = isWithdrawn(s);
-            return (
-              <View
-                key={idOf(s)}
-                style={[
-                  styles.row,
-                  i > 0 && { borderTopWidth: 1, borderTopColor: colors.lineSoft || colors.line },
-                  w ? { opacity: 0.55 } : null,
-                ]}
-              >
-                <View style={[styles.codeBox, { backgroundColor: w ? colors.inset : brandTone.bg }]}>
-                  <Text style={[styles.codeText, { color: w ? colors.muted : brandTone.tx }]}>
-                    {shortOf(s.name, s.code).slice(0, 5)}
-                  </Text>
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={[styles.nameText, { color: colors.ink }]} numberOfLines={1}>
-                    {s.name}
-                  </Text>
-                  <Text style={[styles.subText, { color: colors.muted }]} numberOfLines={1}>
-                    {s.code || 'No code'}
-                  </Text>
-                </View>
-                {w ? <Badge tone="amber">Withdrawn</Badge> : null}
-                {!readOnly ? (
-                  <RowActions withdrawn={w} onEdit={() => open(s)} onToggle={() => toggle(s)} />
-                ) : null}
-              </View>
-            );
-          })}
-        </Card>
+        <View style={styles.stack}>
+          {shown.map((s, i) => (
+            <FadeIn key={idOf(s)} delay={Math.min(i, 6) * 45}>
+              <SubjectCard
+                subject={s}
+                open={openId === idOf(s)}
+                readOnly={readOnly}
+                palette={palette}
+                onToggle={() => setOpenId(openId === idOf(s) ? null : idOf(s))}
+                onEdit={() => openForm(s)}
+                onWithdraw={() => toggleWithdraw(s)}
+              />
+            </FadeIn>
+          ))}
+        </View>
       )}
 
       <FormModal
@@ -268,11 +415,7 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
           error={errors.code}
           placeholder="CS301"
         />
-        <Field
-          label="Note for the history (optional)"
-          value={form.note}
-          onChangeText={setField('note')}
-        />
+        <Field label="Note for the history (optional)" value={form.note} onChangeText={setField('note')} />
       </FormModal>
 
       <BulkSubjects
@@ -294,51 +437,32 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
 };
 
 const styles = StyleSheet.create({
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  countText: { fontSize: 13, flexShrink: 1 },
-  btnsRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  roundBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 999,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  searchBox: {
-    height: 42,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  searchInput: { flex: 1, fontSize: 14, paddingVertical: 0 },
-  noMatch: { paddingVertical: 24, alignItems: 'center' },
-  listCard: { padding: 0, overflow: 'hidden' },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-  },
-  codeBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  codeText: { fontSize: 11.5, fontWeight: '700' },
-  nameText: { fontSize: 15, fontWeight: '600' },
-  subText: { fontSize: 12.5, marginTop: 1 },
+  stack: { gap: 8 },
+  flex1: { flex: 1, minWidth: 0 },
+  center: { textAlign: 'center' },
+  toolbar: { flexDirection: 'row', gap: 8 },
+  searchBox: { flex: 1, height: 40, borderRadius: 12, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  searchInput: { flex: 1, fontSize: 13.5, paddingVertical: 0 },
+  squareBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  segment: { flexDirection: 'row', borderRadius: 12, padding: 3, gap: 3 },
+  segBtn: { flex: 1, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  card: { borderRadius: 14, overflow: 'hidden' },
+  edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
+  trigger: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 13, paddingRight: 10, paddingVertical: 10 },
+  body: { borderTopWidth: HAIR, paddingHorizontal: 13, paddingBottom: 11 },
+  avatar: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 12.5, fontWeight: '800' },
+  itemName: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
+  meta: { fontSize: 11.5, lineHeight: 16 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 22, paddingHorizontal: 9, borderRadius: 999 },
+  pillDot: { width: 6, height: 6, borderRadius: 3 },
+  pillText: { fontSize: 11, fontWeight: '700' },
+  btn: { minHeight: 36, borderRadius: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  btnText: { fontSize: 12.5, fontWeight: '700' },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
+  iconTile: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  emptyBox: { borderRadius: 14, padding: 18, alignItems: 'center', gap: 6 },
+  rowWrap: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 6 },
 });
 
 export default SubjectsPanel;

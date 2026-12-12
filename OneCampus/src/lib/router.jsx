@@ -1,17 +1,6 @@
-import React, {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable } from 'react-native';
-import {
-  StackActions,
-  createNavigationContainerRef,
-} from '@react-navigation/native';
+import { StackActions, createNavigationContainerRef } from '@react-navigation/native';
 
 export const navigationRef = createNavigationContainerRef();
 
@@ -22,6 +11,7 @@ const RouterStateContext = createContext({
   params: {},
   navigate: () => {},
   setSearchParams: () => {},
+  syncFromNav: () => {},
 });
 
 const OutletDataContext = createContext(undefined);
@@ -46,103 +36,109 @@ const STACK_PATHS = {
   Support: '/support',
 };
 
+const DYNAMIC_ROUTES = [
+  { name: 'SetupDetail', base: '/setups', param: 'setupId' },
+  { name: 'CRSchedule', base: '/cr-studio', param: 'scheduleId' },
+];
+
+/* A malformed "%" in a link must not crash the app. */
+const safeDecode = (value) => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
+/* Accepts "/path?query#hash" or { pathname, search }. */
 function parseTo(to) {
-  if (typeof to !== 'string') return { pathname: '/', search: '' };
-  const idx = to.indexOf('?');
-  if (idx === -1) return { pathname: to || '/', search: '' };
-  return { pathname: to.slice(0, idx) || '/', search: to.slice(idx) };
+  const raw =
+    typeof to === 'string'
+      ? to
+      : `${to?.pathname || '/'}${to?.search ? `?${String(to.search).replace(/^\?/, '')}` : ''}`;
+  const [beforeHash] = raw.trim().split('#');
+  const idx = beforeHash.indexOf('?');
+  const path = idx === -1 ? beforeHash : beforeHash.slice(0, idx);
+  const search = idx === -1 ? '' : beforeHash.slice(idx);
+  const pathname = `/${path}`.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1');
+  return { pathname, search };
 }
 
 export function resolveRouteTarget(to, options = {}) {
   const { pathname, search } = parseTo(to);
-  const clean = pathname.replace(/\/+$/, '') || '/';
-  const meta = {
-    __pathname: clean,
-    __search: search,
-    __state: options.state ?? null,
-  };
+  const meta = { __pathname: pathname, __search: search, __state: options.state ?? null };
 
-  for (const [tabName, tabPath] of Object.entries(TAB_ROUTES)) {
-    if (clean === tabPath) {
-      return {
-        isTab: true,
-        name: 'MainTabs',
-        screen: tabName,
-        params: meta,
-      };
+  const tab = Object.keys(TAB_ROUTES).find((name) => TAB_ROUTES[name] === pathname);
+  if (tab) return { isTab: true, name: 'MainTabs', screen: tab, params: meta };
+
+  const screen = Object.keys(STACK_PATHS).find((name) => STACK_PATHS[name] === pathname);
+  if (screen) return { isTab: false, name: screen, params: meta };
+
+  for (const { name, base, param } of DYNAMIC_ROUTES) {
+    const rest = pathname.startsWith(`${base}/`) ? pathname.slice(base.length + 1) : '';
+    if (rest && !rest.includes('/')) {
+      return { isTab: false, name, params: { ...meta, [param]: safeDecode(rest) } };
     }
   }
 
-  for (const [screenName, routePath] of Object.entries(STACK_PATHS)) {
-    if (clean === routePath) {
-      return {
-        isTab: false,
-        name: screenName,
-        params: meta,
-      };
-    }
-  }
-
-  const setupMatch = clean.match(/^\/setups\/([^/]+)$/);
-  if (setupMatch) {
-    return {
-      isTab: false,
-      name: 'SetupDetail',
-      params: { ...meta, setupId: decodeURIComponent(setupMatch[1]) },
-    };
-  }
-
-  const crMatch = clean.match(/^\/cr-studio\/([^/]+)$/);
-  if (crMatch) {
-    return {
-      isTab: false,
-      name: 'CRSchedule',
-      params: { ...meta, scheduleId: decodeURIComponent(crMatch[1]) },
-    };
-  }
-
-  return {
-    isTab: false,
-    name: 'NotFound',
-    params: meta,
-  };
+  return { isTab: false, name: 'NotFound', params: meta };
 }
 
 function getDeepestRoute(state) {
-  if (!state || !Array.isArray(state.routes) || state.routes.length === 0) {
-    return null;
-  }
-  const index = typeof state.index === 'number' ? state.index : state.routes.length - 1;
-  const route = state.routes[index];
-  if (route?.state) return getDeepestRoute(route.state);
-  return route;
+  if (!state?.routes?.length) return null;
+  const route = state.routes[state.index ?? state.routes.length - 1];
+  if (!route) return null;
+  return (route.state && getDeepestRoute(route.state)) || route;
 }
 
 function routeToPathname(route) {
   if (!route) return '/';
+  // Tabs may not have mounted their own state yet.
+  if (route.name === 'MainTabs') return TAB_ROUTES[route.params?.screen] || TAB_ROUTES.Dashboard;
   if (TAB_ROUTES[route.name]) return TAB_ROUTES[route.name];
   if (STACK_PATHS[route.name]) return STACK_PATHS[route.name];
-  if (route.name === 'SetupDetail') {
-    return `/setups/${route.params?.setupId || ''}`;
-  }
-  if (route.name === 'CRSchedule') {
-    return `/cr-studio/${route.params?.scheduleId || ''}`;
+  const dynamic = DYNAMIC_ROUTES.find((r) => r.name === route.name);
+  if (dynamic) {
+    const id = route.params?.[dynamic.param];
+    return id ? `${dynamic.base}/${encodeURIComponent(id)}` : dynamic.base;
   }
   return route.params?.__pathname || '/';
 }
 
 export function RouterSync({ children }) {
-  const [loc, setLoc] = useState({
-    pathname: '/',
-    search: '',
-    state: null,
-    params: {},
-  });
+  const [loc, setLoc] = useState({ pathname: '/', search: '', state: null, params: {} });
+  const pendingRef = useRef(null);
+  const searchRef = useRef('');
+  searchRef.current = loc.search;
+
+  const navigate = useCallback((to, options = {}) => {
+    if (to === undefined || to === null) return;
+    // Remember the request if the container is not ready yet.
+    if (!navigationRef.isReady()) {
+      pendingRef.current = { to, options };
+      return;
+    }
+    if (typeof to === 'number') {
+      if (to < 0 && navigationRef.canGoBack()) navigationRef.goBack();
+      return;
+    }
+
+    const target = resolveRouteTarget(to, options);
+    const params = target.isTab ? { screen: target.screen, params: target.params } : target.params;
+    if (options.replace) navigationRef.dispatch(StackActions.replace(target.name, params));
+    else navigationRef.navigate(target.name, params);
+  }, []);
 
   const syncFromNav = useCallback(() => {
     if (!navigationRef.isReady()) return;
-    const rootState = navigationRef.getRootState();
-    const active = getDeepestRoute(rootState);
+
+    const pending = pendingRef.current;
+    if (pending) {
+      pendingRef.current = null;
+      navigate(pending.to, pending.options);
+    }
+
+    const active = getDeepestRoute(navigationRef.getRootState());
     if (!active) return;
     setLoc({
       pathname: routeToPathname(active),
@@ -150,72 +146,28 @@ export function RouterSync({ children }) {
       state: active.params?.__state ?? null,
       params: active.params || {},
     });
-  }, []);
+  }, [navigate]);
 
-  const navigate = useCallback((to, options = {}) => {
+  const setSearchParams = useCallback((nextInit, options = {}) => {
     if (!navigationRef.isReady()) return;
-    if (typeof to === 'number') {
-      if (to < 0 && navigationRef.canGoBack()) {
-        navigationRef.goBack();
-      }
-      return;
-    }
+    const next =
+      typeof nextInit === 'function' ? nextInit(new URLSearchParams(searchRef.current)) : nextInit;
+    const q = new URLSearchParams(next).toString();
+    const search = q ? `?${q}` : '';
+    const extra = options.state !== undefined ? { __state: options.state } : {};
 
-    const target = resolveRouteTarget(to, options);
-    if (options.replace) {
-      if (target.isTab) {
-        navigationRef.dispatch(
-          StackActions.replace('MainTabs', {
-            screen: target.screen,
-            params: target.params,
-          })
-        );
-      } else {
-        navigationRef.dispatch(StackActions.replace(target.name, target.params));
-      }
-      return;
-    }
-
-    if (target.isTab) {
-      navigationRef.navigate('MainTabs', {
-        screen: target.screen,
-        params: target.params,
-      });
-    } else {
-      navigationRef.navigate(target.name, target.params);
-    }
+    searchRef.current = search;
+    navigationRef.setParams({ __search: search, ...extra });
+    setLoc((prev) => ({
+      ...prev,
+      search,
+      state: options.state !== undefined ? options.state : prev.state,
+      params: { ...prev.params, __search: search, ...extra },
+    }));
   }, []);
-
-  const setSearchParams = useCallback(
-    (nextInit, options = {}) => {
-      if (!navigationRef.isReady()) return;
-      const paramsObj = new URLSearchParams(
-        typeof nextInit === 'function'
-          ? nextInit(new URLSearchParams(loc.search))
-          : nextInit
-      );
-      const q = paramsObj.toString();
-      const search = q ? `?${q}` : '';
-      navigationRef.setParams({
-        __search: search,
-        ...(options.state !== undefined ? { __state: options.state } : {}),
-      });
-      setLoc((prev) => ({
-        ...prev,
-        search,
-        params: { ...prev.params, __search: search },
-      }));
-    },
-    [loc.search]
-  );
 
   const value = useMemo(
-    () => ({
-      ...loc,
-      navigate,
-      setSearchParams,
-      syncFromNav,
-    }),
+    () => ({ ...loc, navigate, setSearchParams, syncFromNav }),
     [loc, navigate, setSearchParams, syncFromNav]
   );
 
@@ -231,11 +183,7 @@ export function OutletDataProvider({ value, children }) {
 }
 
 export function Outlet({ context, children }) {
-  return (
-    <OutletDataContext.Provider value={context}>
-      {children || null}
-    </OutletDataContext.Provider>
-  );
+  return <OutletDataContext.Provider value={context}>{children || null}</OutletDataContext.Provider>;
 }
 
 export function useOutletContext() {
@@ -248,13 +196,11 @@ export function useLocation() {
 }
 
 export function useNavigate() {
-  const { navigate } = useContext(RouterStateContext);
-  return navigate;
+  return useContext(RouterStateContext).navigate;
 }
 
 export function useParams() {
-  const { params } = useContext(RouterStateContext);
-  return params || {};
+  return useContext(RouterStateContext).params || {};
 }
 
 export function useSearchParams() {
@@ -267,7 +213,7 @@ export function Navigate({ to, replace = false, state = null }) {
   const navigate = useNavigate();
   const lastKeyRef = useRef('');
   useEffect(() => {
-    const key = `${to}|${replace}`;
+    const key = `${typeof to === 'string' ? to : JSON.stringify(to)}|${replace}`;
     if (lastKeyRef.current === key) return;
     lastKeyRef.current = key;
     navigate(to, { replace, state });
@@ -275,16 +221,23 @@ export function Navigate({ to, replace = false, state = null }) {
   return null;
 }
 
-export function Link({ to, state, replace, onPress, children, style, ...rest }) {
+export function Link({ to, state, replace, onPress, children, style, disabled, ...rest }) {
   const navigate = useNavigate();
   return (
     <Pressable
       onPress={(e) => {
         onPress?.(e);
-        if (to) navigate(to, { replace, state });
+        if (to && !e?.defaultPrevented) navigate(to, { replace, state });
       }}
-      style={style}
+      disabled={disabled}
+      hitSlop={6}
       accessibilityRole="link"
+      accessibilityState={{ disabled: Boolean(disabled) }}
+      style={(press) => [
+        typeof style === 'function' ? style(press) : style,
+        press.pressed && { opacity: 0.65 },
+        disabled && { opacity: 0.5 },
+      ]}
       {...rest}
     >
       {children}

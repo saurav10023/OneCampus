@@ -1,37 +1,179 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  ArrowLeft,
-  ArrowRight,
-  AtSign,
-  Building2,
-  Check,
-  Eye,
-  EyeOff,
-  Hash,
-  KeyRound,
-  Lock,
-  Mail,
-  Phone,
-  User,
+  ArrowLeft, ArrowRight, AtSign, Check, Eye, EyeOff,
+  Hash, KeyRound, Lock, Mail, Phone, User,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { Link, Navigate, useNavigate } from '@/lib/router';
-import { Alert, Button, Card } from '@/components/Ui';
+import { Alert } from '@/components/Ui';
 import { AuthHero, AuthInput, AuthTabs, FadeIn, useShake } from '@/components/AuthKit';
 import { errMsg } from '@/api/endpoints';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { useScroll } from '@/ScrollToTop';
 
-const COLLEGES = ['BIT Mesra, Ranchi'];
-const BRANCHES = ['CSE', 'IT', 'ECE', 'EEE', 'ME', 'CE'];
-const SECTIONS = ['A', 'B', 'C', 'D'];
+/* ---------- Glass theme (same as Login) ---------- */
 
-const STEPS = [
-  { label: 'About you', title: 'Let us start with you', sub: 'Just the basics. You can log in with your username or mobile number.' },
-  { label: 'Your class', title: 'Find your class', sub: 'Pick your branch and section and we will find your schedule.' },
-  { label: 'Password', title: 'Secure your account', sub: 'Almost done. Choose a password you will remember.' },
-];
+const HAIR = StyleSheet.hairlineWidth;
+
+const DARK = {
+  fill: 'rgba(255,255,255,0.065)',
+  press: 'rgba(255,255,255,0.10)',
+  line: 'rgba(255,255,255,0.11)',
+  rim: 'rgba(255,255,255,0.20)',
+};
+
+const flat = ({ pressed } = {}) => ({
+  backgroundColor: pressed ? DARK.press : DARK.fill,
+  borderWidth: HAIR,
+  borderColor: DARK.line,
+  borderTopColor: DARK.rim,
+});
+
+const alpha = (c, a, fallback) => {
+  const m = typeof c === 'string' && /^#([0-9a-f]{6})$/i.exec(c);
+  if (!m) return fallback;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
+
+const tinted = (color, dark, pressed) =>
+  dark
+    ? {
+        backgroundColor: alpha(color, pressed ? 0.22 : 0.14, DARK.press),
+        borderWidth: HAIR,
+        borderColor: alpha(color, 0.38, DARK.line),
+        borderTopColor: alpha(color, 0.55, DARK.rim),
+      }
+    : {
+        backgroundColor: alpha(color, pressed ? 0.14 : 0.08, '#F1F5F9'),
+        borderWidth: HAIR,
+        borderColor: alpha(color, 0.24, 'rgba(15,23,42,0.08)'),
+      };
+
+const well = (colors, dark, pressed) =>
+  dark
+    ? flat({ pressed })
+    : { backgroundColor: pressed ? colors.line : colors.inset, borderWidth: HAIR, borderColor: colors.lineSoft };
+
+/* The theme accent is too dim for small text on dark glass, so lift it there. */
+const accentText = (colors, dark) => {
+  const m = dark && /^#([0-9a-f]{6})$/i.exec(colors.accent || '');
+  if (!m) return colors.accent;
+  const n = parseInt(m[1], 16);
+  const up = (v) => Math.round(v + (255 - v) * 0.5);
+  return `rgb(${up((n >> 16) & 255)},${up((n >> 8) & 255)},${up(n & 255)})`;
+};
+
+const Panel = ({ style, children }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <View
+      style={[
+        {
+          borderRadius: 14,
+          backgroundColor: dark ? DARK.fill : colors.surface,
+          borderWidth: HAIR,
+          borderColor: dark ? DARK.line : colors.line,
+        },
+        dark && { borderTopColor: DARK.rim },
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
+};
+
+/* The one primary action: white in dark, accent in light. */
+const PrimaryBtn = ({ label, icon: Icon, onPress, loading, style }) => {
+  const { colors, dark } = useThemeTokens();
+  const text = dark ? '#111113' : '#FFFFFF';
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={loading}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: Boolean(loading), busy: Boolean(loading) }}
+      style={({ pressed }) => [
+        styles.btn,
+        { backgroundColor: dark ? '#F4F4F5' : colors.accent, opacity: pressed ? 0.85 : 1 },
+        loading && { opacity: 0.55 },
+        style,
+      ]}
+    >
+      {loading ? <ActivityIndicator size="small" color={text} /> : null}
+      <Text numberOfLines={1} style={[styles.btnText, { color: text }]}>{label}</Text>
+      {Icon && !loading ? <Icon size={15} color={text} /> : null}
+    </Pressable>
+  );
+};
+
+const SectionLabel = ({ children }) => {
+  const { colors } = useThemeTokens();
+  return <Text style={[styles.sectionLabel, { color: colors.muted }]}>{children}</Text>;
+};
+
+/* Same pill as the server presets on Login. */
+const Chip = ({ label, selected, onPress, style }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      style={({ pressed }) => [
+        styles.chip,
+        style,
+        selected
+          ? dark ? tinted(colors.accent, true) : { backgroundColor: colors.accent }
+          : well(colors, dark, pressed),
+      ]}
+    >
+      <Text style={[styles.chipText, { color: selected ? (dark ? colors.ink : '#FFFFFF') : colors.body }]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+};
+
+/* Same layout as a saved-account row on Login. */
+const InfoRow = ({ avatar, title, sub, onPress, selected }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityState={onPress ? { selected } : undefined}
+      style={({ pressed }) => [styles.row, well(colors, dark, pressed)]}
+    >
+      <View style={[styles.avatar, tinted(colors.accent, dark)]}>
+        <Text style={[styles.avatarText, { color: dark ? colors.ink : colors.accent }]}>{avatar}</Text>
+      </View>
+      <View style={styles.rowMeta}>
+        <Text style={[styles.rowTitle, { color: colors.ink }]} numberOfLines={1}>{title}</Text>
+        {sub ? <Text style={[styles.rowSub, { color: colors.muted }]} numberOfLines={1}>{sub}</Text> : null}
+      </View>
+      {selected ? <Check size={18} color={accentText(colors, dark)} /> : null}
+    </Pressable>
+  );
+};
+
+const Req = ({ ok, label }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <View style={styles.reqRow}>
+      <View style={[styles.reqDot, ok ? { backgroundColor: colors.okSolid } : well(colors, dark)]}>
+        {ok ? <Check size={10} color="#FFFFFF" /> : null}
+      </View>
+      <Text style={[styles.hintText, { color: ok ? colors.ink : colors.muted }]}>{label}</Text>
+    </View>
+  );
+};
+
+/* ---------- data + helpers ---------- */
 
 const strengthOf = (pw) => {
   if (!pw) return { level: 0, label: '' };
@@ -42,56 +184,33 @@ const strengthOf = (pw) => {
   return { level: 2, label: 'Okay' };
 };
 
-const ABOUT = [
-  { name: 'fullName', label: 'Full name', placeholder: 'Saurav Kumar', icon: User, autoCapitalize: 'words' },
-  { name: 'username', label: 'Username', placeholder: 'saurav_23', icon: AtSign, autoCapitalize: 'none', hint: 'You can log in with this or your mobile number.' },
-  { name: 'mobile', label: 'Mobile number', placeholder: '9876543210', icon: Phone, keyboardType: 'phone-pad', hint: '10 digits. A +91 prefix is fine.' },
-  { name: 'email', label: 'Email', placeholder: 'you@example.com', optional: true, icon: Mail, keyboardType: 'email-address', autoCapitalize: 'none' },
+const COLLEGES = ['BIT Mesra, Ranchi'];
+const BRANCHES = ['CSE', 'IT', 'ECE', 'EEE', 'ME', 'CE'];
+const SECTIONS = ['A', 'B', 'C', 'D'];
+
+const STEPS = [
+  { label: 'About you', title: 'Create account', sub: 'Start with the basics.' },
+  { label: 'Your class', title: 'Your class', sub: 'We will find your schedule.' },
+  { label: 'Password', title: 'Set a password', sub: 'Almost done.' },
 ];
 
-const ROLL = { name: 'rollNo', label: 'Roll number', placeholder: '2023UGCS001', optional: true, icon: Hash, autoCapitalize: 'characters' };
+const ABOUT = [
+  { name: 'fullName', label: 'Full name', placeholder: 'Rahul Verma', icon: User, autoCapitalize: 'words' },
+  { name: 'username', label: 'Username', placeholder: 'rahul_23', icon: AtSign },
+  { name: 'mobile', label: 'Mobile number', placeholder: '10-digit mobile number', icon: Phone, keyboardType: 'phone-pad' },
+  { name: 'email', label: 'Email', placeholder: 'you@example.com', optional: true, icon: Mail, keyboardType: 'email-address' },
+];
+
+const ROLL = { name: 'rollNo', label: 'Roll number', placeholder: '2023UGCS001' };
 const TEXT_FIELDS = [...ABOUT, ROLL];
 const normMobile = (v) => v.replace(/[\s-]/g, '').replace(/^(\+91|91)(?=\d{10}$)/, '');
 
-const Chip = ({ label, selected, onPress, colors, flex }) => (
-  <Pressable
-    onPress={onPress}
-    accessibilityRole="button"
-    accessibilityState={{ selected }}
-    accessibilityLabel={label}
-    style={({ pressed }) => [
-      styles.chip,
-      flex && { flex: 1, minWidth: 0 },
-      selected
-        ? { backgroundColor: colors.accent, borderColor: colors.accent }
-        : { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line },
-    ]}
-  >
-    {selected ? <Check size={14} color="#FFFFFF" /> : null}
-    <Text style={[styles.chipText, { color: selected ? '#FFFFFF' : colors.body }]}>{label}</Text>
-  </Pressable>
-);
-
-const Req = ({ ok, label, colors }) => (
-  <View style={styles.reqRow}>
-    <View
-      style={[
-        styles.reqDot,
-        ok
-          ? { backgroundColor: colors.okSolid }
-          : { backgroundColor: colors.inset, borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth },
-      ]}
-    >
-      {ok ? <Check size={11} color="#FFFFFF" /> : null}
-    </View>
-    <Text style={[styles.reqText, { color: ok ? colors.ink : colors.muted }]}>{label}</Text>
-  </View>
-);
+/* ---------- screen ---------- */
 
 const Register = () => {
   const { user, register } = useAuth();
   const navigate = useNavigate();
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const { scrollToTop } = useScroll();
   const [shakeStyle, shake] = useShake();
 
@@ -132,17 +251,11 @@ const Register = () => {
     setError(msg);
     shake();
     scrollToTop(true);
-    return false;
   };
 
   const mobile = normMobile(form.mobile);
   const mobileBad = mobileTouched && form.mobile !== '' && !/^\d{10}$/.test(mobile);
   const strength = strengthOf(password);
-  const mismatch = confirm !== '' && password !== confirm;
-  const classPicked = Boolean(form.college && form.branch && form.section);
-  const lengthOk = password.length >= 8;
-  const matchOk = confirm !== '' && password === confirm;
-
   const strengthColors = [colors.track, colors.badSolid, colors.warnSolid, colors.okSolid, colors.okSolid];
 
   // Returns an error message for a step, or '' when it is valid.
@@ -172,12 +285,9 @@ const Register = () => {
 
   const next = () => {
     const msg = validate(step);
-    if (msg) {
-      if (step === 0) setMobileTouched(true);
-      return fail(msg);
-    }
-    goTo(step + 1);
-    return true;
+    if (!msg) return goTo(step + 1);
+    if (step === 0) setMobileTouched(true);
+    return fail(msg);
   };
 
   const submit = async () => {
@@ -190,13 +300,7 @@ const Register = () => {
       }
     }
 
-    const payload = {
-      password,
-      mobile,
-      college: form.college,
-      branch: form.branch,
-      section: form.section,
-    };
+    const payload = { password, mobile, college: form.college, branch: form.branch, section: form.section };
     TEXT_FIELDS.forEach(({ name }) => {
       const v = form[name].trim();
       if (name !== 'mobile' && v) payload[name] = v;
@@ -227,43 +331,13 @@ const Register = () => {
 
   const aboutRefs = { username: usernameRef, mobile: mobileRef, email: emailRef };
   const aboutNext = { fullName: usernameRef, username: mobileRef, mobile: emailRef };
-  const initial = (form.fullName.trim()[0] || '?').toUpperCase();
+  const lineColor = dark ? DARK.line : colors.line;
 
   return (
     <View style={styles.page}>
       <View style={styles.center}>
         <FadeIn>
-          <AuthHero eyebrow={`Step ${step + 1} of 3`} title={STEPS[step].title} subtitle={STEPS[step].sub}>
-            <View style={styles.progressWrap}>
-              <View style={[styles.progressTrack, { backgroundColor: colors.brandRing }]}>
-                <Animated.View
-                  style={[
-                    styles.progressFill,
-                    {
-                      backgroundColor: colors.accent,
-                      width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
-                    },
-                  ]}
-                />
-              </View>
-              <View style={styles.stepLabels}>
-                {STEPS.map((s, i) => (
-                  <Text
-                    key={s.label}
-                    style={[
-                      styles.stepLabel,
-                      {
-                        color: i === step ? colors.brandFg : colors.muted,
-                        fontWeight: i === step ? '700' : '600',
-                      },
-                    ]}
-                  >
-                    {s.label}
-                  </Text>
-                ))}
-              </View>
-            </View>
-          </AuthHero>
+          <AuthHero eyebrow={`Step ${step + 1} of 3`} title={STEPS[step].title} subtitle={STEPS[step].sub} />
         </FadeIn>
 
         <FadeIn delay={70}>
@@ -272,13 +346,33 @@ const Register = () => {
 
         <FadeIn delay={130}>
           <Animated.View style={shakeStyle}>
-            <Card style={styles.card}>
+            <Panel style={styles.card}>
               {error ? <Alert type="error">{error}</Alert> : null}
 
+              <View style={styles.progressWrap}>
+                <View style={[styles.progressTrack, { backgroundColor: dark ? DARK.line : colors.track }]}>
+                  <Animated.View
+                    style={[
+                      styles.progressFill,
+                      {
+                        backgroundColor: accentText(colors, dark),
+                        width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
+                      },
+                    ]}
+                  />
+                </View>
+                <View style={styles.stepLabels}>
+                  {STEPS.map((s, i) => (
+                    <Text key={s.label} style={[styles.hintText, { color: i === step ? colors.ink : colors.muted, fontWeight: i === step ? '700' : '500' }]}>
+                      {s.label}
+                    </Text>
+                  ))}
+                </View>
+              </View>
+
               <FadeIn key={step} style={styles.group}>
-                {step === 0 ? (
-                  <>
-                    {ABOUT.map((f) => (
+                {step === 0
+                  ? ABOUT.map((f) => (
                       <AuthInput
                         key={f.name}
                         ref={aboutRefs[f.name]}
@@ -294,104 +388,37 @@ const Register = () => {
                         keyboardType={f.keyboardType || 'default'}
                         returnKeyType={f.name === 'email' ? 'done' : 'next'}
                         blurOnSubmit={f.name === 'email'}
-                        onSubmitEditing={
-                          f.name === 'email' ? next : () => aboutNext[f.name]?.current?.focus()
-                        }
-                        hint={f.hint}
-                        error={
-                          f.name === 'mobile' && mobileBad
-                            ? 'Enter a 10-digit mobile number, for example 9876543210.'
-                            : undefined
-                        }
+                        onSubmitEditing={f.name === 'email' ? next : () => aboutNext[f.name]?.current?.focus()}
+                        error={f.name === 'mobile' && mobileBad ? 'Enter a 10-digit mobile number, for example 9876543210.' : undefined}
                       />
-                    ))}
-                  </>
-                ) : null}
+                    ))
+                  : null}
 
                 {step === 1 ? (
                   <>
-                    <View style={styles.fieldWrap}>
-                      <Text style={[styles.label, { color: colors.body }]}>College</Text>
-                      {COLLEGES.map((c) => {
-                        const on = form.college === c;
-                        return (
-                          <Pressable
-                            key={c}
-                            onPress={() => setValue('college')(c)}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected: on }}
-                            style={({ pressed }) => [
-                              styles.collegeRow,
-                              on
-                                ? { backgroundColor: colors.brandBg, borderColor: colors.brandLine }
-                                : { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line },
-                            ]}
-                          >
-                            <View style={[styles.collegeTile, { backgroundColor: on ? colors.accent : colors.inset }]}>
-                              <Building2 size={17} color={on ? '#FFFFFF' : colors.body} />
-                            </View>
-                            <Text
-                              style={[styles.collegeText, { color: colors.ink, fontWeight: on ? '700' : '600' }]}
-                              numberOfLines={1}
-                            >
-                              {c}
-                            </Text>
-                            {on ? <Check size={18} color={colors.accent} /> : null}
-                          </Pressable>
-                        );
-                      })}
+                    <SectionLabel>College</SectionLabel>
+                    {COLLEGES.map((c) => (
+                      <InfoRow key={c} avatar={c[0]} title={c} selected={form.college === c} onPress={() => setValue('college')(c)} />
+                    ))}
+
+                    <SectionLabel>Branch</SectionLabel>
+                    <View style={styles.chipWrap}>
+                      {BRANCHES.map((b) => (
+                        <Chip key={b} label={b} selected={form.branch === b} onPress={() => setValue('branch')(b)} />
+                      ))}
                     </View>
 
-                    <View style={styles.fieldWrap}>
-                      <Text style={[styles.label, { color: colors.body }]}>Branch</Text>
-                      <View style={styles.chipWrap}>
-                        {BRANCHES.map((b) => (
-                          <Chip
-                            key={b}
-                            label={b}
-                            selected={form.branch === b}
-                            onPress={() => setValue('branch')(b)}
-                            colors={colors}
-                          />
-                        ))}
-                      </View>
+                    <SectionLabel>Section</SectionLabel>
+                    <View style={styles.chipWrap}>
+                      {SECTIONS.map((o) => (
+                        <Chip key={o} label={o} style={styles.chipFlex} selected={form.section === o} onPress={() => setValue('section')(o)} />
+                      ))}
                     </View>
-
-                    <View style={styles.fieldWrap}>
-                      <Text style={[styles.label, { color: colors.body }]}>Section</Text>
-                      <View style={styles.sectionRow}>
-                        {SECTIONS.map((o) => (
-                          <Chip
-                            key={o}
-                            label={o}
-                            flex
-                            selected={form.section === o}
-                            onPress={() => setValue('section')(o)}
-                            colors={colors}
-                          />
-                        ))}
-                      </View>
-                    </View>
-
-                    {classPicked ? (
-                      <FadeIn>
-                        <View style={[styles.ticket, { backgroundColor: colors.brandBg, borderColor: colors.brandLine }]}>
-                          <View style={[styles.ticketStub, { backgroundColor: colors.accent }]}>
-                            <Text style={styles.ticketBranch}>{form.branch}</Text>
-                            <Text style={styles.ticketSection}>Section {form.section}</Text>
-                          </View>
-                          <Text style={[styles.ticketText, { color: colors.body }]}>
-                            We will look for this schedule at{' '}
-                            <Text style={{ fontWeight: '700', color: colors.ink }}>{form.college}</Text>.
-                          </Text>
-                        </View>
-                      </FadeIn>
-                    ) : null}
 
                     <AuthInput
                       label={ROLL.label}
-                      optional={ROLL.optional}
-                      icon={ROLL.icon}
+                      optional
+                      icon={Hash}
                       placeholder={ROLL.placeholder}
                       value={form.rollNo}
                       onChangeText={setValue('rollNo')}
@@ -403,54 +430,39 @@ const Register = () => {
 
                 {step === 2 ? (
                   <>
-                    <View style={[styles.recap, { backgroundColor: colors.inset, borderColor: colors.line }]}>
-                      <View style={[styles.recapAvatar, { backgroundColor: colors.brandBg, borderColor: colors.brandRing }]}>
-                        <Text style={[styles.recapInitial, { color: colors.brandFg }]}>{initial}</Text>
-                      </View>
-                      <View style={styles.recapMeta}>
-                        <Text style={[styles.recapName, { color: colors.ink }]} numberOfLines={1}>
-                          {form.fullName.trim() || 'Your name'}
-                        </Text>
-                        <Text style={[styles.recapSub, { color: colors.muted }]} numberOfLines={1}>
-                          {form.branch} · Section {form.section} · {form.college}
-                        </Text>
-                      </View>
-                    </View>
+                    <InfoRow
+                      avatar={(form.fullName.trim()[0] || '?').toUpperCase()}
+                      title={form.fullName.trim() || 'Your name'}
+                      sub={`${form.branch}, Section ${form.section}, ${form.college}`}
+                    />
 
-                    <View>
-                      <AuthInput
-                        label="Password"
-                        icon={Lock}
-                        placeholder="At least 8 characters"
-                        value={password}
-                        onChangeText={setPassword}
-                        secureTextEntry={!showPassword}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        returnKeyType="next"
-                        blurOnSubmit={false}
-                        onSubmitEditing={() => confirmRef.current?.focus()}
-                        trailing={eye}
-                      />
-                      {password ? (
-                        <View style={styles.strengthWrap}>
-                          <View style={styles.strengthBars}>
-                            {[1, 2, 3, 4].map((n) => (
-                              <View
-                                key={n}
-                                style={[
-                                  styles.strengthBar,
-                                  { backgroundColor: n <= strength.level ? strengthColors[strength.level] : colors.track },
-                                ]}
-                              />
-                            ))}
-                          </View>
-                          <Text style={[styles.hintText, { color: colors.muted }]}>
-                            Password strength: {strength.label}
-                          </Text>
+                    <AuthInput
+                      label="Password"
+                      icon={Lock}
+                      placeholder="At least 8 characters"
+                      value={password}
+                      onChangeText={setPassword}
+                      secureTextEntry={!showPassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      onSubmitEditing={() => confirmRef.current?.focus()}
+                      trailing={eye}
+                    />
+                    {password ? (
+                      <View style={styles.progressWrap}>
+                        <View style={styles.strengthBars}>
+                          {[1, 2, 3, 4].map((n) => (
+                            <View
+                              key={n}
+                              style={[styles.strengthBar, { backgroundColor: n <= strength.level ? strengthColors[strength.level] : lineColor }]}
+                            />
+                          ))}
                         </View>
-                      ) : null}
-                    </View>
+                        <Text style={[styles.hintText, { color: colors.muted }]}>Password strength: {strength.label}</Text>
+                      </View>
+                    ) : null}
 
                     <AuthInput
                       ref={confirmRef}
@@ -464,12 +476,12 @@ const Register = () => {
                       autoCorrect={false}
                       returnKeyType="go"
                       onSubmitEditing={submit}
-                      error={mismatch ? "These passwords don't match yet." : undefined}
+                      error={confirm !== '' && password !== confirm ? "These passwords don't match yet." : undefined}
                     />
 
                     <View style={styles.reqs}>
-                      <Req ok={lengthOk} label="At least 8 characters" colors={colors} />
-                      <Req ok={matchOk} label="Both passwords match" colors={colors} />
+                      <Req ok={password.length >= 8} label="At least 8 characters" />
+                      <Req ok={confirm !== '' && password === confirm} label="Both passwords match" />
                     </View>
                   </>
                 ) : null}
@@ -481,37 +493,28 @@ const Register = () => {
                     onPress={() => goTo(step - 1)}
                     disabled={loading}
                     accessibilityRole="button"
-                    accessibilityLabel="Go back to the previous step"
-                    style={({ pressed }) => [
-                      styles.backBtn,
-                      { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line },
-                    ]}
+                    style={({ pressed }) => [styles.btn, well(colors, dark, pressed), loading && { opacity: 0.5 }]}
                   >
-                    <ArrowLeft size={16} color={colors.ink} />
-                    <Text style={[styles.backText, { color: colors.ink }]}>Back</Text>
+                    <ArrowLeft size={15} color={colors.body} />
+                    <Text style={[styles.btnText, { color: colors.body }]}>Back</Text>
                   </Pressable>
                 ) : null}
-
-                <Button
+                <PrimaryBtn
+                  label={step < 2 ? 'Continue' : loading ? 'Creating account...' : 'Create account'}
+                  icon={ArrowRight}
                   onPress={step < 2 ? next : submit}
                   loading={loading}
-                  disabled={loading}
-                  style={[styles.primaryBtn, step > 0 && { flex: 1 }]}
-                >
-                  <Text style={styles.submitText}>
-                    {step < 2 ? 'Continue' : loading ? 'Creating your account...' : 'Create account'}
-                  </Text>
-                  {!loading ? <ArrowRight size={16} color="#FFFFFF" /> : null}
-                </Button>
+                  style={styles.primaryBtn}
+                />
               </View>
 
-              <View style={[styles.footer, { borderTopColor: colors.lineSoft }]}>
+              <View style={[styles.footer, { borderTopColor: lineColor }]}>
                 <Text style={[styles.footerText, { color: colors.muted }]}>Already registered? </Text>
                 <Link to="/login">
-                  <Text style={[styles.footerLink, { color: colors.accent }]}>Log in</Text>
+                  <Text style={[styles.footerLink, { color: accentText(colors, dark) }]}>Log in</Text>
                 </Link>
               </View>
-            </Card>
+            </Panel>
           </Animated.View>
         </FadeIn>
       </View>
@@ -520,131 +523,45 @@ const Register = () => {
 };
 
 const styles = StyleSheet.create({
-  page: { flex: 1, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 28 },
-  center: { width: '100%', maxWidth: 540, alignSelf: 'center', gap: 16 },
+  page: { flex: 1, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 16 },
+  center: { width: '100%', maxWidth: 440, alignSelf: 'center', gap: 8 },
+  card: { padding: 12, gap: 10 },
+  group: { gap: 8 },
 
-  progressWrap: { marginTop: 18, gap: 8 },
-  progressTrack: { height: 6, borderRadius: 999, overflow: 'hidden' },
-  progressFill: { height: 6, borderRadius: 999 },
+  btn: { minHeight: 42, borderRadius: 10, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  btnText: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
+  actions: { flexDirection: 'row', gap: 8 },
+  primaryBtn: { flex: 1 },
+
+  progressWrap: { gap: 4 },
+  progressTrack: { height: 3, borderRadius: 999, overflow: 'hidden' },
+  progressFill: { height: 3, borderRadius: 999 },
   stepLabels: { flexDirection: 'row', justifyContent: 'space-between' },
-  stepLabel: { fontSize: 12 },
+  hintText: { fontSize: 12 },
 
-  card: { padding: 18, borderRadius: 20, gap: 18 },
-  group: { gap: 14 },
+  sectionLabel: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: { minHeight: 34, minWidth: 52, paddingHorizontal: 12, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  chipFlex: { flex: 1, minWidth: 0 },
+  chipText: { fontSize: 12.5, fontWeight: '700' },
 
-  fieldWrap: { gap: 6 },
-  label: { fontSize: 13, fontWeight: '600' },
-  hintText: { fontSize: 12, marginTop: 2 },
-  eyeBtn: {
-    position: 'absolute',
-    right: 4,
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12 },
+  avatar: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 12.5, fontWeight: '800' },
+  rowMeta: { flex: 1, minWidth: 0 },
+  rowTitle: { fontSize: 14, fontWeight: '700' },
+  rowSub: { fontSize: 12, marginTop: 1 },
 
-  collegeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 56,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  collegeTile: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  collegeText: { flex: 1, fontSize: 15 },
-
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  sectionRow: { flexDirection: 'row', gap: 8 },
-  chip: {
-    minHeight: 46,
-    minWidth: 64,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  chipText: { fontSize: 14.5, fontWeight: '700' },
-
-  ticket: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 10,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  ticketStub: {
-    minWidth: 78,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  ticketBranch: { color: '#FFFFFF', fontSize: 20, fontWeight: '800', letterSpacing: -0.4 },
-  ticketSection: { color: '#FFFFFF', fontSize: 11, fontWeight: '700', marginTop: 1 },
-  ticketText: { flex: 1, fontSize: 13, lineHeight: 18 },
-
-  recap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  recapAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  recapInitial: { fontSize: 17, fontWeight: '800' },
-  recapMeta: { flex: 1, minWidth: 0 },
-  recapName: { fontSize: 15, fontWeight: '700' },
-  recapSub: { fontSize: 12, marginTop: 2 },
-
-  strengthWrap: { marginTop: 8, gap: 4 },
+  eyeBtn: { position: 'absolute', right: 4, width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   strengthBars: { flexDirection: 'row', gap: 6 },
-  strengthBar: { flex: 1, height: 5, borderRadius: 999 },
+  strengthBar: { flex: 1, height: 3, borderRadius: 999 },
+  reqs: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 6 },
+  reqRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  reqDot: { width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
 
-  reqs: { gap: 8 },
-  reqRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  reqDot: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  reqText: { fontSize: 13, fontWeight: '500' },
-
-  actions: { flexDirection: 'row', gap: 10 },
-  backBtn: {
-    height: 48,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  backText: { fontSize: 14.5, fontWeight: '600' },
-  primaryBtn: { height: 48, borderRadius: 14, flex: 1 },
-  submitText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '700' },
-
-  footer: {
-    paddingTop: 16,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  footerText: { fontSize: 13.5 },
-  footerLink: { fontSize: 13.5, fontWeight: '700' },
+  footer: { paddingTop: 10, borderTopWidth: HAIR, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' },
+  footerText: { fontSize: 13 },
+  footerLink: { fontSize: 13, fontWeight: '700' },
 });
 
 export default Register;

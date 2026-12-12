@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AlertTriangle, ListPlus, Plus, X } from 'lucide-react-native';
 import { errMsg } from '@/api/endpoints';
 import { Alert, Button, Modal } from './Ui';
@@ -36,7 +36,7 @@ export const parseSubjects = (text) =>
     });
 
 const BulkSubjects = ({ open, onClose, existing = [], createOne, onDone, withCredits = false, maxTotal, activeCount = 0 }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const [text, setText] = useState('');
   const [rows, setRows] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -93,6 +93,7 @@ const BulkSubjects = ({ open, onClose, existing = [], createOne, onDone, withCre
   const valid = rows.filter((r) => !issues[r.id]);
   const room = maxTotal ? Math.max(0, maxTotal - activeCount) : Infinity;
   const overLimit = valid.length > room;
+  const skipped = rows.length - valid.length;
 
   const saveAll = async () => {
     if (saving || !valid.length || overLimit) return;
@@ -118,123 +119,102 @@ const BulkSubjects = ({ open, onClose, existing = [], createOne, onDone, withCre
     else setError(`${ok} saved. Fix the rows marked below to add the rest.`);
   };
 
-  const skipped = rows.length - valid.length;
-
-  const inputStyle = {
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.surface,
-    paddingHorizontal: 12,
-    color: colors.ink,
-    fontSize: 14,
+  const surface = {
+    backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.inset,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.lineSoft,
   };
+  const inputStyle = [styles.input, surface, { color: colors.ink }];
+  const inputProps = { editable: !saving, placeholderTextColor: colors.faint };
 
   return (
     <Modal open={open} onClose={() => !saving && onClose()} title="Add many subjects">
-      <View style={{ gap: 16 }}>
+      <View style={{ gap: 10 }}>
         <Alert type="error">{error}</Alert>
 
-        <View>
-          <Text style={{ fontSize: 13, fontWeight: '500', color: colors.body, marginBottom: 6 }}>Paste or type your subjects</Text>
-          <TextInput
-            multiline
-            numberOfLines={4}
-            value={text}
-            onChangeText={setText}
-            editable={!saving}
-            placeholder={'Operating Systems, CS301\nDBMS - CS302\nEngineering Maths, MA201, 4'}
-            placeholderTextColor={colors.faint}
-            textAlignVertical="top"
-            style={[inputStyle, { height: 108, paddingVertical: 10 }]}
-          />
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 8 }}>
-            <Text style={{ flex: 1, fontSize: 12.5, color: colors.muted }}>
-              One subject per line. A code{withCredits ? ' and credits' : ''} after a comma or dash is picked up for you.
-            </Text>
-            <Button size="sm" variant="glass" onPress={addFromText} disabled={saving || !text.trim()}>
-              <ListPlus size={15} color={colors.ink} />
-              Add to list
-            </Button>
-          </View>
+        <Text style={[styles.label, { color: colors.muted }]}>Paste or type your subjects</Text>
+        <TextInput
+          {...inputProps}
+          multiline
+          value={text}
+          onChangeText={setText}
+          placeholder={'Operating Systems, CS301\nDBMS - CS302\nEngineering Maths, MA201, 4'}
+          textAlignVertical="top"
+          style={[inputStyle, styles.paste]}
+        />
+        <View style={styles.row}>
+          <Text style={[styles.hint, { color: colors.muted }]}>
+            One per line. A code{withCredits ? ' and credits' : ''} after a comma or dash is picked up.
+          </Text>
+          <Button size="sm" variant="glass" onPress={addFromText} disabled={saving || !text.trim()}>
+            <ListPlus size={15} color={colors.ink} />
+            Add to list
+          </Button>
         </View>
 
         {rows.length > 0 && (
-          <View style={{ gap: 10 }}>
-            <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink }}>
+          <>
+            <Text style={[styles.label, { color: colors.muted }]}>
               {rows.length} to add
-              {skipped > 0 ? <Text style={{ color: colors.badFg, fontWeight: '400' }}> ({skipped} need a fix)</Text> : null}
+              {skipped > 0 ? <Text style={{ color: colors.badFg }}> ({skipped} need a fix)</Text> : null}
             </Text>
-
-            <ScrollView style={{ maxHeight: 280 }} nestedScrollEnabled contentContainerStyle={{ gap: 10 }}>
+            <ScrollView style={{ maxHeight: 280 }} nestedScrollEnabled contentContainerStyle={{ gap: 6 }}>
               {rows.map((r, i) => {
                 const msg = issues[r.id] || r.serverError;
                 return (
-                  <View
-                    key={r.id}
-                    style={{
-                      borderRadius: 12,
-                      padding: 10,
-                      backgroundColor: msg ? colors.badBg : colors.inset,
-                      borderWidth: msg ? 1 : 0,
-                      borderColor: colors.badLine,
-                      gap: 8,
-                    }}
-                  >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <Text style={{ width: 22, textAlign: 'center', fontSize: 12, color: colors.muted }}>{i + 1}</Text>
+                  <View key={r.id} style={[styles.card, surface, msg && { borderColor: colors.badLine }]}>
+                    <View style={styles.row}>
+                      <Text style={[styles.index, { color: colors.muted }]}>{i + 1}</Text>
                       <TextInput
+                        {...inputProps}
                         value={r.name}
                         onChangeText={edit(r.id, 'name')}
-                        editable={!saving}
                         placeholder="Subject name"
-                        placeholderTextColor={colors.faint}
                         maxLength={80}
-                        style={[inputStyle, { flex: 1 }]}
+                        style={[inputStyle, styles.flex]}
                       />
                       <Pressable
                         onPress={() => removeRow(r.id)}
                         disabled={saving}
-                        style={{ width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center' }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove row ${i + 1}`}
+                        style={styles.remove}
                       >
                         <X size={16} color={colors.muted} />
                       </Pressable>
                     </View>
-                    <View style={{ flexDirection: 'row', gap: 8, paddingLeft: 30 }}>
+                    <View style={[styles.row, styles.indent]}>
                       <TextInput
+                        {...inputProps}
                         value={r.code}
                         onChangeText={edit(r.id, 'code')}
-                        editable={!saving}
                         placeholder="Code (optional)"
-                        placeholderTextColor={colors.faint}
                         maxLength={20}
                         autoCapitalize="characters"
-                        style={[inputStyle, { flex: 1 }]}
+                        style={[inputStyle, styles.flex]}
                       />
                       {withCredits && (
                         <TextInput
+                          {...inputProps}
                           value={String(r.credits)}
                           onChangeText={edit(r.id, 'credits')}
-                          editable={!saving}
                           placeholder="Credits"
-                          placeholderTextColor={colors.faint}
                           keyboardType="numeric"
-                          style={[inputStyle, { width: 88 }]}
+                          style={[inputStyle, { width: 80 }]}
                         />
                       )}
                     </View>
                     {msg ? (
-                      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingLeft: 30 }}>
-                        <AlertTriangle size={14} color={colors.badFg} style={{ marginTop: 2 }} />
-                        <Text style={{ flex: 1, fontSize: 12.5, color: colors.badFg }}>{msg}</Text>
+                      <View style={[styles.row, styles.indent]}>
+                        <AlertTriangle size={13} color={colors.badFg} />
+                        <Text style={[styles.hint, { color: colors.badFg }]}>{msg}</Text>
                       </View>
                     ) : null}
                   </View>
                 );
               })}
             </ScrollView>
-          </View>
+          </>
         )}
 
         {overLimit && (
@@ -243,23 +223,34 @@ const BulkSubjects = ({ open, onClose, existing = [], createOne, onDone, withCre
           </Alert>
         )}
 
-        <View style={{ gap: 8 }}>
-          <Button loading={saving} disabled={!valid.length || overLimit} onPress={saveAll}>
-            {saving ? 'Adding...' : valid.length ? `Add ${valid.length} subject${valid.length === 1 ? '' : 's'}` : 'Add subjects'}
+        <Button loading={saving} disabled={!valid.length || overLimit} onPress={saveAll}>
+          {saving ? 'Adding...' : valid.length ? `Add ${valid.length} subject${valid.length === 1 ? '' : 's'}` : 'Add subjects'}
+        </Button>
+        <View style={styles.row}>
+          <Button variant="glass" disabled={saving || rows.length >= MAX_ROWS} onPress={addBlank} style={styles.flex}>
+            <Plus size={15} color={colors.ink} />
+            Add a row
           </Button>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Button variant="glass" disabled={saving || rows.length >= MAX_ROWS} onPress={addBlank} style={{ flex: 1 }}>
-              <Plus size={15} color={colors.ink} />
-              Add a row
-            </Button>
-            <Button variant="glass" disabled={saving} onPress={onClose} style={{ flex: 1 }}>
-              Close
-            </Button>
-          </View>
+          <Button variant="glass" disabled={saving} onPress={onClose} style={styles.flex}>
+            Close
+          </Button>
         </View>
       </View>
     </Modal>
   );
 };
+
+const styles = StyleSheet.create({
+  flex: { flex: 1, minWidth: 0 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  label: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
+  hint: { flex: 1, fontSize: 12, lineHeight: 17 },
+  input: { height: 42, borderRadius: 10, paddingHorizontal: 12, fontSize: 13.5 },
+  paste: { height: 92, paddingVertical: 10 },
+  card: { borderRadius: 12, padding: 8, gap: 6 },
+  index: { width: 18, textAlign: 'center', fontSize: 12 },
+  indent: { paddingLeft: 26 },
+  remove: { width: 32, height: 40, alignItems: 'center', justifyContent: 'center' },
+});
 
 export default BulkSubjects;

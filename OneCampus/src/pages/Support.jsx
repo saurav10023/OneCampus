@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ChevronDown, ChevronRight, Bug, LifeBuoy, MessageCircle, Megaphone } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, Bug, LifeBuoy, MessageCircle, Megaphone } from 'lucide-react-native';
 import { useNavigate } from '@/lib/router';
 import { useAuth } from '@/context/AuthContext';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -30,84 +30,72 @@ const FAQS = [
   },
 ];
 
-const Card = ({ children, style }) => {
-  const { colors } = useThemeTokens();
+const HAIR = StyleSheet.hairlineWidth;
+const GREEN = '#15803D';
+
+/* Same neutral glass as the home, onboarding and form screens */
+const surface = (colors, dark, pressed) => ({
+  borderWidth: HAIR,
+  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
+  borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+});
+
+const IconTile = ({ icon: Icon, color, background }) => {
+  const { colors, dark } = useThemeTokens();
   return (
-    <View
-      style={[
-        {
-          borderRadius: 18,
-          borderWidth: StyleSheet.hairlineWidth,
-          borderColor: colors.line,
-          backgroundColor: colors.surface,
-        },
-        style,
-      ]}
-    >
-      {children}
+    <View style={[s.icon, { backgroundColor: background || (dark ? 'rgba(255,255,255,0.08)' : colors.inset) }]}>
+      <Icon size={17} color={color || colors.ink} />
     </View>
   );
 };
 
-const ActionCard = ({ icon, title, subtitle, onPress, tone }) => {
-  const { colors } = useThemeTokens();
-  const primary = tone === 'primary';
+const ActionCard = ({ icon, title, subtitle, onPress, primary }) => {
+  const { colors, dark } = useThemeTokens();
+  const solid = primary && !dark;
+  const fg = solid ? '#FFFFFF' : colors.ink;
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 14,
-        padding: 14,
-        borderRadius: 18,
-        backgroundColor: primary ? '#16A34A' : colors.surface,
-        borderWidth: primary ? 0 : StyleSheet.hairlineWidth,
-        borderColor: colors.line,
-        opacity: pressed ? 0.92 : 1,
-      })}
+      accessibilityLabel={`${title}, ${subtitle}`}
+      style={({ pressed }) => [
+        s.action,
+        surface(colors, dark, pressed),
+        solid && { backgroundColor: GREEN, borderColor: GREEN, opacity: pressed ? 0.9 : 1 },
+        primary && dark && { borderColor: 'rgba(34,197,94,0.40)', borderTopColor: 'rgba(34,197,94,0.60)' },
+      ]}
     >
-      <View
-        style={{
-          width: 44,
-          height: 44,
-          borderRadius: 14,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: primary ? 'rgba(255,255,255,0.2)' : colors.brandBg,
-        }}
-      >
-        {React.cloneElement(icon, { size: 20, color: primary ? '#FFFFFF' : colors.brandFg })}
+      <IconTile
+        icon={icon}
+        color={solid ? '#FFFFFF' : primary ? '#4ADE80' : undefined}
+        background={solid ? 'rgba(255,255,255,0.2)' : primary ? 'rgba(34,197,94,0.18)' : undefined}
+      />
+      <View style={s.flex}>
+        <Text style={[s.title, { color: fg }]}>{title}</Text>
+        <Text style={[s.meta, { color: solid ? '#FFFFFF' : colors.muted }]}>{subtitle}</Text>
       </View>
-      <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: 15.5, fontWeight: '700', color: primary ? '#FFFFFF' : colors.ink }}>{title}</Text>
-        <Text style={{ fontSize: 12.5, marginTop: 2, color: primary ? 'rgba(255,255,255,0.85)' : colors.muted }}>
-          {subtitle}
-        </Text>
-      </View>
-      <ChevronRight size={18} color={primary ? '#FFFFFF' : colors.faint} />
+      <ChevronRight size={16} color={solid ? '#FFFFFF' : colors.muted} />
     </Pressable>
   );
 };
 
-const FaqItem = ({ item, isOpen, onToggle, last }) => {
-  const { colors } = useThemeTokens();
+const FaqItem = ({ item, isOpen, onToggle }) => {
+  const { colors, dark } = useThemeTokens();
+  const Chevron = isOpen ? ChevronUp : ChevronDown;
   return (
-    <View style={{ borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderBottomColor: colors.line }}>
+    <View style={[s.faq, surface(colors, dark)]}>
       <Pressable
         onPress={onToggle}
         accessibilityRole="button"
         accessibilityState={{ expanded: isOpen }}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 15 }}
+        style={({ pressed }) => [s.faqHead, pressed && { opacity: 0.7 }]}
       >
-        <Text style={{ flex: 1, fontSize: 14.5, fontWeight: '600', color: colors.ink }}>{item.q}</Text>
-        <View style={{ transform: [{ rotate: isOpen ? '180deg' : '0deg' }] }}>
-          <ChevronDown size={18} color={colors.muted} />
-        </View>
+        <Text style={[s.title, s.flex, { color: colors.ink }]}>{item.q}</Text>
+        <Chevron size={16} color={colors.muted} />
       </Pressable>
       {isOpen && (
-        <Text style={{ fontSize: 13.5, lineHeight: 20, color: colors.muted, paddingHorizontal: 16, paddingBottom: 16 }}>
+        <Text style={[s.answer, { color: colors.body, borderTopColor: dark ? 'rgba(255,255,255,0.11)' : colors.line }]}>
           {item.a}
         </Text>
       )}
@@ -118,56 +106,42 @@ const FaqItem = ({ item, isOpen, onToggle, last }) => {
 const Support = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const [openIdx, setOpenIdx] = useState(0);
 
   const name = user?.displayName || user?.fullName || user?.username;
 
   return (
-    <View style={{ paddingHorizontal: 16, paddingTop: 20, gap: 22 }}>
-      {/* Header */}
-      <View style={{ gap: 6 }}>
-        <View
-          style={{
-            width: 48,
-            height: 48,
-            borderRadius: 16,
-            backgroundColor: colors.brandBg,
-            alignItems: 'center',
-            justifyContent: 'center',
-            marginBottom: 6,
-          }}
-        >
-          <LifeBuoy size={24} color={colors.brandFg} />
+    <View style={s.page}>
+      <View style={[s.header, surface(colors, dark)]}>
+        <IconTile icon={LifeBuoy} />
+        <View style={s.flex}>
+          <Text style={[s.heading, { color: colors.ink }]}>Help and support</Text>
+          <Text style={[s.sub, { color: colors.muted }]}>
+            {name ? `Hi ${name.split(' ')[0]}, how` : 'How'} can we help? Message us or check the quick answers.
+          </Text>
         </View>
-        <Text style={{ fontSize: 26, fontWeight: '800', letterSpacing: -0.6, color: colors.ink }}>
-          Help & support
-        </Text>
-        <Text style={{ fontSize: 14.5, lineHeight: 21, color: colors.muted }}>
-          {name ? `Hi ${name.split(' ')[0]}, how` : 'How'} can we help? Reach us on WhatsApp or browse quick answers below.
-        </Text>
       </View>
 
-      {/* Contact actions */}
-      <View style={{ gap: 10 }}>
+      <View style={s.group}>
         <ActionCard
-          tone="primary"
-          icon={<MessageCircle />}
+          primary
+          icon={MessageCircle}
           title="Chat on WhatsApp"
           subtitle={WHATSAPP_DISPLAY}
           onPress={() => open(waLink('Hi BitAttend, I need some help.'))}
         />
         <ActionCard
-          icon={<Bug />}
+          icon={Bug}
           title="Report a problem"
-          subtitle="Opens a pre-filled message"
+          subtitle="Opens a pre-filled WhatsApp message"
           onPress={() =>
             open(waLink('Hi BitAttend, I want to report a problem.\n\nWhat happened:\nPage / screen:\nDevice:'))
           }
         />
         {user && (
           <ActionCard
-            icon={<Megaphone />}
+            icon={Megaphone}
             title="Request CR role"
             subtitle="Publish your class timetable"
             onPress={() => navigate('/cr-studio')}
@@ -175,26 +149,31 @@ const Support = () => {
         )}
       </View>
 
-      {/* FAQ */}
-      <View style={{ gap: 10 }}>
-        <Text style={{ fontSize: 12, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.muted, paddingHorizontal: 4 }}>
-          Quick answers
-        </Text>
-        <Card style={{ overflow: 'hidden' }}>
-          {FAQS.map((item, i) => (
-            <FaqItem
-              key={item.q}
-              item={item}
-              isOpen={openIdx === i}
-              onToggle={() => setOpenIdx(openIdx === i ? -1 : i)}
-              last={i === FAQS.length - 1}
-            />
-          ))}
-        </Card>
+      <View style={s.group}>
+        <Text style={[s.section, { color: colors.ink }]}>Quick answers</Text>
+        {FAQS.map((item, i) => (
+          <FaqItem key={item.q} item={item} isOpen={openIdx === i} onToggle={() => setOpenIdx(openIdx === i ? -1 : i)} />
+        ))}
       </View>
-
     </View>
   );
 };
+
+const s = StyleSheet.create({
+  page: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 10, paddingBottom: 32, gap: 14 },
+  group: { gap: 8 },
+  flex: { flex: 1, minWidth: 0 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, padding: 12 },
+  heading: { fontSize: 20, fontWeight: '800', letterSpacing: -0.4 },
+  sub: { fontSize: 12.5, lineHeight: 18, marginTop: 2 },
+  section: { fontSize: 15, fontWeight: '700', letterSpacing: -0.2, paddingHorizontal: 2 },
+  icon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 58, padding: 10, borderRadius: 14 },
+  title: { fontSize: 13, fontWeight: '700' },
+  meta: { fontSize: 11.5, lineHeight: 16, marginTop: 1 },
+  faq: { borderRadius: 14, overflow: 'hidden' },
+  faqHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingHorizontal: 12, paddingVertical: 10 },
+  answer: { fontSize: 12.5, lineHeight: 19, padding: 12, borderTopWidth: HAIR },
+});
 
 export default Support;

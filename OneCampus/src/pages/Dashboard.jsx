@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
+  AlertTriangle,
   ArrowRight,
   CalendarClock,
   Check,
@@ -19,17 +20,61 @@ import {
   plural,
   readRow,
   rowsOf,
+  semesterPlan,
   shiftCounts,
   statusDelta,
   statusOf,
 } from '@/lib/attendance';
 import { useRemainingClasses } from '@/lib/useRemainingClasses';
-import { Alert, Button, Card, Modal, PageSpinner, ProgressBar } from '@/components/Ui';
+import { Alert, Modal, PageHeader, PageSpinner, ProgressBar } from '@/components/Ui';
+import { SkeletonCards } from '@/components/Ux';
 import AttendanceClassRow, { AdviceLine, EVENT_KIND, KINDS, MarkButtons } from '@/components/AttendanceClassRow';
 import { FadeIn } from '@/components/AuthKit';
 import Ring from '@/components/Ring';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { toneFor } from '@/styles/tones';
+
+/* ───────── Glass theme (matches Setups) ─────────
+   Surfaces, controls and tabs are neutral glass. Colour appears only
+   when it describes a situation: status, events and cancellations. */
+const HAIR = StyleSheet.hairlineWidth;
+const LINE = 'rgba(255,255,255,0.11)';
+const SOLID = '#F4F4F5';
+const ON_SOLID = '#111113';
+
+const surface = (colors, dark, pressed) => ({
+  borderWidth: HAIR,
+  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
+  borderColor: dark ? LINE : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+});
+
+/* '#3B82F6' + 0.12 → 'rgba(59,130,246,0.12)'. Non-hex colours use the fallback. */
+const alpha = (c, a, fallback) => {
+  const m = typeof c === 'string' && /^#([0-9a-f]{6})$/i.exec(c);
+  if (!m) return fallback;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
+
+/* Situation colour: chips, tiles, banners */
+const tinted = (color, dark, pressed) => ({
+  borderWidth: HAIR,
+  backgroundColor: alpha(color, dark ? (pressed ? 0.22 : 0.14) : pressed ? 0.14 : 0.08, '#F1F5F9'),
+  borderColor: alpha(color, dark ? 0.38 : 0.24, 'rgba(15,23,42,0.08)'),
+});
+
+const tileBg = (colors, dark) => (dark ? 'rgba(255,255,255,0.08)' : alpha(colors.accent, 0.12, colors.brandBg));
+
+/* Recessed placeholder block used by the loading skeletons */
+const well = (colors, dark) =>
+  dark ? surface(colors, true) : { backgroundColor: colors.inset, borderWidth: HAIR, borderColor: colors.lineSoft };
+
+/* Card shell: the same glass surface as Setups */
+const Panel = ({ style, children }) => {
+  const { colors, dark } = useThemeTokens();
+  return <View style={[style, surface(colors, dark), styles.panel]}>{children}</View>;
+};
 
 const DAY = 86400000;
 const WINDOW = 14;
@@ -249,67 +294,104 @@ const Pulse = ({ style }) => {
   return <Animated.View style={[style, { opacity: v }]} />;
 };
 
-const Skeleton = ({ colors }) => (
-  <View style={{ gap: 6 }}>
-    {[0, 1].map((i) => (
-      <Pulse key={i} style={[styles.skelRow, { backgroundColor: colors.inset, borderColor: colors.lineSoft }]} />
-    ))}
-  </View>
-);
+const Skeleton = ({ colors }) => {
+  const { dark } = useThemeTokens();
+  return (
+    <View style={{ gap: 6 }}>
+      {[0, 1].map((i) => (
+        <Pulse key={i} style={[styles.skelRow, well(colors, dark)]} />
+      ))}
+    </View>
+  );
+};
 
-const IconBtn = ({ icon: Icon, onPress, disabled, label, colors }) => (
-  <Pressable
-    onPress={onPress}
-    disabled={disabled}
-    hitSlop={6}
-    accessibilityRole="button"
-    accessibilityLabel={label}
-    style={({ pressed }) => [
-      styles.iconBtn,
-      { backgroundColor: pressed ? colors.line : colors.inset, opacity: disabled ? 0.45 : 1 },
-    ]}
-  >
-    <Icon size={16} color={colors.ink} />
-  </Pressable>
-);
+const IconBtn = ({ icon: Icon, onPress, disabled, label, colors }) => {
+  const { dark } = useThemeTokens();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [
+        styles.iconBtn,
+        surface(colors, dark, pressed),
+        { opacity: disabled ? 0.4 : 1 },
+        pressed && { transform: [{ scale: 0.96 }] },
+      ]}
+    >
+      <Icon size={16} color={dark ? colors.ink : colors.accent} />
+    </Pressable>
+  );
+};
 
-const SmallBtn = ({ children, onPress, colors, tone }) => (
-  <Pressable
-    onPress={onPress}
-    hitSlop={4}
-    accessibilityRole="button"
-    style={({ pressed }) => [
-      styles.smallBtn,
-      { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line },
-    ]}
-  >
-    <Text style={[styles.smallBtnText, { color: tone === 'accent' ? colors.accent : colors.ink }]}>{children}</Text>
-  </Pressable>
-);
+const PrimaryBtn = ({ label, onPress, style }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.primaryBtn,
+        { backgroundColor: dark ? SOLID : colors.accent, opacity: pressed ? 0.88 : 1 },
+        style,
+      ]}
+    >
+      <Text style={[styles.smallBtnText, { color: dark ? ON_SOLID : '#FFFFFF' }]}>{label}</Text>
+    </Pressable>
+  );
+};
 
+const SmallBtn = ({ children, onPress, colors, tone }) => {
+  const { dark } = useThemeTokens();
+  const accent = tone === 'accent';
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={4}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.smallBtn,
+        surface(colors, dark, pressed),
+      ]}
+    >
+      <Text style={[styles.smallBtnText, { color: accent ? (dark ? colors.ink : colors.accent) : colors.ink }]}>{children}</Text>
+    </Pressable>
+  );
+};
+
+/* Event / cancellation banner — light: colour wash; dark: glass + coloured edge and icon */
 const Banner = ({ b, colors }) => {
+  const { dark } = useThemeTokens();
   const K = KINDS[b.kind] || KINDS.event;
   const Icon = K.icon;
   const tone = toneFor(colors, K.toneKey);
   return (
-    <View style={[styles.banner, { backgroundColor: tone.bg, borderColor: tone.bd }]}>
-      <View style={[styles.bannerIcon, { backgroundColor: tone.solid }]}>
-        <Icon size={15} color={tone.on} />
+    <View style={[styles.banner, tinted(tone.solid, dark)]}>
+      <View style={[styles.edge, { backgroundColor: tone.solid }]} />
+      <View style={[styles.bannerIcon, { backgroundColor: alpha(tone.solid, dark ? 0.22 : 0.16, tone.bg) }]}>
+        <Icon size={15} color={dark ? tone.solid : tone.tx} />
       </View>
       <View style={styles.flex1}>
         <View style={styles.bannerTop}>
-          <Text style={[styles.bannerTitle, { color: tone.tx }]} numberOfLines={1}>
+          <Text style={[styles.bannerTitle, { color: dark ? colors.ink : tone.tx }]} numberOfLines={1}>
             {b.title}
           </Text>
           {b.chip ? (
-            <View style={[styles.bannerChip, { backgroundColor: colors.surface, borderColor: tone.bd }]}>
+            <View
+              style={[
+                styles.bannerChip,
+                tinted(tone.solid, dark),
+              ]}
+            >
               <Text style={[styles.bannerChipText, { color: tone.tx }]} numberOfLines={1}>
                 {b.chip}
               </Text>
             </View>
           ) : null}
         </View>
-        {b.text ? <Text style={[styles.bannerText, { color: tone.tx }]}>{b.text}</Text> : null}
+        {b.text ? <Text style={[styles.bannerText, { color: dark ? colors.body : tone.tx }]}>{b.text}</Text> : null}
       </View>
     </View>
   );
@@ -341,6 +423,7 @@ const DayBlock = ({
   onToggle,
 }) => {
   const navigate = useNavigate();
+  const { dark } = useThemeTokens();
   const { day } = state;
   const waiting = !day && !state.error;
   const shown = ymd(day?.date) || date;
@@ -366,7 +449,9 @@ const DayBlock = ({
       <View style={styles.flex1}>
         {isToday ? (
           <View style={styles.titleRow}>
-            <Text style={[styles.eyebrow, { color: colors.brandFg }]}>Today</Text>
+            <View style={[styles.todayPill, surface(colors, dark)]}>
+              <Text style={[styles.eyebrow, { color: dark ? colors.ink : colors.accent }]}>Today</Text>
+            </View>
             <Text numberOfLines={1} style={[styles.todayTitle, { color: colors.ink }]}>
               {longDate(shown) || heading}
             </Text>
@@ -384,11 +469,11 @@ const DayBlock = ({
       </View>
 
       {!isToday && day && active.length > 0 ? (
-        <View style={[styles.summaryPill, { backgroundColor: colors.inset, borderColor: colors.lineSoft }]}>
+        <View style={[styles.summaryPill, surface(colors, dark)]}>
           <Text numberOfLines={1} style={[styles.daySummary, { color: colors.body }]}>
             {plural(active.length, 'class')}
             {firstTime ? ` · ${firstTime}` : ''}
-            {critical > 0 ? ` · ${critical} critical` : ''}
+            {critical > 0 ? <Text style={{ color: colors.badFg, fontWeight: '700' }}>{` · ${critical} critical`}</Text> : null}
           </Text>
         </View>
       ) : null}
@@ -416,15 +501,15 @@ const DayBlock = ({
         )}
 
         {showBody && next && day?.now ? (
-          <View style={[styles.nextPill, { backgroundColor: colors.brandBg, borderColor: colors.brandLine }]}>
-            <View style={[styles.nextTile, { backgroundColor: colors.accent }]}>
-              <CalendarClock size={14} color="#FFFFFF" />
+          <View style={[styles.nextPill, surface(colors, dark)]}>
+            <View style={[styles.nextTile, { backgroundColor: tileBg(colors, dark) }]}>
+              <CalendarClock size={14} color={dark ? colors.ink : colors.accent} />
             </View>
             <View style={styles.flex1}>
               <Text style={[styles.nextVal, { color: colors.ink }]} numberOfLines={1}>
-                <Text style={[styles.nextLabel, { color: colors.brandFg }]}>NEXT  </Text>
+                <Text style={[styles.nextLabel, { color: dark ? colors.body : colors.brandFg }]}>NEXT  </Text>
                 {next.subject?.name || 'Class'}{' '}
-                <Text style={{ color: colors.accent }}>{untilText(day.now, next.plannedStartTime)}</Text>
+                <Text style={{ color: dark ? colors.muted : colors.accent }}>{untilText(day.now, next.plannedStartTime)}</Text>
               </Text>
             </View>
           </View>
@@ -434,7 +519,16 @@ const DayBlock = ({
           <View style={styles.progressWrap}>
             <View style={styles.segRow}>
               {active.map((c, idx) => (
-                <View key={occIdOf(c) || `seg-${idx}`} style={[styles.seg, { backgroundColor: statusColorOf(colors, c.status) }]} />
+                <View
+                  key={occIdOf(c) || `seg-${idx}`}
+                  style={[
+                    styles.seg,
+                    {
+                      backgroundColor:
+                        dark && (!c.status || c.status === 'pending') ? LINE : statusColorOf(colors, c.status),
+                    },
+                  ]}
+                />
               ))}
             </View>
             <View style={styles.progressMeta}>
@@ -489,9 +583,9 @@ const DayBlock = ({
                   );
                 })
               ) : (
-                <View style={[styles.emptyDay, { backgroundColor: colors.inset, borderColor: colors.lineSoft }]}>
-                  <View style={[styles.emptyTile, { backgroundColor: colors.brandBg }]}>
-                    <CalendarClock size={16} color={colors.accent} />
+                <View style={[styles.emptyDay, surface(colors, dark)]}>
+                  <View style={[styles.emptyTile, { backgroundColor: tileBg(colors, dark) }]}>
+                    <CalendarClock size={16} color={dark ? colors.ink : colors.accent} />
                   </View>
                   <View style={styles.flex1}>
                     <Text style={[styles.emptyDayTitle, { color: colors.ink }]}>
@@ -509,9 +603,7 @@ const DayBlock = ({
                         View
                       </SmallBtn>
                     ) : (
-                      <Button onPress={() => navigate('/timetable')} style={styles.primaryBtnSm}>
-                        Timetable
-                      </Button>
+                      <PrimaryBtn label="Timetable" onPress={() => navigate('/timetable')} />
                     )}
                   </View>
                 </View>
@@ -531,6 +623,7 @@ const DayBlock = ({
 };
 
 const DayChip = ({ date, info, selected, isToday, onSelect, colors }) => {
+  const { dark } = useThemeTokens();
   const total = info?.total || 0;
   const full = total > 0 && info.active === 0;
   const kind = info?.kind;
@@ -538,41 +631,38 @@ const DayChip = ({ date, info, selected, isToday, onSelect, colors }) => {
   const Icon = K?.icon;
   const kTone = K ? toneFor(colors, K.toneKey) : null;
 
-  const chipBg = selected ? colors.accent : full && kTone ? kTone.bg : colors.surface;
-  const chipBd = selected ? colors.accent : isToday ? colors.accent : full && kTone ? kTone.bd : colors.line;
-  const subColor = selected ? 'rgba(255,255,255,0.9)' : full && kTone ? kTone.tx : colors.muted;
+  const onSel = dark ? ON_SOLID : '#FFFFFF';
+  const ink = selected ? onSel : colors.ink;
+  const sub = selected ? onSel : full && kTone ? kTone.tx : colors.muted;
+
+  const look = (pressed) => {
+    if (selected) {
+      const fill = dark ? SOLID : colors.accent;
+      return { backgroundColor: fill, borderColor: fill, borderWidth: HAIR, opacity: pressed ? 0.88 : 1 };
+    }
+    const base = full && kTone ? tinted(kTone.solid, dark, pressed) : surface(colors, dark, pressed);
+    const ring = dark ? 'rgba(255,255,255,0.55)' : colors.accent;
+    return [base, isToday && { borderWidth: 1.5, borderColor: ring, borderTopColor: ring }];
+  };
 
   return (
     <Pressable
       onPress={() => onSelect(date)}
-      accessibilityRole="button"
+      accessibilityRole="tab"
       accessibilityState={{ selected }}
       accessibilityLabel={`${shortDate(date)}${isToday ? ', today' : ''}`}
-      style={({ pressed }) => [
-        styles.dayChip,
-        {
-          backgroundColor: pressed && !selected ? colors.inset : chipBg,
-          borderColor: chipBd,
-          borderWidth: isToday && !selected ? 1.5 : StyleSheet.hairlineWidth,
-        },
-      ]}
+      style={({ pressed }) => [styles.dayChip, look(pressed)]}
     >
-      <Text
-        numberOfLines={1}
-        style={[
-          styles.chipWeek,
-          { color: selected ? 'rgba(255,255,255,0.85)' : full && kTone ? kTone.tx : colors.muted },
-        ]}
-      >
+      <Text numberOfLines={1} style={[styles.chipWeek, { color: sub }]}>
         {isToday ? 'Today' : weekdayShort(date)}
       </Text>
-      <Text style={[styles.chipNum, { color: selected ? '#FFFFFF' : colors.ink }]}>{dayNumber(date)}</Text>
+      <Text style={[styles.chipNum, { color: ink }]}>{dayNumber(date)}</Text>
       {total === 0 ? (
-        <Text style={[styles.chipSub, { color: subColor, opacity: 0.75 }]}>-</Text>
+        <Text style={[styles.chipSub, { color: sub }]}>-</Text>
       ) : full ? (
         <View style={styles.chipOffRow}>
-          {Icon ? <Icon size={10} color={subColor} /> : null}
-          <Text numberOfLines={1} style={[styles.chipSubBold, { color: subColor }]}>
+          {Icon ? <Icon size={10} color={sub} /> : null}
+          <Text numberOfLines={1} style={[styles.chipSubBold, { color: sub }]}>
             {SHORT[kind] || 'Off'}
           </Text>
         </View>
@@ -581,7 +671,7 @@ const DayChip = ({ date, info, selected, isToday, onSelect, colors }) => {
           {info.cancelled > 0 ? (
             <View style={[styles.chipDot, { backgroundColor: kTone?.solid || colors.badSolid }]} />
           ) : null}
-          <Text numberOfLines={1} style={[styles.chipSub, { color: subColor }]}>
+          <Text numberOfLines={1} style={[styles.chipSub, { color: sub }]}>
             {info.active} {info.active === 1 ? 'class' : 'classes'}
           </Text>
         </View>
@@ -594,7 +684,8 @@ const DayChip = ({ date, info, selected, isToday, onSelect, colors }) => {
 
 const Dashboard = () => {
   const { setup } = useOutletContext();
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
+  const navigate = useNavigate();
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
 
@@ -674,6 +765,19 @@ const Dashboard = () => {
       return { ...adv, pending: !c.status || c.status === 'pending' };
     },
     [bySubject, subjectRows, overall, target, remainingReady, remaining.bySubject]
+  );
+
+  const critical = useMemo(
+    () =>
+      subjectRows
+        .filter((r) => {
+          const t = Number(r.target ?? target);
+          const left = remaining.status === 'ready' ? remaining.bySubject[String(r.id)] || 0 : null;
+          const plan = left != null && r.held > 0 ? semesterPlan(r.attended, r.held, left, t) : null;
+          return statusOf(r.pct, t) === 'below' || (plan != null && left > 0 && !plan.canReach);
+        })
+        .sort((a, b) => (a.pct ?? 0) - (b.pct ?? 0)),
+    [subjectRows, target, remaining.status, remaining.bySubject]
   );
 
   usePullToRefresh(async () => {
@@ -760,37 +864,40 @@ const Dashboard = () => {
         : overallTone === 'red'
           ? colors.badFg
           : colors.muted;
-  const statusBg = overallTone === 'green' ? colors.okBg : overallTone === 'amber' ? colors.warnBg : colors.inset;
+  const statusSolid =
+    overallTone === 'green' ? colors.okSolid : overallTone === 'amber' ? colors.warnSolid : overallTone === 'red' ? colors.badSolid : colors.muted;
 
   const error = today.error || tomorrow.error || detail.error || markError;
 
   if (today.loading && !today.day) {
-    return <PageSpinner label="Loading dashboard" sub="Fetching today's classes and attendance…" />;
+    return (
+      <View style={styles.page}>
+        <PageSpinner compact label="Loading dashboard" sub="Fetching today's classes and attendance…">
+          <SkeletonCards count={3} height={96} />
+        </PageSpinner>
+      </View>
+    );
   }
 
   return (
     <View style={styles.page}>
-      <FadeIn>
-        <View style={styles.header}>
-          <Text style={[styles.title, { color: colors.ink }]}>Dashboard</Text>
-          <Text style={[styles.subtitle, { color: colors.muted }]} numberOfLines={1}>
-            {setup.name} · {[setup.branch, setup.section].filter(Boolean).join(' ')}
-          </Text>
-        </View>
-      </FadeIn>
+      <PageHeader
+        title="Dashboard"
+        subtitle={[setup.name, [setup.branch, setup.section].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}
+      />
 
       {error ? <Alert type="error">{error}</Alert> : null}
 
       <View style={styles.stack}>
         {/* Overall */}
         <FadeIn delay={40}>
-          <Card style={styles.overallCard}>
+          <Panel style={styles.overallCard}>
             <View style={styles.overallHdr}>
               <Text style={[styles.sectionLabel, { color: colors.muted }]}>Overall attendance</Text>
               <Link to="/attendance">
-                <View style={[styles.detailsPill, { backgroundColor: colors.brandBg }]}>
-                  <Text style={[styles.detailsLink, { color: colors.brandFg }]}>Planner</Text>
-                  <ArrowRight size={13} color={colors.brandFg} />
+                <View style={[styles.detailsPill, surface(colors, dark)]}>
+                  <Text style={[styles.detailsLink, { color: dark ? colors.ink : colors.accent }]}>Planner</Text>
+                  <ArrowRight size={13} color={dark ? colors.ink : colors.accent} />
                 </View>
               </Link>
             </View>
@@ -803,7 +910,7 @@ const Dashboard = () => {
                     </Text>
                   </Ring>
                   <View style={styles.ringInfo}>
-                    <View style={[styles.statusPill, { backgroundColor: statusBg }]}>
+                    <View style={[styles.statusPill, tinted(statusSolid, dark)]}>
                       <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
                       <Text style={[styles.statusText, { color: statusColor }]}>{STATUS_META[overallStatus].label}</Text>
                     </View>
@@ -823,12 +930,36 @@ const Dashboard = () => {
                 Mark your classes to see your attendance percentage here.
               </Text>
             )}
-          </Card>
+            {critical.length > 0 ? (
+              <Pressable
+                onPress={() => navigate('/attendance')}
+                accessibilityRole="button"
+                accessibilityLabel={`${plural(critical.length, 'critical subject')}, open attendance`}
+                style={({ pressed }) => [styles.criticalBar, tinted(colors.badSolid, dark, pressed)]}
+              >
+                <View style={[styles.edge, { backgroundColor: colors.badSolid }]} />
+                <AlertTriangle size={15} color={colors.badSolid} />
+                <View style={styles.flex1}>
+                  <Text style={[styles.criticalTitle, { color: dark ? colors.ink : colors.badFg }]} numberOfLines={1}>
+                    {plural(critical.length, 'critical subject')}
+                  </Text>
+                  <Text style={[styles.criticalNames, { color: colors.body }]} numberOfLines={1}>
+                    {critical
+                      .slice(0, 2)
+                      .map((r) => (r.pct == null ? r.name : `${r.name} ${r.pct}%`))
+                      .join(', ')}
+                    {critical.length > 2 ? ` +${critical.length - 2} more` : ''}
+                  </Text>
+                </View>
+                <ChevronRight size={15} color={colors.badFg} />
+              </Pressable>
+            ) : null}
+          </Panel>
         </FadeIn>
 
         {/* Today */}
         <FadeIn delay={80}>
-          <Card style={styles.dayCard}>
+          <Panel style={styles.dayCard}>
             <DayBlock
               variant="today"
               heading="Today"
@@ -842,13 +973,13 @@ const Dashboard = () => {
               colors={colors}
               adviceFor={adviceFor}
             />
-          </Card>
+          </Panel>
         </FadeIn>
 
         {/* Tomorrow */}
         {tomorrowStr ? (
           <FadeIn delay={120}>
-            <Card style={styles.dayCard}>
+            <Panel style={styles.dayCard}>
               <DayBlock
                 variant="tomorrow"
                 heading="Tomorrow"
@@ -865,13 +996,13 @@ const Dashboard = () => {
                 open={tomorrowOpen}
                 onToggle={() => setTomorrowOpen((o) => !o)}
               />
-            </Card>
+            </Panel>
           </FadeIn>
         ) : null}
 
         {/* Browse */}
         <FadeIn delay={160}>
-          <Card style={styles.dayCard}>
+          <Panel style={styles.dayCard}>
             <View style={styles.sliderTop}>
               <View style={styles.flex1}>
                 <Text numberOfLines={1} style={[styles.otherTitle, { color: colors.ink }]}>
@@ -909,7 +1040,7 @@ const Dashboard = () => {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.stripContent}>
               {days.length === 0 || (strip.loading && Object.keys(strip.info).length === 0)
                 ? Array.from({ length: 7 }, (_, i) => (
-                    <Pulse key={i} style={[styles.dayChipSkel, { backgroundColor: colors.inset }]} />
+                    <Pulse key={i} style={[styles.dayChipSkel, well(colors, dark)]} />
                   ))
                 : days.map((d) => (
                     <DayChip
@@ -927,7 +1058,7 @@ const Dashboard = () => {
             {strip.error ? <Text style={[styles.stripError, { color: colors.warnFg }]}>{strip.error}</Text> : null}
 
             {selected ? (
-              <View style={[styles.detailWrap, { borderTopColor: colors.lineSoft }]}>
+              <View style={[styles.detailWrap, { borderTopColor: dark ? LINE : colors.lineSoft }]}>
                 <DayBlock
                   variant="detail"
                   heading={selected === todayStr ? 'Today' : selected === tomorrowStr ? 'Tomorrow' : shortDate(selected)}
@@ -943,13 +1074,13 @@ const Dashboard = () => {
                 />
               </View>
             ) : null}
-          </Card>
+          </Panel>
         </FadeIn>
 
         {/* Coming up */}
         {upcoming.length > 0 ? (
           <FadeIn delay={200}>
-            <Card style={styles.overallCard}>
+            <Panel style={styles.overallCard}>
               <Text style={[styles.otherTitle, { color: colors.ink }]}>Coming up</Text>
               <Text style={[styles.comingSub, { color: colors.muted }]}>
                 Cancelled classes in the next two weeks. Tap to view.
@@ -969,11 +1100,12 @@ const Dashboard = () => {
                       accessibilityLabel={`${K.label}, ${shortDate(d)}`}
                       style={({ pressed }) => [
                         styles.comingItem,
-                        { backgroundColor: pressed ? colors.inset : kTone.bg, borderColor: kTone.bd },
+                        surface(colors, dark, pressed),
                       ]}
                     >
-                      <View style={[styles.comingIcon, { backgroundColor: kTone.solid }]}>
-                        <Icon size={14} color={kTone.on} />
+                      <View style={[styles.edge, { backgroundColor: kTone.solid }]} />
+                      <View style={[styles.comingIcon, { backgroundColor: alpha(kTone.solid, dark ? 0.22 : 0.16, kTone.bg) }]}>
+                        <Icon size={14} color={dark ? kTone.solid : kTone.tx} />
                       </View>
                       <View style={styles.flex1}>
                         <Text style={[styles.comingTitle, { color: colors.ink }]} numberOfLines={1}>
@@ -988,7 +1120,7 @@ const Dashboard = () => {
                   );
                 })}
               </View>
-            </Card>
+            </Panel>
           </FadeIn>
         ) : null}
       </View>
@@ -1015,17 +1147,17 @@ const Dashboard = () => {
           return (
             <View style={{ gap: 12 }}>
               {adv ? (
-                <View style={[styles.detailAdviceBox, { backgroundColor: colors.inset }]}>
+                <View style={[styles.detailAdviceBox, surface(colors, dark)]}>
                   <AdviceLine advice={adv} colors={colors} />
                 </View>
               ) : null}
-              <View style={[styles.detailCardBox, { backgroundColor: colors.inset }]}>
+              <View style={[styles.detailCardBox, surface(colors, dark)]}>
                 {factList.map(([k, v], idx) => (
                   <View
                     key={k}
                     style={[
                       styles.detailFactRow,
-                      idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+                      idx > 0 && { borderTopWidth: HAIR, borderTopColor: dark ? LINE : colors.line },
                     ]}
                   >
                     <Text style={[styles.detailFactKey, { color: colors.muted }]}>{k}</Text>
@@ -1061,14 +1193,12 @@ const Dashboard = () => {
               accessibilityRole="button"
               style={({ pressed }) => [
                 styles.secondaryBtn,
-                { backgroundColor: pressed ? colors.inset : colors.surface, borderColor: colors.line },
+                surface(colors, dark, pressed),
               ]}
             >
               <Text style={[styles.secondaryText, { color: colors.ink }]}>Keep it cancelled</Text>
             </Pressable>
-            <Button onPress={confirmOverride} style={[styles.primaryBtn, { flex: 1 }]}>
-              Mark anyway
-            </Button>
+            <PrimaryBtn label="Mark anyway" onPress={confirmOverride} style={styles.modalPrimary} />
           </View>
         </View>
       </Modal>
@@ -1084,24 +1214,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingTop: 10,
     paddingBottom: 20,
-    gap: 10,
+    gap: 8,
   },
   flex1: { flex: 1, minWidth: 0 },
   noShrink: { flexShrink: 0 },
-  header: { gap: 1, paddingTop: 2 },
-  title: { fontSize: 22, fontWeight: '800', letterSpacing: -0.5 },
-  subtitle: { fontSize: 13 },
-  stack: { gap: 10 },
+  edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
+  stack: { gap: 8 },
+  panel: { borderRadius: 14, overflow: 'hidden' },
 
   sectionLabel: { fontSize: 10.5, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.7 },
+  todayPill: { minHeight: 22, paddingHorizontal: 9, borderRadius: 999, justifyContent: 'center' },
   eyebrow: { fontSize: 10.5, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.7 },
 
-  overallCard: { padding: 12, borderRadius: 18 },
+  overallCard: { padding: 12 },
   overallHdr: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   detailsPill: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 26, paddingHorizontal: 10, borderRadius: 999 },
   detailsLink: { fontSize: 12, fontWeight: '700' },
   detailAdviceBox: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
-  detailCardBox: { borderRadius: 14, paddingHorizontal: 14 },
+  detailCardBox: { borderRadius: 12, paddingHorizontal: 14 },
   detailFactRow: { flexDirection: 'row', alignItems: 'baseline', gap: 12, paddingVertical: 10 },
   detailFactKey: { width: 70, fontSize: 12, fontWeight: '600' },
   detailFactVal: { flex: 1, fontSize: 13.5, fontWeight: '500', textTransform: 'capitalize' },
@@ -1121,15 +1251,28 @@ const styles = StyleSheet.create({
   statusText: { fontSize: 12, fontWeight: '700' },
   overallSub: { fontSize: 12.5, lineHeight: 17 },
   bold: { fontWeight: '800' },
+  criticalBar: {
+    marginTop: 10,
+    overflow: 'hidden',
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingVertical: 7,
+    paddingLeft: 12,
+    paddingRight: 10,
+  },
+  criticalTitle: { fontSize: 13, fontWeight: '700' },
+  criticalNames: { fontSize: 11.5, marginTop: 1 },
   emptyOverall: { fontSize: 13, marginTop: 8, lineHeight: 18 },
 
-  dayCard: { padding: 0, borderRadius: 18, overflow: 'hidden' },
+  dayCard: { padding: 0 },
   dayHdr: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 6 },
   dayHdrTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, minHeight: 28 },
-  titleRow: { flexDirection: 'row', alignItems: 'baseline', columnGap: 8, minWidth: 0 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', columnGap: 8, minWidth: 0 },
   todayTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.4, flexShrink: 1 },
-  otherTitle: { fontSize: 15, fontWeight: '700', letterSpacing: -0.2, flexShrink: 1 },
-  dayDate: { fontSize: 12, marginTop: 1, flexShrink: 1 },
+  otherTitle: { fontSize: 15, fontWeight: '800', letterSpacing: -0.3, flexShrink: 1 },
+  dayDate: { fontSize: 11.5, marginTop: 1, flexShrink: 1 },
   summaryPill: {
     height: 22,
     paddingHorizontal: 9,
@@ -1169,6 +1312,7 @@ const styles = StyleSheet.create({
   skelRow: { height: 58, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
 
   banner: {
+    overflow: 'hidden',
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     paddingVertical: 8,
@@ -1187,7 +1331,7 @@ const styles = StyleSheet.create({
   outsideText: { fontSize: 12, lineHeight: 16 },
 
   emptyDay: {
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     paddingVertical: 10,
     paddingHorizontal: 10,
@@ -1208,9 +1352,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sliderBtns: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
-  iconBtn: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   smallBtn: {
-    minHeight: 32,
+    minHeight: 36,
     paddingHorizontal: 11,
     borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
@@ -1223,13 +1367,13 @@ const styles = StyleSheet.create({
   dayChip: {
     width: 58,
     minHeight: 68,
-    borderRadius: 14,
+    borderRadius: 12,
     paddingVertical: 6,
     paddingHorizontal: 3,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dayChipSkel: { width: 58, height: 68, borderRadius: 14 },
+  dayChipSkel: { width: 58, height: 68, borderRadius: 12 },
   chipWeek: { fontSize: 11, fontWeight: '600' },
   chipNum: { fontSize: 18, fontWeight: '800', letterSpacing: -0.3, marginVertical: 1 },
   chipSub: { fontSize: 10 },
@@ -1242,6 +1386,7 @@ const styles = StyleSheet.create({
   comingSub: { fontSize: 12, marginTop: 1, lineHeight: 16 },
   comingList: { marginTop: 8, gap: 5 },
   comingItem: {
+    overflow: 'hidden',
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     paddingVertical: 6,
@@ -1257,12 +1402,12 @@ const styles = StyleSheet.create({
 
   modalBody: { fontSize: 13.5, lineHeight: 19 },
   modalActions: { flexDirection: 'row', gap: 8 },
-  primaryBtn: { height: 44, borderRadius: 12 },
-  primaryBtnSm: { height: 34, borderRadius: 10, paddingHorizontal: 12 },
+  primaryBtn: { minHeight: 36, borderRadius: 10, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  modalPrimary: { flex: 1, height: 40 },
   secondaryBtn: {
-    height: 44,
+    height: 40,
     paddingHorizontal: 14,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',

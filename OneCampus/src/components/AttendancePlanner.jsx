@@ -26,8 +26,8 @@ import {
   TrendingUp,
   XCircle,
 } from 'lucide-react-native';
-import { Badge, Card, ProgressBar, RangeSlider } from './Ui';
-import { Segmented, SectionHead } from './FormKit';
+import { Badge, ProgressBar, RangeSlider } from './Ui';
+import { SectionHead } from './FormKit';
 import {
   STATUS_META,
   afterAttend,
@@ -47,6 +47,45 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
+/* ───────── Glass theme (same as Calendar) ───────── */
+const HAIR = StyleSheet.hairlineWidth;
+const LINE = 'rgba(255,255,255,0.11)';
+const RIM = 'rgba(255,255,255,0.20)';
+const SOLID = '#F4F4F5';
+const ON_SOLID = '#111113';
+const alpha = (c, a, fallback) => {
+  const m = typeof c === 'string' && /^#([0-9a-f]{6})$/i.exec(c);
+  if (!m) return fallback;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
+const tint = (color, dark) => ({
+  backgroundColor: alpha(color, dark ? 0.16 : 0.1, dark ? LINE : '#F1F5F9'),
+  borderWidth: HAIR,
+  borderColor: alpha(color, dark ? 0.4 : 0.26, dark ? LINE : 'rgba(15,23,42,0.08)'),
+});
+const tile = (colors, dark) => ({
+  backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
+  borderWidth: HAIR,
+  borderColor: dark ? LINE : colors.line,
+  ...(dark ? { borderTopColor: RIM } : {}),
+});
+const solidOf = (colors, dark) => (dark ? SOLID : colors.accent);
+const onSolidOf = (dark) => (dark ? ON_SOLID : '#FFFFFF');
+/* The theme accent is too dim for small text on dark glass, so lift it there. */
+const accentText = (colors, dark) => {
+  const m = dark && /^#([0-9a-f]{6})$/i.exec(colors.accent || '');
+  if (!m) return colors.accent;
+  const n = parseInt(m[1], 16);
+  const up = (v) => Math.round(v + (255 - v) * 0.5);
+  return `rgb(${up((n >> 16) & 255)},${up((n >> 8) & 255)},${up(n & 255)})`;
+};
+/* Verdict tones drawn with the calendar's colour wash */
+const washOf = (tone, colors, dark) => {
+  const solid = { green: colors.okSolid, amber: colors.warnSolid, red: colors.badSolid }[tone];
+  return solid ? tint(solid, dark) : tile(colors, dark);
+};
+
 const MAX = 10;
 const fmtPct = (n) => (n == null ? '-' : `${round1(n)}%`);
 const clamp = (v) => Math.max(0, Math.min(100, v));
@@ -54,14 +93,14 @@ const animate = () => LayoutAnimation.configureNext(LayoutAnimation.create(160, 
 
 /* ───────── Collapsible panel ───────── */
 const Fold = ({ icon: Icon, title, summary, open, onToggle, children, flat }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   return (
     <View
       style={[
         styles.fold,
         flat
           ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineSoft }
-          : { backgroundColor: colors.inset, borderRadius: 14 },
+          : [tile(colors, dark), { borderRadius: 12 }],
       ]}
     >
       <Pressable
@@ -73,17 +112,13 @@ const Fold = ({ icon: Icon, title, summary, open, onToggle, children, flat }) =>
         accessibilityState={{ expanded: open }}
         style={styles.foldHead}
       >
-        {Icon ? <Icon size={15} color={colors.accent} /> : null}
-        <Text numberOfLines={1} style={[styles.foldTitle, { color: colors.ink }]}>
-          {title}
-        </Text>
-        {summary && !open ? (
-          <Text numberOfLines={1} style={[styles.foldSummary, { color: colors.muted }]}>
-            {summary}
-          </Text>
-        ) : (
-          <View style={styles.flex1} />
-        )}
+        {Icon ? <Icon size={15} color={accentText(colors, dark)} /> : null}
+        <View style={styles.flex1}>
+          <Text style={[styles.foldTitle, { color: colors.ink }]}>{title}</Text>
+          {summary && !open ? (
+            <Text style={[styles.foldSummary, { color: colors.muted }]}>{summary}</Text>
+          ) : null}
+        </View>
         {open ? <ChevronUp size={16} color={colors.faint} /> : <ChevronDown size={16} color={colors.faint} />}
       </Pressable>
       {open ? <View style={styles.foldBody}>{children}</View> : null}
@@ -108,15 +143,12 @@ const Stat = ({ label, value, subValue, color, first }) => {
 };
 
 /* ───────── Big hero tile (Can skip / Classes left) ───────── */
-const BigTile = ({ label, value, sub, box, loading }) => {
-  const { colors } = useThemeTokens();
+const BigTile = ({ label, value, sub, box, tone, loading }) => {
+  const { colors, dark } = useThemeTokens();
   const b = box || {};
   return (
     <View
-      style={[
-        styles.bigTile,
-        { backgroundColor: b.backgroundColor || colors.inset, borderColor: b.borderColor || colors.lineSoft },
-      ]}
+      style={[styles.bigTile, washOf(tone, colors, dark)]}
     >
       <Text numberOfLines={1} style={[styles.bigLabel, { color: b.color || colors.muted }]}>
         {label}
@@ -130,7 +162,7 @@ const BigTile = ({ label, value, sub, box, loading }) => {
           </Text>
         )}
         {sub ? (
-          <Text numberOfLines={1} style={[styles.bigSub, { color: b.color || colors.muted }]}>
+          <Text numberOfLines={2} style={[styles.bigSub, { color: b.color || colors.muted }]}>
             {sub}
           </Text>
         ) : null}
@@ -335,7 +367,7 @@ const HOW_LINES = [
 ];
 
 const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remainingStatus = 'ready', remainingMessage = '' }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const palette = getTonePalette(colors);
   const [mode, setMode] = useState('skip');
   const [rawCount, setCount] = useState(2);
@@ -415,7 +447,7 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
             accessibilityState={{ selected: on }}
             style={({ pressed }) => [
               styles.pickRow,
-              { backgroundColor: on ? colors.brandBg : pressed ? colors.inset : 'transparent' },
+              on ? tint(colors.accent, dark) : { backgroundColor: pressed ? colors.inset : 'transparent' },
             ]}
           >
             <View style={[styles.pickDot, { backgroundColor: o.color || colors.accent }]} />
@@ -432,7 +464,7 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
             ) : (
               <Text style={[styles.pickPct, { color: colors.faint }]}>-</Text>
             )}
-            {on ? <Check size={16} color={colors.accent} /> : <View style={{ width: 16 }} />}
+            {on ? <Check size={16} color={accentText(colors, dark)} /> : <View style={{ width: 16 }} />}
           </Pressable>
         );
       })}
@@ -440,16 +472,16 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
   );
 
   return (
-    <Card style={styles.card}>
+    <View style={[styles.card, tile(colors, dark)]}>
       <SectionHead
         icon={Calculator}
         title="Attendance planner"
         sub="See what skipping a class does to your percentage."
-        right={<Badge tone="brand">Target {t}%</Badge>}
+        right={<Badge tone="brand">{`Target ${t}%`}</Badge>}
       />
 
       {/* Subject selector */}
-      <View style={[styles.picker, { borderColor: open.picker ? colors.accent : colors.lineSoft, backgroundColor: colors.surface }]}>
+      <View style={[styles.picker, tile(colors, dark), open.picker && { borderColor: colors.accent, borderTopColor: colors.accent }]}>
         <Pressable
           onPress={() => {
             animate();
@@ -463,7 +495,7 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
           <View style={[styles.pickDot, { backgroundColor: cur.color || colors.accent, width: 12, height: 12, borderRadius: 6 }]} />
           <View style={styles.flex1}>
             <Text style={[styles.eyebrow, { color: colors.muted }]}>SUBJECT</Text>
-            <Text numberOfLines={1} style={[styles.pickerName, { color: colors.ink }]}>
+            <Text numberOfLines={2} style={[styles.pickerName, { color: colors.ink }]}>
               {cur.name}
             </Text>
           </View>
@@ -484,7 +516,7 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
 
       {/* Hero tiles */}
       <View style={styles.bigRow}>
-        <BigTile label={skipTile.label.toUpperCase()} value={String(skipTile.value)} sub={skipTile.sub} box={skipBox} />
+        <BigTile label={skipTile.label.toUpperCase()} value={String(skipTile.value)} sub={skipTile.sub} box={skipBox} tone={skipTile.tone} />
         <BigTile
           label="CLASSES LEFT"
           value={known ? String(left) : '-'}
@@ -506,7 +538,7 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
       )}
 
       {/* Verdict */}
-      <View style={[styles.verdict, { borderColor: vBox.borderColor, backgroundColor: vBox.backgroundColor }]}>
+      <View style={[styles.verdict, washOf(verdict.tone, colors, dark)]}>
         <View style={[styles.verdictTile, { backgroundColor: colors.surface }]}>
           <VerdictIcon size={16} color={vBox.color} />
         </View>
@@ -517,7 +549,7 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
       </View>
 
       {/* Quick numbers */}
-      <View style={[styles.statsRow, { backgroundColor: colors.inset }]}>
+      <View style={[styles.statsRow, tile(colors, dark)]}>
         <Stat first label="RIGHT NOW" value={fmtPct(now)} color={txt(nowTone)} />
         <Stat label="COUNTED" value={String(a)} subValue={` of ${h}`} />
         <Stat label="TARGET" value={`${t}%`} />
@@ -532,18 +564,31 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
           open={open.scenario}
           onToggle={() => flip('scenario')}
         >
-          <Segmented
-            value={mode}
-            onChange={setMode}
-            options={[
+          <View style={[styles.seg, tile(colors, dark)]}>
+            {[
               { key: 'skip', label: 'If I skip', icon: TrendingDown },
               { key: 'attend', label: 'If I attend', icon: TrendingUp },
-            ]}
-          />
+            ].map(({ key, label, icon: Icon }) => {
+              const on = mode === key;
+              const fg = on ? onSolidOf(dark) : colors.body;
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => setMode(key)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                  style={[styles.segBtn, on && { backgroundColor: solidOf(colors, dark) }]}
+                >
+                  <Icon size={14} color={fg} />
+                  <Text style={[styles.segText, { color: fg }]}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
 
           {/* Stepper + quick picks: single row, never wraps */}
           <View style={styles.stepperRow}>
-            <View style={[styles.stepper, { backgroundColor: colors.surface, borderColor: colors.lineSoft }]}>
+            <View style={[styles.stepper, tile(colors, dark)]}>
               <Pressable
                 onPress={() => setCountSafe(count - 1)}
                 disabled={count <= 1}
@@ -589,11 +634,11 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
                       style={[
                         styles.quick,
                         on
-                          ? { backgroundColor: colors.accent, borderColor: colors.accent }
-                          : { backgroundColor: colors.surface, borderColor: colors.lineSoft },
+                          ? { backgroundColor: solidOf(colors, dark), borderColor: solidOf(colors, dark) }
+                          : tile(colors, dark),
                       ]}
                     >
-                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: on ? '#FFFFFF' : colors.body }}>{n}</Text>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: on ? onSolidOf(dark) : colors.ink }}>{n}</Text>
                     </Pressable>
                   );
                 })}
@@ -609,26 +654,25 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
           )}
 
           {/* Result card */}
-          <View style={[styles.result, { backgroundColor: colors.surface, borderColor: palette.box[afterTone]?.borderColor || colors.lineSoft }]}>
+          <View style={[styles.result, washOf(afterTone, colors, dark)]}>
             <View style={styles.resultTop}>
               <View style={styles.resultCol}>
                 <Text style={[styles.eyebrow, { color: colors.muted }]}>BEFORE</Text>
-                <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.resultBig, { color: colors.muted }]}>
+                <Text style={[styles.resultBig, { color: colors.body }]}>
                   {fmtPct(now)}
                 </Text>
               </View>
               <ArrowRight size={16} color={colors.faint} />
               <View style={styles.resultCol}>
                 <Text style={[styles.eyebrow, { color: colors.muted }]}>AFTER</Text>
-                <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.resultBig, { color: txt(afterTone) }]}>
+                <Text style={[styles.resultBig, { color: txt(afterTone) }]}>
                   {fmtPct(after)}
                 </Text>
               </View>
               {delta != null && (
                 <View style={styles.deltaWrap}>
                   <Badge tone={delta < 0 ? 'red' : delta > 0 ? 'green' : 'neutral'}>
-                    {delta > 0 ? '+' : ''}
-                    {round1(delta)} pts
+                    {`${delta > 0 ? '+' : ''}${round1(delta)} pts`}
                   </Badge>
                 </View>
               )}
@@ -638,8 +682,8 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
               <ProgressBar value={after || 0} target={t} />
               <Text style={[styles.smallText, { color: colors.muted, marginTop: 5 }]}>
                 {after >= t
-                  ? `${round1(after - t)} points above your ${t}% target (dark tick)`
-                  : `${round1(t - after)} points below your ${t}% target (dark tick)`}
+                  ? `${round1(after - t)} points above your ${t}% target (marked on the bar)`
+                  : `${round1(t - after)} points below your ${t}% target (marked on the bar)`}
               </Text>
             </View>
 
@@ -648,17 +692,17 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
                 <Text style={[styles.resultSub, { color: colors.body }]}>That would use up every remaining class.</Text>
               ) : planAfter.canReach ? (
                 <View style={styles.afterRow}>
-                  <View style={[styles.afterCell, { backgroundColor: colors.inset }]}>
+                  <View style={[styles.afterCell, tile(colors, dark)]}>
                     <Text numberOfLines={1} style={[styles.afterVal, { color: colors.ink }]}>{left - count}</Text>
-                    <Text numberOfLines={1} style={[styles.smallText, { color: colors.muted }]}>left after</Text>
+                    <Text style={[styles.smallText, { color: colors.muted, textAlign: 'center' }]}>left after</Text>
                   </View>
-                  <View style={[styles.afterCell, { backgroundColor: colors.inset }]}>
-                    <Text numberOfLines={1} style={[styles.afterVal, { color: colors.accent }]}>{planAfter.mustAttend}</Text>
-                    <Text numberOfLines={1} style={[styles.smallText, { color: colors.muted }]}>must attend</Text>
+                  <View style={[styles.afterCell, tile(colors, dark)]}>
+                    <Text numberOfLines={1} style={[styles.afterVal, { color: accentText(colors, dark) }]}>{planAfter.mustAttend}</Text>
+                    <Text style={[styles.smallText, { color: colors.muted, textAlign: 'center' }]}>must attend</Text>
                   </View>
-                  <View style={[styles.afterCell, { backgroundColor: colors.inset }]}>
+                  <View style={[styles.afterCell, tile(colors, dark)]}>
                     <Text numberOfLines={1} style={[styles.afterVal, { color: colors.okFg }]}>{planAfter.canSkip}</Text>
-                    <Text numberOfLines={1} style={[styles.smallText, { color: colors.muted }]}>can skip</Text>
+                    <Text style={[styles.smallText, { color: colors.muted, textAlign: 'center' }]}>can skip</Text>
                   </View>
                 </View>
               ) : (
@@ -695,15 +739,12 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
                     accessibilityLabel={`${k} classes, ${p == null ? 'no value' : `${Math.round(p)} percent`}`}
                     style={[
                       styles.stripTile,
-                      {
-                        borderWidth: selected ? 2 : StyleSheet.hairlineWidth,
-                        borderColor: selected ? colors.accent : b.borderColor,
-                        backgroundColor: b.backgroundColor,
-                      },
+                      washOf(STATUS_META[s].tone, colors, dark),
+                      selected && { borderWidth: 2, borderColor: colors.accent, borderTopColor: colors.accent },
                     ]}
                   >
-                    <Text style={{ fontSize: 10, color: b.color, opacity: 0.75 }}>{k}</Text>
-                    <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 12, fontWeight: '700', color: b.color }}>
+                    <Text style={{ fontSize: 12, color: b.color }}>{k}</Text>
+                    <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '700', color: b.color }}>
                       {p == null ? '-' : `${Math.round(p)}%`}
                     </Text>
                   </Pressable>
@@ -755,27 +796,31 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
           ))}
         </View>
       </Fold>
-    </Card>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  card: { padding: 14, borderRadius: 22, gap: 10, overflow: 'hidden' },
+  card: { padding: 10, borderRadius: 14, gap: 8, overflow: 'hidden' },
   flex1: { flex: 1, minWidth: 0 },
-  smallText: { fontSize: 11.5 },
-  eyebrow: { fontSize: 9.5, fontWeight: '700', letterSpacing: 0.7 },
+  smallText: { fontSize: 12 },
+  eyebrow: { fontSize: 12, fontWeight: '700', letterSpacing: 0.4 },
   sq: { width: 9, height: 9, borderRadius: 3 },
 
   /* collapsible */
   fold: { overflow: 'hidden' },
-  foldHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 12 },
-  foldTitle: { fontSize: 13.5, fontWeight: '700', flexShrink: 0, maxWidth: '70%' },
-  foldSummary: { flex: 1, minWidth: 0, fontSize: 12.5, textAlign: 'right' },
-  foldBody: { paddingHorizontal: 12, paddingBottom: 12, gap: 10 },
+  foldHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 12, paddingVertical: 6 },
+  foldTitle: { fontSize: 14, fontWeight: '700' },
+  foldSummary: { fontSize: 13, marginTop: 1 },
+  foldBody: { paddingHorizontal: 10, paddingBottom: 10, gap: 8 },
+
+  seg: { flexDirection: 'row', borderRadius: 12, padding: 3, gap: 2 },
+  segBtn: { flex: 1, height: 36, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  segText: { fontSize: 13, fontWeight: '700' },
 
   /* subject picker */
-  picker: { borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
-  pickerHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, paddingHorizontal: 12, paddingVertical: 8 },
+  picker: { borderRadius: 12, overflow: 'hidden' },
+  pickerHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingHorizontal: 10, paddingVertical: 6 },
   pickerName: { fontSize: 15, fontWeight: '700', marginTop: 1 },
   pickerRight: { alignItems: 'flex-end', flexShrink: 0, maxWidth: '40%' },
   pickerPct: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3 },
@@ -787,12 +832,12 @@ const styles = StyleSheet.create({
   pickPct: { fontSize: 14, fontWeight: '800', minWidth: 40, textAlign: 'right', flexShrink: 0 },
 
   /* hero tiles */
-  bigRow: { flexDirection: 'row', gap: 8 },
-  bigTile: { flex: 1, minWidth: 0, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 7 },
-  bigLabel: { fontSize: 9.5, fontWeight: '700', letterSpacing: 0.7 },
+  bigRow: { flexDirection: 'row', gap: 6 },
+  bigTile: { flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 },
+  bigLabel: { fontSize: 12, fontWeight: '700', letterSpacing: 0.4 },
   bigLine: { flexDirection: 'row', alignItems: 'baseline', gap: 6, minWidth: 0 },
   bigValue: { fontSize: 26, fontWeight: '800', letterSpacing: -0.6, lineHeight: 30, flexShrink: 0 },
-  bigSub: { flex: 1, minWidth: 0, fontSize: 11, opacity: 0.85 },
+  bigSub: { flex: 1, minWidth: 0, fontSize: 12 },
   bigSkel: { height: 22, width: 40, borderRadius: 8, marginVertical: 4 },
   split: { height: 8, borderRadius: 999, overflow: 'hidden', flexDirection: 'row', gap: 2 },
   splitLegend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 2 },
@@ -800,18 +845,18 @@ const styles = StyleSheet.create({
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 
   warnRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  warnText: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 17 },
+  warnText: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18 },
 
   /* verdict */
-  verdict: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 10, flexDirection: 'row', gap: 10 },
+  verdict: { borderRadius: 12, padding: 10, flexDirection: 'row', gap: 9 },
   verdictTile: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   verdictTitle: { fontSize: 14, fontWeight: '700' },
-  verdictText: { fontSize: 12.5, lineHeight: 17, marginTop: 2 },
+  verdictText: { fontSize: 13, lineHeight: 18, marginTop: 2 },
 
   /* stats row */
-  statsRow: { flexDirection: 'row', borderRadius: 14, paddingVertical: 9 },
-  stat: { flex: 1, minWidth: 0, paddingHorizontal: 12 },
-  statLabel: { fontSize: 9.5, fontWeight: '700', letterSpacing: 0.7 },
+  statsRow: { flexDirection: 'row', borderRadius: 12, paddingVertical: 7 },
+  stat: { flex: 1, minWidth: 0, paddingHorizontal: 10 },
+  statLabel: { fontSize: 12, fontWeight: '700', letterSpacing: 0 },
   statValue: { fontSize: 17, fontWeight: '800', letterSpacing: -0.4, marginTop: 1 },
   statSub: { fontSize: 12, fontWeight: '500', letterSpacing: 0 },
 
@@ -822,21 +867,21 @@ const styles = StyleSheet.create({
   outScale: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 7 },
 
   /* scenario */
-  stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stepper: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, padding: 2, flexShrink: 0 },
   stepBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
-  stepCount: { minWidth: 64, textAlign: 'center', fontSize: 13, fontWeight: '700' },
-  quickRow: { flex: 1, minWidth: 0, flexDirection: 'row', justifyContent: 'flex-end', gap: 5 },
-  quick: { width: 32, height: 34, borderRadius: 11, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  stepCount: { minWidth: 58, textAlign: 'center', fontSize: 13, fontWeight: '700' },
+  quickRow: { flex: 1, minWidth: 0, flexDirection: 'row', justifyContent: 'flex-end', gap: 4 },
+  quick: { flex: 1, maxWidth: 34, height: 36, borderRadius: 11, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
 
-  result: { borderRadius: 16, borderWidth: 1, padding: 12 },
-  resultTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  resultCol: { flexShrink: 1, minWidth: 0 },
+  result: { borderRadius: 12, padding: 10 },
+  resultTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
+  resultCol: { flexShrink: 0 },
   resultBig: { fontSize: 24, fontWeight: '800', letterSpacing: -0.6 },
   deltaWrap: { marginLeft: 'auto', flexShrink: 0 },
-  resultSub: { fontSize: 12.5, lineHeight: 18, marginTop: 8 },
-  afterRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
-  afterCell: { flex: 1, minWidth: 0, borderRadius: 12, paddingVertical: 8, paddingHorizontal: 4, alignItems: 'center' },
+  resultSub: { fontSize: 13, lineHeight: 18, marginTop: 8 },
+  afterRow: { flexDirection: 'row', gap: 6, marginTop: 10 },
+  afterCell: { flex: 1, minWidth: 0, borderRadius: 10, paddingVertical: 6, paddingHorizontal: 4, alignItems: 'center' },
   afterVal: { fontSize: 19, fontWeight: '800' },
 
   strip: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 5, rowGap: 5 },
@@ -845,7 +890,7 @@ const styles = StyleSheet.create({
   /* how it works */
   howRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
   howDot: { width: 5, height: 5, borderRadius: 3, marginTop: 7, flexShrink: 0 },
-  howText: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 18 },
+  howText: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 19 },
 });
 
 export default AttendancePlanner;

@@ -1,24 +1,15 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  ArrowLeft,
-  ArrowRight,
-  BookOpen,
-  CalendarClock,
-  CalendarRange,
-  CheckCircle2,
-  ImagePlus,
-  Link2,
-  Settings,
-  Target,
-  Timer,
-  UserPen,
+  ArrowLeft, ArrowRight, BookOpen, CalendarClock, CalendarRange, CheckCircle2,
+  ImagePlus, Link2, Settings, Target, Timer, UserPen,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { Link, useNavigate, useParams, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { setupsApi, errMsg } from '@/api/endpoints';
-import { Alert, Button, Card, PageSpinner, fmtDate } from '@/components/Ui';
+import { getTonePalette } from '@/lib/attendance';
+import { Alert, PageSpinner, fmtDate } from '@/components/Ui';
 import SubjectsTab from './setup/SubjectsTab';
 import ClassesTab from './setup/ClassesTab';
 import CalendarTab from './setup/CalendarTab';
@@ -28,7 +19,6 @@ import ImportToSetup from '@/components/ImportToSetup';
 import { BetaBadge } from '@/components/ImportBetaWarning';
 import { FadeIn, Flash, SemesterBar, Skeleton, useFlash } from '@/components/Ux';
 import { useThemeTokens } from '@/styles/darkTheme';
-import { toneFor } from '@/styles/tones';
 
 const TABS = [
   { key: 'subjects', label: 'Subjects', icon: BookOpen },
@@ -37,6 +27,146 @@ const TABS = [
   { key: 'official', label: 'Official', icon: Link2 },
   { key: 'settings', label: 'Settings', icon: Settings },
 ];
+
+/* ---------- Glass theme (same as Login) ---------- */
+
+const HAIR = StyleSheet.hairlineWidth;
+
+const DARK = {
+  fill: 'rgba(255,255,255,0.065)',
+  press: 'rgba(255,255,255,0.10)',
+  line: 'rgba(255,255,255,0.11)',
+  rim: 'rgba(255,255,255,0.20)',
+};
+
+const flat = ({ pressed } = {}) => ({
+  backgroundColor: pressed ? DARK.press : DARK.fill,
+  borderWidth: HAIR,
+  borderColor: DARK.line,
+  borderTopColor: DARK.rim,
+});
+
+const alpha = (c, a, fallback) => {
+  const m = typeof c === 'string' && /^#([0-9a-f]{6})$/i.exec(c);
+  if (!m) return fallback;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
+
+const tinted = (color, dark, pressed) =>
+  dark
+    ? {
+        backgroundColor: alpha(color, pressed ? 0.22 : 0.14, DARK.press),
+        borderWidth: HAIR,
+        borderColor: alpha(color, 0.38, DARK.line),
+        borderTopColor: alpha(color, 0.55, DARK.rim),
+      }
+    : {
+        backgroundColor: alpha(color, pressed ? 0.14 : 0.08, '#F1F5F9'),
+        borderWidth: HAIR,
+        borderColor: alpha(color, 0.24, 'rgba(15,23,42,0.08)'),
+      };
+
+const well = (colors, dark, pressed) =>
+  dark
+    ? flat({ pressed })
+    : { backgroundColor: pressed ? colors.line : colors.inset, borderWidth: HAIR, borderColor: colors.lineSoft };
+
+/* The theme accent is too dim for small text on dark glass, so lift it there. */
+const accentText = (colors, dark) => {
+  const m = dark && /^#([0-9a-f]{6})$/i.exec(colors.accent || '');
+  if (!m) return colors.accent;
+  const n = parseInt(m[1], 16);
+  const up = (v) => Math.round(v + (255 - v) * 0.5);
+  return `rgb(${up((n >> 16) & 255)},${up((n >> 8) & 255)},${up(n & 255)})`;
+};
+
+const solidOf = (colors, tone) =>
+  ({ green: colors.okSolid, amber: colors.warnSolid, red: colors.badSolid, info: colors.infoSolid, brand: colors.accent }[
+    tone
+  ] || colors.muted);
+
+const Panel = ({ style, children }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <View
+      style={[
+        {
+          borderRadius: 14,
+          backgroundColor: dark ? DARK.fill : colors.surface,
+          borderWidth: HAIR,
+          borderColor: dark ? DARK.line : colors.line,
+        },
+        dark && { borderTopColor: DARK.rim },
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
+};
+
+/* ---------- small building blocks ---------- */
+
+const Pill = ({ tone = 'neutral', palette, icon: Icon, children }) => {
+  const { colors, dark } = useThemeTokens();
+  const b = palette.box[tone] || palette.box.neutral;
+  const text = dark && tone === 'brand' ? accentText(colors, dark) : palette.text[tone] || colors.body;
+  return (
+    <View style={[styles.pill, dark ? tinted(solidOf(colors, tone), true) : { backgroundColor: b.backgroundColor }]}>
+      {Icon ? <Icon size={11} color={text} /> : <View style={[styles.pillDot, { backgroundColor: text }]} />}
+      <Text style={[styles.pillText, { color: text }]}>{children}</Text>
+    </View>
+  );
+};
+
+const Stat = ({ icon: Icon, label, value, onPress }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <Pressable
+      disabled={!onPress}
+      onPress={onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={onPress ? `${label}: ${value}` : undefined}
+      style={({ pressed }) => [styles.stat, well(colors, dark, pressed && Boolean(onPress))]}
+    >
+      <View style={styles.statHead}>
+        <Icon size={12} color={colors.muted} />
+        <Text numberOfLines={1} style={[styles.statLabel, { color: colors.muted }]}>{label}</Text>
+      </View>
+      <Text numberOfLines={2} style={[styles.statValue, { color: colors.ink }]}>{value}</Text>
+    </Pressable>
+  );
+};
+
+/* primary = the one solid action: white in dark, accent in light */
+const ActionButton = ({ icon: Icon, label, badge, primary, trailing, loading, onPress }) => {
+  const { colors, dark } = useThemeTokens();
+  const text = primary ? (dark ? '#111113' : '#FFFFFF') : colors.body;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={loading}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityState={{ busy: Boolean(loading), disabled: Boolean(loading) }}
+      style={({ pressed }) => [
+        styles.btn,
+        primary
+          ? { backgroundColor: dark ? '#F4F4F5' : colors.accent, opacity: pressed ? 0.85 : 1 }
+          : well(colors, dark, pressed),
+        loading && { opacity: 0.55 },
+      ]}
+    >
+      {!trailing ? <Icon size={15} color={text} /> : null}
+      <Text numberOfLines={1} style={[styles.btnText, { color: text }]}>{loading ? 'Saving…' : label}</Text>
+      {badge}
+      {trailing ? <Icon size={15} color={text} /> : null}
+    </Pressable>
+  );
+};
+
+/* ---------- pure helpers ---------- */
 
 const daysUntil = (d) => {
   if (!d) return null;
@@ -60,7 +190,6 @@ const semesterNote = (setup) => {
 const scopeOf = (s) =>
   [s.branch, s.section && `Section ${s.section}`, s.semesterLabel, s.academicYear].filter(Boolean).join(' · ');
 
-/* ───────── Small building blocks ───────── */
 const BackLink = ({ color, label }) => (
   <Link to="/setups" style={styles.backRow}>
     <ArrowLeft size={15} color={color} />
@@ -68,61 +197,27 @@ const BackLink = ({ color, label }) => (
   </Link>
 );
 
-const Chip = ({ icon: Icon, label, tone, colors }) => {
-  const t = toneFor(colors, tone);
-  return (
-    <View style={[styles.chip, { backgroundColor: t.bg }]}>
-      {Icon ? <Icon size={12} color={t.tx} /> : null}
-      <Text style={[styles.chipText, { color: t.tx }]}>{label}</Text>
-    </View>
-  );
-};
+/* ---------- header card ---------- */
 
-const Stat = ({ icon: Icon, label, value, onPress, colors }) => {
-  const Box = onPress ? TouchableOpacity : View;
-  return (
-    <Box
-      {...(onPress ? { onPress, activeOpacity: 0.7, accessibilityRole: 'button', accessibilityLabel: `${label}: ${value}` } : null)}
-      style={[styles.stat, { backgroundColor: colors.inset, borderColor: colors.lineSoft }]}
-    >
-      <View style={styles.statHead}>
-        <Icon size={12} color={colors.muted} />
-        <Text numberOfLines={1} style={[styles.statLabel, { color: colors.muted }]}>{label}</Text>
-      </View>
-      <Text numberOfLines={2} style={[styles.statValue, { color: colors.ink }]}>{value}</Text>
-    </Box>
-  );
-};
-
-const ActionButton = ({ icon: Icon, label, badge, primary, trailing, loading, onPress, colors }) => {
-  const color = primary ? '#FFFFFF' : colors.ink;
-  return (
-    <Button size="sm" variant={primary ? undefined : 'glass'} loading={loading} onPress={onPress} style={styles.grow}>
-      {!trailing ? <Icon size={14} color={color} /> : null}
-      <Text numberOfLines={1} style={[styles.btnText, { color, flexShrink: 1 }]}>{label}</Text>
-      {badge}
-      {trailing ? <Icon size={14} color={color} /> : null}
-    </Button>
-  );
-};
-
-/* ───────── Header card ───────── */
-const SetupHeader = ({ setup, isCurrent, activating, onImport, onToday, onActivate, onSettings, colors }) => {
+const SetupHeader = ({ setup, isCurrent, activating, palette, onImport, onToday, onActivate, onSettings }) => {
+  const { colors } = useThemeTokens();
   const readOnly = setup.status === 'archived';
   const official = Boolean(setup.officialScheduleId);
   const scope = scopeOf(setup);
   return (
-    <Card style={[styles.header, isCurrent ? { borderColor: colors.accent } : null]}>
+    <Panel style={styles.header}>
       {isCurrent || readOnly || official ? (
         <View style={styles.chipsRow}>
-          {isCurrent ? <Chip icon={CheckCircle2} label="Current" tone="brand" colors={colors} /> : null}
-          {readOnly ? <Chip label="Archived" tone="warn" colors={colors} /> : null}
-          {official ? <Chip icon={Link2} label="Official schedule" tone="brand" colors={colors} /> : null}
+          {isCurrent ? <Pill tone="brand" palette={palette} icon={CheckCircle2}>Current</Pill> : null}
+          {readOnly ? <Pill tone="amber" palette={palette}>Archived</Pill> : null}
+          {official ? <Pill tone="brand" palette={palette} icon={Link2}>Official schedule</Pill> : null}
         </View>
       ) : null}
 
-      <Text numberOfLines={2} style={[styles.title, { color: colors.ink }]}>{setup.name}</Text>
-      {scope ? <Text style={[styles.scope, { color: colors.muted }]}>{scope}</Text> : null}
+      <View>
+        <Text numberOfLines={2} style={[styles.title, { color: colors.ink }]}>{setup.name}</Text>
+        {scope ? <Text style={[styles.scope, { color: colors.muted }]}>{scope}</Text> : null}
+      </View>
 
       <View style={styles.progress}>
         {!readOnly ? <SemesterBar start={setup.startDate} end={setup.endDate} /> : null}
@@ -131,53 +226,54 @@ const SetupHeader = ({ setup, isCurrent, activating, onImport, onToday, onActiva
         </Text>
       </View>
 
-      <View style={styles.stats}>
-        <Stat icon={Timer} label="Semester" value={semesterNote(setup) || '—'} colors={colors} />
+      <View style={styles.row}>
+        <Stat icon={Timer} label="Semester" value={semesterNote(setup) || '—'} />
         <Stat
           icon={Target}
           label="Target"
           value={setup.targetPercentage != null ? `${setup.targetPercentage}%` : 'Not set'}
           onPress={onSettings}
-          colors={colors}
         />
-        <Stat icon={official ? Link2 : UserPen} label="Source" value={official ? "CR's schedule" : 'Added by you'} colors={colors} />
+        <Stat icon={official ? Link2 : UserPen} label="Source" value={official ? "CR's schedule" : 'Added by you'} />
       </View>
 
       {!readOnly ? (
-        <View style={styles.actions}>
-          <ActionButton icon={ImagePlus} label="Import images" badge={<BetaBadge />} onPress={onImport} colors={colors} />
+        <View style={styles.row}>
+          <ActionButton icon={ImagePlus} label="Import images" badge={<BetaBadge />} onPress={onImport} />
           {isCurrent ? (
-            <ActionButton icon={ArrowRight} trailing primary label="Today's classes" onPress={onToday} colors={colors} />
+            <ActionButton icon={ArrowRight} trailing primary label="Today's classes" onPress={onToday} />
           ) : (
-            <ActionButton icon={CheckCircle2} primary label="Make current" loading={activating} onPress={onActivate} colors={colors} />
+            <ActionButton icon={CheckCircle2} primary label="Make current" loading={activating} onPress={onActivate} />
           )}
         </View>
       ) : null}
-    </Card>
+    </Panel>
   );
 };
 
-/* ───────── All five sections visible at once, no sideways scrolling ───────── */
-const SectionTabs = ({ value, onChange, colors }) => (
-  <View style={[styles.tabs, { backgroundColor: colors.inset, borderColor: colors.line }]}>
-    {TABS.map(({ key, label, icon: Icon }) => {
-      const on = value === key;
-      return (
-        <TouchableOpacity
-          key={key}
-          onPress={() => onChange(key)}
-          activeOpacity={0.75}
-          accessibilityRole="tab"
-          accessibilityState={{ selected: on }}
-          style={[styles.tab, on ? { backgroundColor: colors.accent } : null]}
-        >
-          <Icon size={17} color={on ? '#FFFFFF' : colors.body} />
-          <Text numberOfLines={1} style={[styles.tabText, { color: on ? '#FFFFFF' : colors.body }]}>{label}</Text>
-        </TouchableOpacity>
-      );
-    })}
-  </View>
-);
+const SectionTabs = ({ value, onChange }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <View style={[styles.tabs, well(colors, dark)]}>
+      {TABS.map(({ key, label, icon: Icon }) => {
+        const on = value === key;
+        const fg = on ? (dark ? colors.ink : '#FFFFFF') : colors.muted;
+        return (
+          <Pressable
+            key={key}
+            onPress={() => onChange(key)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            style={[styles.tab, on && (dark ? tinted(colors.accent, true) : { backgroundColor: colors.accent })]}
+          >
+            <Icon size={16} color={fg} />
+            <Text numberOfLines={1} style={[styles.tabText, { color: fg, fontWeight: on ? '700' : '600' }]}>{label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+};
 
 const TabContent = ({ tab, setupId, setup, onUpdated, readOnly }) => {
   if (tab === 'classes') return <ClassesTab setupId={setupId} setup={setup} readOnly={readOnly} />;
@@ -192,18 +288,21 @@ const LoadingView = () => (
     <PageSpinner compact label="Loading setup" sub="Fetching subjects, classes, and calendar…">
       <View style={styles.stack}>
         <Skeleton height={170} />
-        <Skeleton height={56} />
+        <Skeleton height={52} />
         <Skeleton height={150} />
       </View>
     </PageSpinner>
   </View>
 );
 
+/* ---------- screen ---------- */
+
 const SetupDetail = () => {
   const { setupId } = useParams();
   const navigate = useNavigate();
   const { user, refreshUser } = useAuth();
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
+  const palette = useMemo(() => getTonePalette(colors), [colors]);
   const [params, setParams] = useSearchParams();
 
   const [setup, setSetup] = useState(null);
@@ -270,9 +369,9 @@ const SetupDetail = () => {
 
   if (error && !setup) {
     return (
-      <View style={styles.page}>
+      <View style={[styles.page, styles.stack]}>
         <Alert type="error">{error}</Alert>
-        <BackLink color={colors.accent} label="Back to setups" />
+        <BackLink color={accentText(colors, dark)} label="Back to setups" />
       </View>
     );
   }
@@ -292,11 +391,11 @@ const SetupDetail = () => {
             setup={setup}
             isCurrent={isCurrent}
             activating={activating}
+            palette={palette}
             onImport={() => setImportOpen(true)}
             onToday={() => navigate('/dashboard')}
             onActivate={makeCurrent}
             onSettings={() => setTab('settings')}
-            colors={colors}
           />
         </FadeIn>
 
@@ -308,7 +407,7 @@ const SetupDetail = () => {
           </Alert>
         ) : null}
 
-        <SectionTabs value={tab} onChange={setTab} colors={colors} />
+        <SectionTabs value={tab} onChange={setTab} />
 
         <FadeIn key={`${tab}-${importKey}`}>
           <TabContent tab={tab} setupId={setupId} setup={setup} onUpdated={setSetup} readOnly={readOnly} />
@@ -329,29 +428,34 @@ const SetupDetail = () => {
 };
 
 const styles = StyleSheet.create({
-  page: { width: '100%', maxWidth: 960, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 14 },
-  stack: { gap: 10 },
-  grow: { flex: 1, minWidth: 0 },
-  backRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8, paddingVertical: 4 },
-  backText: { fontSize: 13, fontWeight: '600' },
-  header: { padding: 12 },
-  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
-  chipText: { fontSize: 11.5, fontWeight: '700' },
-  title: { fontSize: 19, fontWeight: '700' },
-  scope: { fontSize: 12.5, lineHeight: 17, marginTop: 1 },
-  progress: { marginTop: 8, gap: 3 },
-  dates: { fontSize: 11.5 },
-  stats: { flexDirection: 'row', gap: 6, marginTop: 10 },
-  stat: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: 11, paddingHorizontal: 8, paddingVertical: 7 },
+  page: { width: '100%', maxWidth: 960, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 8, paddingBottom: 16 },
+  stack: { gap: 8 },
+  backRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4, paddingVertical: 4 },
+  backText: { fontSize: 13, fontWeight: '700' },
+
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 22, paddingHorizontal: 9, borderRadius: 999, alignSelf: 'flex-start' },
+  pillDot: { width: 6, height: 6, borderRadius: 999 },
+  pillText: { fontSize: 11, fontWeight: '700' },
+
+  header: { padding: 12, gap: 10 },
+  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  title: { fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.4 },
+  scope: { fontSize: 12, lineHeight: 17, marginTop: 1 },
+  progress: { gap: 4 },
+  dates: { fontSize: 12 },
+
+  row: { flexDirection: 'row', gap: 8 },
+  stat: { flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 7 },
   statHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   statLabel: { flexShrink: 1, fontSize: 11 },
   statValue: { fontSize: 13, fontWeight: '700', marginTop: 2 },
-  actions: { flexDirection: 'row', gap: 8, marginTop: 10 },
-  btnText: { fontSize: 13, fontWeight: '600' },
-  tabs: { flexDirection: 'row', gap: 2, padding: 3, borderRadius: 14, borderWidth: 1 },
-  tab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 2, height: 48, borderRadius: 11 },
-  tabText: { fontSize: 11, fontWeight: '600' },
+
+  btn: { flex: 1, minWidth: 0, minHeight: 42, borderRadius: 10, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  btnText: { flexShrink: 1, fontSize: 13, fontWeight: '700' },
+
+  tabs: { flexDirection: 'row', gap: 2, padding: 3, borderRadius: 14 },
+  tab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 2, height: 46, borderRadius: 11 },
+  tabText: { fontSize: 11 },
 });
 
 export default SetupDetail;

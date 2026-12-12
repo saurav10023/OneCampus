@@ -270,27 +270,20 @@ const DraftSections = ({ draft, upd, del, delSubject, semStart, semEnd, withCred
 };
 
 const styles = StyleSheet.create({
-  root: { gap: 24 },
-  section: { gap: 12 },
-  card: { borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, padding: 14, gap: 14 },
-  rowTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  row: { flexDirection: 'row', gap: 10 },
-  fieldWrap: { gap: 8 },
-  scrollRow: { gap: 8, paddingRight: 4 },
-  cardTitle: { fontSize: 15, fontWeight: '700' },
-  cardSub: { fontSize: 12.5, marginTop: 2 },
-  removeBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  empty: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 22, alignItems: 'center' },
-  emptyText: { fontSize: 13.5 },
-  outBox: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 8 },
-  outText: { fontSize: 12.5, fontWeight: '600' },
+  root: { gap: 16 },
+  section: { gap: 8 },
+  card: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 10, gap: 10 },
+  rowTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  row: { flexDirection: 'row', gap: 8 },
+  fieldWrap: { gap: 6 },
+  scrollRow: { gap: 6, paddingRight: 4 },
+  cardTitle: { fontSize: 14, fontWeight: '700' },
+  cardSub: { fontSize: 12, marginTop: 1 },
+  removeBtn: { width: 40, height: 40, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  empty: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 14, alignItems: 'center' },
+  emptyText: { fontSize: 13 },
+  outBox: { borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingVertical: 6 },
+  outText: { fontSize: 12, fontWeight: '600' },
 });
 
 export default DraftSections;

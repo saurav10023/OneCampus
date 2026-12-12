@@ -1,151 +1,224 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { useColorScheme } from 'react-native';
+import { Platform, StyleSheet, useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const THEME_KEY = 'oc-theme';
 
+/**
+ * BitAttend design system v1.1
+ *   LIGHT = Soft Claymorphism
+ *   DARK  = Smoked Liquid Glass (near-black, real blur via <GlassBackdrop/>)
+ * Layout, radii and spacing are identical in both themes.
+ * Status colours are IMMUTABLE: same hue family in both themes.
+ */
+
+export const SPACE = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
+export const RADII = { container: 24, card: 16, control: 12, pill: 9999 };
+
 export const LIGHT = {
   dark: false,
-  page: '#F5F6FA',
+  mode: 'light',
+  page: '#F2F5FA',
+  glassBtn: '#FFFFFF',
+  glassBtnPress: '#EEF2F8',
+  glassBtnLine: 'rgba(255, 255, 255, 0.9)',
   surface: '#FFFFFF',
-  inset: '#F5F6FA',
-  raised: '#FFFFFF',
-  hover: '#F5F6FA',
+  inset: '#F1F5F9',
+  raised: '#F8FAFC',
+  hover: '#EEF2F8',
+  glass: '#FFFFFF',
+  bar: 'rgba(242, 245, 250, 0.92)',
 
-  line: '#E4E7EF',
-  lineSoft: '#EEF0F6',
-  lineStrong: '#CBD0DE',
-  track: '#E9ECF3',
+  line: '#E2E8F0',
+  lineSoft: '#EDF1F7',
+  lineStrong: '#CBD5E1',
+  track: '#E2E8F0',
 
-  ink: '#1B1F33',
-  body: '#444A63',
-  muted: '#636A82',
-  faint: '#9AA0B5',
-  dim: 'rgba(27, 31, 51, 0.25)',
-  dim2: 'rgba(27, 31, 51, 0.40)',
+  ink: '#1E293B',
+  body: '#334155',
+  muted: '#64748B',
+  faint: '#94A3B8',
+  dim: 'rgba(30, 41, 59, 0.25)',
+  dim2: 'rgba(30, 41, 59, 0.40)',
 
   accent: '#4F46E5',
   accentHover: '#4338CA',
-  accentSoft: '#4F46E5',
-  accentTint: 'rgba(79, 70, 229, 0.08)',
+  accentPress: '#4338CA',
+  accentSoft: '#6366F1',
+  accentTint: 'rgba(79, 70, 229, 0.10)',
+  onAccent: '#FFFFFF',
   ring: '#818CF8',
-  brandBg: '#EEF2FF',
-  brandBand: '#C7D2FE',
-  brandLine: '#C7D2FE',
-  brandRing: '#A5B4FC',
-  brandFg: '#4338CA',
-  brandDot: '#818CF8',
+  brandBg: '#E8EAFF',
+  brandBand: '#C7CCFB',
+  brandLine: '#C7CCFB',
+  brandRing: '#A5ABFA',
+  brandFg: '#4F46E5',
+  brandDot: '#6366F1',
+  activeDate: '#4F46E5',
 
-  okBg: '#ECFDF5',
+  // ---- status (immutable) ----
+  okBg: '#DCFCE7',
   okLine: '#A7F3D0',
-  okFg: '#047857',
-  okInk: '#064E3B',
-  okIcon: '#059669',
+  okFg: '#10B981',
+  okInk: '#065F46',
+  okIcon: '#10B981',
   okSolid: '#10B981',
   okBtn: '#10B981',
 
-  warnBg: '#FFFBEB',
+  warnBg: '#FEF3C7',
   warnLine: '#FDE68A',
-  warnFg: '#B45309',
+  warnFg: '#D97706',
   warnInk: '#78350F',
-  warnIcon: '#D97706',
+  warnIcon: '#F59E0B',
   warnSolid: '#F59E0B',
 
-  badBg: '#FFF1F2',
-  badLine: '#FECDD3',
-  badFg: '#A32A42',
-  badIcon: '#E11D48',
-  badSolid: '#F43F5E',
-  badBtn: '#F43F5E',
+  badBg: '#FEE2E2',
+  badLine: '#FCCACA',
+  badFg: '#EF4444',
+  badIcon: '#EF4444',
+  badSolid: '#EF4444',
+  badBtn: '#EF4444',
 
-  infoBg: '#F0F9FF',
-  infoLine: '#BAE6FD',
+  infoBg: '#EEF6FF',
+  infoLine: '#BAE0FD',
   infoFg: '#0369A1',
   infoIcon: '#0284C7',
   infoSolid: '#38BDF8',
   infoBtn: '#0EA5E9',
 
-  violetBg: '#F5F3FF',
+  violetBg: '#F3F1FF',
   violetLine: '#DDD6FE',
   violetFg: '#6D28D9',
   violetIcon: '#7C3AED',
 
-  tick: 'rgba(27, 31, 51, 0.35)',
-  tickStrong: 'rgba(27, 31, 51, 0.50)',
-  grabber: 'rgba(27, 31, 51, 0.15)',
-  overlay: 'rgba(27, 31, 51, 0.30)',
+  tick: 'rgba(30, 41, 59, 0.35)',
+  tickStrong: 'rgba(30, 41, 59, 0.50)',
+  grabber: 'rgba(30, 41, 59, 0.15)',
+  overlay: 'rgba(15, 23, 42, 0.38)',
+
+  shadow: '#94A3B8',
+  highlight: '#FFFFFF',
+  sheen: 'rgba(255, 255, 255, 0)',
 };
 
 export const DARK = {
   dark: true,
-  page: '#050608',
-  surface: '#0B0D11',
-  inset: '#07080B',
-  raised: '#11141A',
-  hover: '#181C23',
+  mode: 'dark',
+  page: '#000000', // true black so the smoked glass reads clearly
 
-  line: '#1B1F27',
-  lineSoft: '#12151B',
-  lineStrong: '#292F3B',
-  track: '#1E232D',
+  // smoked liquid-glass buttons (icon buttons, active tabs, chips)
+  glassBtn: 'rgba(255, 255, 255, 0.07)',
+  glassBtnPress: 'rgba(255, 255, 255, 0.13)',
+  glassBtnLine: 'rgba(255, 255, 255, 0.16)',
+  surface: '#05070C', // solid fallback when blur is unavailable
+  glass: 'rgba(4, 6, 12, 0.72)', // darker frosted fill drawn over the blur
+  inset: '#020306',
+  raised: '#0B0E16',
+  hover: '#11151F',
+  bar: 'rgba(0, 0, 0, 0.78)',
 
-  ink: '#E9EBF0',
-  body: '#A9AFBE',
-  muted: '#7F8799',
-  faint: '#656D80',
-  dim: 'rgba(233, 235, 240, 0.22)',
-  dim2: 'rgba(233, 235, 240, 0.38)',
+  line: 'rgba(255, 255, 255, 0.09)',
+  lineSoft: 'rgba(255, 255, 255, 0.05)',
+  lineStrong: 'rgba(255, 255, 255, 0.14)',
+  track: 'rgba(255, 255, 255, 0.08)',
 
-  accent: '#5E6AD2',
-  accentHover: '#6F7BE0',
-  accentSoft: '#A8B1F5',
-  accentTint: 'rgba(94, 106, 210, 0.18)',
-  ring: '#8792EE',
-  brandBg: 'rgba(94, 106, 210, 0.14)',
-  brandBand: 'rgba(94, 106, 210, 0.45)',
-  brandLine: 'rgba(122, 134, 235, 0.34)',
-  brandRing: 'rgba(122, 134, 235, 0.55)',
-  brandFg: '#A8B1F5',
-  brandDot: '#8792EE',
+  ink: '#FFFFFF',
+  body: '#E5E7EB',
+  muted: '#9CA3AF',
+  faint: '#6B7280',
+  dim: 'rgba(255, 255, 255, 0.22)',
+  dim2: 'rgba(255, 255, 255, 0.38)',
 
-  okBg: 'rgba(46, 184, 134, 0.10)',
-  okLine: 'rgba(46, 184, 134, 0.28)',
-  okFg: '#6FD8AE',
-  okInk: '#A4E6CB',
-  okIcon: '#6FD8AE',
-  okSolid: '#36CF9B',
-  okBtn: '#0E9A6E',
+  // Solid buttons stay blue; tints/text that were blue are now white glass.
+  accent: '#1D4ED8',
+  accentHover: '#2563EB',
+  accentPress: '#1E40AF',
+  accentSoft: '#FFFFFF', // active dots / soft accents
+  accentTint: 'rgba(255, 255, 255, 0.10)',
+  onAccent: '#FFFFFF',
+  ring: 'rgba(255, 255, 255, 0.55)',
+  brandBg: 'rgba(255, 255, 255, 0.10)',
+  brandBand: 'rgba(255, 255, 255, 0.30)',
+  brandLine: 'rgba(255, 255, 255, 0.22)',
+  brandRing: 'rgba(255, 255, 255, 0.45)',
+  brandFg: '#FFFFFF', // was #7DB2FF (blue)
+  brandDot: '#FFFFFF',
+  activeDate: '#FFFFFF',
 
-  warnBg: 'rgba(222, 165, 55, 0.10)',
-  warnLine: 'rgba(222, 165, 55, 0.28)',
-  warnFg: '#E8C06C',
-  warnInk: '#EFD28F',
-  warnIcon: '#E8C06C',
-  warnSolid: '#EFB444',
+  // ---- status (immutable) ----
+  okBg: 'rgba(16, 185, 129, 0.15)',
+  okLine: 'rgba(16, 185, 129, 0.32)',
+  okFg: '#10B981',
+  okInk: '#6EE7B7',
+  okIcon: '#10B981',
+  okSolid: '#10B981',
+  okBtn: '#10B981',
 
-  badBg: 'rgba(233, 98, 122, 0.11)',
-  badLine: 'rgba(233, 98, 122, 0.30)',
-  badFg: '#F2A3B1',
-  badIcon: '#F2A3B1',
-  badSolid: '#EF7589',
-  badBtn: '#D9425C',
+  warnBg: 'rgba(245, 158, 11, 0.15)',
+  warnLine: 'rgba(245, 158, 11, 0.32)',
+  warnFg: '#F59E0B',
+  warnInk: '#FCD34D',
+  warnIcon: '#F59E0B',
+  warnSolid: '#F59E0B',
 
-  infoBg: 'rgba(66, 160, 220, 0.10)',
-  infoLine: 'rgba(66, 160, 220, 0.28)',
-  infoFg: '#8CCBEF',
-  infoIcon: '#8CCBEF',
-  infoSolid: '#6BBDE8',
-  infoBtn: '#1D8CCD',
+  badBg: 'rgba(239, 68, 68, 0.18)',
+  badLine: 'rgba(248, 113, 113, 0.34)',
+  badFg: '#F87171',
+  badIcon: '#F87171',
+  badSolid: '#EF4444',
+  badBtn: '#EF4444',
 
-  violetBg: 'rgba(140, 115, 230, 0.12)',
-  violetLine: 'rgba(140, 115, 230, 0.30)',
-  violetFg: '#C0B3F2',
-  violetIcon: '#C0B3F2',
+  infoBg: 'rgba(56, 189, 248, 0.11)',
+  infoLine: 'rgba(56, 189, 248, 0.28)',
+  infoFg: '#7DD3FC',
+  infoIcon: '#7DD3FC',
+  infoSolid: '#38BDF8',
+  infoBtn: '#0EA5E9',
 
-  tick: 'rgba(236, 238, 243, 0.55)',
-  tickStrong: 'rgba(236, 238, 243, 0.65)',
-  grabber: 'rgba(236, 238, 243, 0.20)',
-  overlay: 'rgba(0, 0, 0, 0.74)',
+  violetBg: 'rgba(139, 92, 246, 0.14)',
+  violetLine: 'rgba(167, 139, 250, 0.30)',
+  violetFg: '#C4B5FD',
+  violetIcon: '#C4B5FD',
+
+  tick: 'rgba(255, 255, 255, 0.55)',
+  tickStrong: 'rgba(255, 255, 255, 0.65)',
+  grabber: 'rgba(255, 255, 255, 0.20)',
+  overlay: 'rgba(0, 0, 0, 0.80)',
+
+  shadow: '#000000',
+  highlight: 'rgba(255, 255, 255, 0.22)',
+  sheen: 'rgba(255, 255, 255, 0.05)',
+};
+
+/** >=75 high, 65-74 mid, <65 low. Same colours in both themes. */
+export const attendanceStatus = (pct, c) => {
+  if (pct >= 75) return { key: 'high', label: 'On track', fg: c.okFg, bg: c.okBg, solid: c.okSolid };
+  if (pct >= 65) return { key: 'mid', label: 'Borderline', fg: c.warnFg, bg: c.warnBg, solid: c.warnSolid };
+  return { key: 'low', label: 'Critical', fg: c.badFg, bg: c.badBg, solid: c.badSolid };
+};
+
+/**
+ * Card recipe.
+ * Light: clay, no border.  Dark: smoked glass, hairline border, deep shadow.
+ * level 1 = card, 2 = drawer / sheet.
+ */
+export const cardStyle = (c, level = 1) => {
+  const light = !c.dark;
+  const k = level === 2 ? 1.25 : 1;
+  return {
+    backgroundColor: c.surface,
+    borderWidth: light ? 0 : StyleSheet.hairlineWidth,
+    borderColor: c.line,
+    ...Platform.select({
+      android: { elevation: light ? 4 * k : 8 },
+      default: {
+        shadowColor: c.shadow,
+        shadowOpacity: light ? 0.2 : 0.5 * k,
+        shadowRadius: (light ? 24 : 32) * k,
+        shadowOffset: { width: 0, height: (light ? 8 : 12) * k },
+      },
+    }),
+  };
 };
 
 const ThemeContext = createContext({
@@ -153,11 +226,12 @@ const ThemeContext = createContext({
   colors: LIGHT,
   toggle: () => {},
   setDark: () => {},
+  card: (level) => cardStyle(LIGHT, level),
 });
 
 export const ThemeProvider = ({ children }) => {
   const systemDark = useColorScheme() === 'dark';
-  const [preference, setPreference] = useState(null); // null = follow system until loaded or toggled
+  const [preference, setPreference] = useState(null);
 
   useEffect(() => {
     let mounted = true;
@@ -184,15 +258,10 @@ export const ThemeProvider = ({ children }) => {
     setDark(!dark);
   }, [dark, setDark]);
 
-  const value = useMemo(
-    () => ({
-      dark,
-      colors: dark ? DARK : LIGHT,
-      toggle,
-      setDark,
-    }),
-    [dark, toggle, setDark]
-  );
+  const value = useMemo(() => {
+    const colors = dark ? DARK : LIGHT;
+    return { dark, colors, toggle, setDark, card: (level) => cardStyle(colors, level) };
+  }, [dark, toggle, setDark]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 };

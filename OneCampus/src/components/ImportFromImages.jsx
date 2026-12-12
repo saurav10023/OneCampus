@@ -1,16 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { launchImageLibrary } from 'react-native-image-picker';
-import { Image as ImageIcon } from 'lucide-react-native';
 import { officialSchedulesApi, errMsg, toDateInput } from '@/api/endpoints';
 import { WEEKDAYS } from '@/lib/dates';
 import { isWithdrawn } from '@/lib/prompt';
-import { Alert, Button, Field } from './Ui';
+import { Alert } from './Ui';
 import { FormModal } from './FormKit';
 import { ImportBetaModal } from './ImportBetaWarning';
 import DraftSections from './DraftSections';
+import ImportPickStep from './ImportPickStep';
 import { extractFromImageWithGemini, parseHolidays } from '@/lib/imageImport';
-import { useThemeTokens } from '@/styles/darkTheme';
 
 const MAX_SCHEDULE_SUBJECTS = 20;
 const MAX_FILE_MB = 15;
@@ -18,7 +17,6 @@ const idOf = (x) => x?._id || x?.id;
 const keyOf = (s) => s.key || idOf(s);
 
 const ImportFromImages = ({ open, onClose, schedule, scheduleId, onDone }) => {
-  const { colors } = useThemeTokens();
   const [ttFile, setTtFile] = useState(null);
   const [holFile, setHolFile] = useState(null);
   const [holText, setHolText] = useState('');
@@ -228,13 +226,7 @@ const ImportFromImages = ({ open, onClose, schedule, scheduleId, onDone }) => {
   const nHolidays = draft?.holidays.filter((h) => h.on).length || 0;
 
   if (open && !betaAck) {
-    return (
-      <ImportBetaModal
-        open
-        onClose={close}
-        onContinue={() => setBetaAck(true)}
-      />
-    );
+    return <ImportBetaModal open onClose={close} onContinue={() => setBetaAck(true)} />;
   }
 
   return (
@@ -249,52 +241,13 @@ const ImportFromImages = ({ open, onClose, schedule, scheduleId, onDone }) => {
       error={error}
     >
       {!draft ? (
-        <View style={{ gap: 14 }}>
-          <Alert type="warning">
-            Beta version: detailed review is required on every extracted subject, time slot, and holiday before saving.
-          </Alert>
-          <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 13, fontWeight: '500', color: colors.body }}>Class timetable image</Text>
-            <Button variant="glass" onPress={() => pickImage(setTtFile)}>
-              <ImageIcon size={16} color={colors.ink} />
-              {ttFile ? ttFile.fileName || 'Timetable selected' : 'Choose timetable photo'}
-            </Button>
-          </View>
-          <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 13, fontWeight: '500', color: colors.body }}>Academic holiday list image</Text>
-            <Button variant="glass" onPress={() => pickImage(setHolFile)}>
-              <ImageIcon size={16} color={colors.ink} />
-              {holFile ? holFile.fileName || 'Holiday list selected' : 'Choose holiday list photo'}
-            </Button>
-          </View>
-          {(ttFile || holFile) && (
-            <Field
-              label="Gemini API key (for image reading)"
-              value={apiKey}
-              onChangeText={setApiKey}
-              placeholder="Paste Gemini API key"
-              type="password"
-            />
-          )}
-          <Field
-            as="textarea"
-            rows={3}
-            label="Or paste holiday list text directly"
-            value={holText}
-            onChangeText={setHolText}
-            placeholder={'15 Aug Independence Day\n2 Oct Gandhi Jayanti'}
-          />
-          {busy && (
-            <Alert type="info">
-              {status}… {Math.round(progress * 100)}%
-            </Alert>
-          )}
-          <Alert type="info">
-            Nothing is saved yet. Review and edit everything on the next screen before saving.
-          </Alert>
-        </View>
+        <ImportPickStep
+          ttFile={ttFile} holFile={holFile} onPickTt={() => pickImage(setTtFile)} onPickHol={() => pickImage(setHolFile)}
+          apiKey={apiKey} setApiKey={setApiKey} holText={holText} setHolText={setHolText}
+          busy={busy} status={status} progress={progress}
+        />
       ) : (
-        <View style={{ gap: 12 }}>
+        <View style={{ gap: 8 }}>
           {notes.map((n) => (
             <Alert key={n} type="warning">{n}</Alert>
           ))}

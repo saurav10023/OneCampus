@@ -1,16 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { launchImageLibrary } from 'react-native-image-picker';
-import { Image as ImageIcon } from 'lucide-react-native';
 import * as endpoints from '@/api/endpoints';
 import { subjectsApi, eventsApi, errMsg, toDateInput } from '@/api/endpoints';
 import { WEEKDAYS } from '@/lib/dates';
-import { Alert, Button, Field } from './Ui';
+import { Alert } from './Ui';
 import { FormModal } from './FormKit';
 import { ImportBetaModal } from './ImportBetaWarning';
 import DraftSections from './DraftSections';
+import ImportPickStep from './ImportPickStep';
 import { extractFromImageWithGemini, parseHolidays } from '@/lib/imageImport';
-import { useThemeTokens } from '@/styles/darkTheme';
 
 const COLORS = ['#6366F1', '#0EA5E9', '#10B981', '#F59E0B', '#EF4444', '#EC4899', '#8B5CF6', '#14B8A6'];
 const MAX_FILE_MB = 15;
@@ -29,7 +28,6 @@ const createClass = (setupId, subjectId, c) =>
   });
 
 const ImportToSetup = ({ open, onClose, setup, onDone }) => {
-  const { colors } = useThemeTokens();
   const setupId = setup?._id;
   const semStart = toDateInput(setup?.startDate);
   const semEnd = toDateInput(setup?.endDate);
@@ -236,13 +234,7 @@ const ImportToSetup = ({ open, onClose, setup, onDone }) => {
   const nHolidays = draft?.holidays.filter((h) => h.on).length || 0;
 
   if (open && !betaAck) {
-    return (
-      <ImportBetaModal
-        open
-        onClose={close}
-        onContinue={() => setBetaAck(true)}
-      />
-    );
+    return <ImportBetaModal open onClose={close} onContinue={() => setBetaAck(true)} />;
   }
 
   return (
@@ -257,57 +249,19 @@ const ImportToSetup = ({ open, onClose, setup, onDone }) => {
       error={error}
     >
       {!draft ? (
-        <View style={{ gap: 14 }}>
-          <Alert type="warning">
-            Beta version: detailed review is required on every extracted subject, time slot, and holiday before saving.
-          </Alert>
-          {setup?.officialScheduleId && (
+        <ImportPickStep
+          ttFile={ttFile} holFile={holFile} onPickTt={() => choose(setTtFile)} onPickHol={() => choose(setHolFile)}
+          apiKey={apiKey} setApiKey={setApiKey} holText={holText} setHolText={setHolText}
+          busy={busy} status={status} progress={progress}
+        >
+          {setup?.officialScheduleId ? (
             <Alert type="info">
               This setup follows your CR's official schedule, which already provides the subjects, classes and holidays. Only import here to add things your CR hasn't.
             </Alert>
-          )}
-          <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 13, fontWeight: '500', color: colors.body }}>Class timetable image</Text>
-            <Button variant="glass" onPress={() => choose(setTtFile)}>
-              <ImageIcon size={16} color={colors.ink} />
-              {ttFile ? ttFile.fileName || 'Timetable selected' : 'Choose timetable photo'}
-            </Button>
-          </View>
-          <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 13, fontWeight: '500', color: colors.body }}>Academic holiday list image</Text>
-            <Button variant="glass" onPress={() => choose(setHolFile)}>
-              <ImageIcon size={16} color={colors.ink} />
-              {holFile ? holFile.fileName || 'Holiday list selected' : 'Choose holiday list photo'}
-            </Button>
-          </View>
-          {(ttFile || holFile) && (
-            <Field
-              label="Gemini API key (for image reading)"
-              value={apiKey}
-              onChangeText={setApiKey}
-              placeholder="Paste Gemini API key"
-              type="password"
-            />
-          )}
-          <Field
-            as="textarea"
-            rows={3}
-            label="Or paste holiday list text directly"
-            value={holText}
-            onChangeText={setHolText}
-            placeholder={'15 Aug Independence Day\n2 Oct Gandhi Jayanti'}
-          />
-          {busy && (
-            <Alert type="info">
-              {status}… {Math.round(progress * 100)}%
-            </Alert>
-          )}
-          <Alert type="info">
-            Nothing is saved yet. Review and fix everything on the next screen before saving.
-          </Alert>
-        </View>
+          ) : null}
+        </ImportPickStep>
       ) : (
-        <View style={{ gap: 12 }}>
+        <View style={{ gap: 8 }}>
           {notes.map((n) => (
             <Alert key={n} type="warning">{n}</Alert>
           ))}

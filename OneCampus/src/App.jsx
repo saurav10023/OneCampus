@@ -2,20 +2,14 @@ import React, { useMemo } from 'react';
 import { DefaultTheme, DarkTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  BarChart3,
-  CalendarDays,
-  CalendarRange,
-  Layers,
-  LayoutDashboard,
-} from 'lucide-react-native';
+import { BarChart3, CalendarDays, CalendarRange, Layers, LayoutDashboard } from 'lucide-react-native';
 
 import { navigationRef, RouterSync, useRouterBridge } from '@/lib/router';
 import { useThemeTokens } from '@/styles/darkTheme';
 import Layout from '@/Layout';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import ActiveSetupRoute from '@/components/ActiveSetupRoute';
+import GlassTabBar from '@/components/GlassTabBar';
 
 import Home from '@/pages/Home';
 import Login from '@/pages/Login';
@@ -99,29 +93,15 @@ const TAB_ICONS = {
   Setups: Layers,
 };
 
-function MainTabs() {
-  const { colors } = useThemeTokens();
-  const insets = useSafeAreaInsets();
+const renderTabBar = (props) => <GlassTabBar {...props} />;
 
+function MainTabs() {
   return (
     <Tab.Navigator
+      tabBar={renderTabBar}
       screenOptions={({ route }) => ({
         headerShown: false,
-        tabBarActiveTintColor: colors.accent,
-        tabBarInactiveTintColor: colors.muted,
         tabBarHideOnKeyboard: true,
-        tabBarStyle: {
-          backgroundColor: colors.surface,
-          borderTopColor: colors.line,
-          borderTopWidth: 1,
-          height: 58 + insets.bottom,
-          paddingTop: 6,
-          paddingBottom: Math.max(8, insets.bottom),
-        },
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '600',
-        },
         tabBarIcon: ({ color, size }) => {
           const Icon = TAB_ICONS[route.name] || LayoutDashboard;
           return <Icon size={Math.min(size, 20)} color={color} />;
@@ -159,12 +139,7 @@ function NavigatorShell() {
   }, [dark, colors]);
 
   return (
-    <NavigationContainer
-      ref={navigationRef}
-      theme={navTheme}
-      onReady={syncFromNav}
-      onStateChange={syncFromNav}
-    >
+    <NavigationContainer ref={navigationRef} theme={navTheme} onReady={syncFromNav} onStateChange={syncFromNav}>
       <Stack.Navigator
         initialRouteName="Home"
         screenOptions={{
@@ -179,19 +154,11 @@ function NavigatorShell() {
         <Stack.Screen name="Support" component={SupportScreen} />
         <Stack.Screen name="MainTabs" component={MainTabs} options={{ animation: 'fade' }} />
         <Stack.Screen name="Onboarding" component={OnboardingScreen} />
-        <Stack.Screen
-          name="SetupDetail"
-          component={SetupDetailScreen}
-          getId={({ params }) => params?.setupId}
-        />
+        <Stack.Screen name="SetupDetail" component={SetupDetailScreen} getId={({ params }) => params?.setupId} />
         <Stack.Screen name="Official" component={OfficialScreen} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="CRStudio" component={CRStudioScreen} />
-        <Stack.Screen
-          name="CRSchedule"
-          component={CRScheduleScreen}
-          getId={({ params }) => params?.scheduleId}
-        />
+        <Stack.Screen name="CRSchedule" component={CRScheduleScreen} getId={({ params }) => params?.scheduleId} />
         <Stack.Screen name="AdminUsers" component={AdminUsersScreen} />
         <Stack.Screen name="NotFound" component={NotFoundScreen} />
       </Stack.Navigator>

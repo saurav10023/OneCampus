@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CheckCircle2 } from 'lucide-react-native';
 import { Button, Modal } from './Ui';
 import { semesterProgress } from '@/lib/dateui';
@@ -40,9 +40,9 @@ export const FadeIn = ({ delay = 0, style, children }) => {
   return <Animated.View style={[{ opacity, transform: [{ translateY }] }, style]}>{children}</Animated.View>;
 };
 
-// Flat placeholder: hairline surface border, soft pulse.
+// Glass placeholder: translucent fill, hairline border, soft pulse.
 export const Skeleton = ({ height = 80, style }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const pulse = useRef(new Animated.Value(0.5)).current;
 
   useEffect(() => {
@@ -63,10 +63,10 @@ export const Skeleton = ({ height = 80, style }) => {
       style={[
         {
           height,
-          borderRadius: 16,
-          backgroundColor: colors.surface,
+          borderRadius: 20,
+          backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
           borderWidth: HAIR,
-          borderColor: colors.line,
+          borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
           opacity: pulse,
         },
         style,
@@ -91,9 +91,27 @@ export const SkeletonList = ({ count = 4, height = 72 }) => (
   </View>
 );
 
-// Segmented tabs: inset track, accent pill for the active tab.
-export const Tabs = ({ items, value, onChange, size = 'md', style }) => {
+// Pull-to-refresh control themed to match the app (drop-in for RefreshControl).
+// Usage: <ScrollView refreshControl={<GlassRefreshControl refreshing={refreshing} onRefresh={onRefresh} />} />
+export const GlassRefreshControl = ({ refreshing = false, onRefresh, title, ...rest }) => {
   const { colors } = useThemeTokens();
+  return (
+    <RefreshControl
+      refreshing={Boolean(refreshing)}
+      onRefresh={onRefresh}
+      tintColor={colors.accent}
+      colors={[colors.accent]}
+      progressBackgroundColor={colors.surface}
+      title={title}
+      titleColor={colors.muted}
+      {...rest}
+    />
+  );
+};
+
+// Segmented tabs: glass track, accent pill for the active tab.
+export const Tabs = ({ items, value, onChange, size = 'md', style }) => {
+  const { colors, dark } = useThemeTokens();
   const h = size === 'sm' ? 36 : 40;
   return (
     <ScrollView
@@ -102,10 +120,10 @@ export const Tabs = ({ items, value, onChange, size = 'md', style }) => {
       accessibilityRole="tablist"
       style={[
         {
-          borderRadius: 14,
-          backgroundColor: colors.inset,
+          borderRadius: 18,
+          backgroundColor: dark ? 'rgba(255,255,255,0.06)' : colors.inset,
           borderWidth: HAIR,
-          borderColor: colors.line,
+          borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
           padding: 4,
           alignSelf: 'flex-start',
           maxWidth: '100%',
@@ -132,12 +150,12 @@ export const Tabs = ({ items, value, onChange, size = 'md', style }) => {
               gap: 6,
               height: h,
               paddingHorizontal: size === 'sm' ? 12 : 14,
-              borderRadius: 10,
-              backgroundColor: on ? colors.accent : pressed ? colors.line : 'transparent',
+              borderRadius: 14,
+              backgroundColor: on ? colors.accent : pressed ? (dark ? 'rgba(255,255,255,0.10)' : colors.line) : 'transparent',
             })}
           >
             {Icon && <Icon size={15} color={fg} />}
-            <Text style={{ fontSize: size === 'sm' ? 13 : 13.5, fontWeight: '600', color: fg }}>{label}</Text>
+            <Text style={{ fontSize: size === 'sm' ? 13 : 13.5, fontWeight: on ? '700' : '600', color: fg }}>{label}</Text>
             {count != null && (
               <View
                 style={{
@@ -147,7 +165,7 @@ export const Tabs = ({ items, value, onChange, size = 'md', style }) => {
                   borderRadius: 10,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  backgroundColor: on ? 'rgba(255,255,255,0.24)' : colors.line,
+                  backgroundColor: on ? 'rgba(255,255,255,0.24)' : dark ? 'rgba(255,255,255,0.10)' : colors.line,
                 }}
               >
                 <Text style={{ fontSize: 11, fontWeight: '700', color: on ? '#FFFFFF' : colors.muted }}>{count}</Text>
@@ -216,15 +234,16 @@ export const Flash = ({ message }) => {
           flexDirection: 'row',
           alignItems: 'center',
           gap: 10,
-          borderRadius: 14,
+          borderRadius: 16,
           borderWidth: HAIR,
           borderColor: colors.okLine,
           backgroundColor: colors.okBg,
-          padding: 12,
+          paddingVertical: 12,
+          paddingHorizontal: 13,
         }}
       >
-        <CheckCircle2 size={16} color={colors.okIcon} />
-        <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 19, color: colors.okFg }}>{message}</Text>
+        <CheckCircle2 size={17} color={colors.okIcon} />
+        <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 19, fontWeight: '500', color: colors.okFg }}>{message}</Text>
       </View>
     </FadeIn>
   );
@@ -236,7 +255,7 @@ export const SemesterBar = ({ start, end, dark = false }) => {
   if (p.state === 'unknown') return null;
   return (
     <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(p.pct) }}>
-      <View style={{ height: 6, borderRadius: 999, overflow: 'hidden', backgroundColor: dark ? 'rgba(255,255,255,0.25)' : colors.track }}>
+      <View style={{ height: 8, borderRadius: 999, overflow: 'hidden', backgroundColor: dark ? 'rgba(255,255,255,0.25)' : colors.track }}>
         <View style={{ height: '100%', width: `${p.pct}%`, borderRadius: 999, backgroundColor: dark ? '#FFFFFF' : colors.accent }} />
       </View>
       <Text style={{ fontSize: 12, marginTop: 6, color: dark ? 'rgba(255,255,255,0.8)' : colors.muted }}>{p.label}</Text>

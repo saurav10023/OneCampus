@@ -1,60 +1,66 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ArrowRight, Compass } from 'lucide-react-native';
 import { useNavigate } from '@/lib/router';
-import { Button, Card } from '@/components/Ui';
+import { FadeIn } from '@/components/AuthKit';
 import { useThemeTokens } from '@/styles/darkTheme';
 
+const HAIR = StyleSheet.hairlineWidth;
+
 const NotFound = () => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const navigate = useNavigate();
+  const btnText = dark ? '#111113' : '#FFFFFF';
 
   return (
     <View style={styles.page}>
-      <Card style={styles.card}>
-        <Text style={[styles.code, { color: colors.accent }]}>404</Text>
-        <Text style={[styles.title, { color: colors.ink }]}>Page not found</Text>
-        <Text style={[styles.subtitle, { color: colors.muted }]}>
-          That page does not exist or has moved.
-        </Text>
-        <View style={styles.btnWrap}>
-          <Button onPress={() => navigate('/')}>Back home</Button>
+      <FadeIn>
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
+              borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+            },
+            dark && { borderTopColor: 'rgba(255,255,255,0.20)' },
+          ]}
+        >
+          <View style={[styles.iconWrap, { backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.inset }]}>
+            <Compass size={22} color={dark ? colors.ink : colors.accent} />
+          </View>
+
+          <Text style={[styles.code, { color: colors.ink }]}>404</Text>
+          <Text style={[styles.title, { color: colors.ink }]}>Page not found</Text>
+          <Text style={[styles.subtitle, { color: colors.muted }]}>
+            That page does not exist or has moved.
+          </Text>
+
+          <Pressable
+            onPress={() => navigate('/')}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.btn,
+              { backgroundColor: dark ? '#F4F4F5' : colors.accent, opacity: pressed ? 0.85 : 1 },
+            ]}
+          >
+            <Text style={[styles.btnText, { color: btnText }]}>Back home</Text>
+            <ArrowRight size={15} color={btnText} />
+          </Pressable>
         </View>
-      </Card>
+      </FadeIn>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  page: {
-    flex: 1,
-    maxWidth: 440,
-    width: '100%',
-    alignSelf: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 56,
-  },
-  card: {
-    padding: 28,
-    alignItems: 'center',
-  },
-  code: {
-    fontSize: 56,
-    fontWeight: '700',
-    lineHeight: 62,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: '600',
-    marginTop: 10,
-  },
-  subtitle: {
-    fontSize: 14,
-    marginTop: 6,
-    textAlign: 'center',
-  },
-  btnWrap: {
-    marginTop: 22,
-  },
+  page: { flex: 1, width: '100%', maxWidth: 440, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 32 },
+  card: { borderRadius: 14, borderWidth: HAIR, padding: 16, alignItems: 'center' },
+  iconWrap: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  code: { fontSize: 44, fontWeight: '800', letterSpacing: -1, marginTop: 8 },
+  title: { fontSize: 17, fontWeight: '700' },
+  subtitle: { fontSize: 13, marginTop: 4, textAlign: 'center' },
+  btn: { alignSelf: 'stretch', minHeight: 42, borderRadius: 10, marginTop: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  btnText: { fontSize: 14, fontWeight: '700' },
 });
 
 export default NotFound;

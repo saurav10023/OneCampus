@@ -31,71 +31,160 @@ import { useRemainingClasses } from '@/lib/useRemainingClasses';
 import {
   Alert,
   Button,
-  Card,
   Checkbox,
-  EmptyState,
   Field,
   Modal,
   PageHeader,
   PageSpinner,
-  ProgressBar,
 } from '@/components/Ui';
 import Ring from '@/components/Ring';
 import AttendancePlanner from '@/components/AttendancePlanner';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { useScroll } from '@/ScrollToTop';
+// Namespace import works with both default and named exports
+import * as GlassModule from '@/components/Glass';
+
+/* ---------- Liquid Glass tokens + helpers ---------- */
+
+const HAIR = StyleSheet.hairlineWidth;
+
+const DARK = {
+  fill: 'rgba(255,255,255,0.065)',
+  press: 'rgba(255,255,255,0.10)',
+  line: 'rgba(255,255,255,0.11)',
+  rim: 'rgba(255,255,255,0.20)',
+  tint: 'rgba(0,0,0,0.38)',
+};
+
+const flat = ({ pressed } = {}) => ({
+  backgroundColor: pressed ? DARK.press : DARK.fill,
+  borderWidth: HAIR,
+  borderColor: DARK.line,
+  borderTopColor: DARK.rim,
+});
+
+const alpha = (c, a, fallback) => {
+  const m = typeof c === 'string' && /^#([0-9a-f]{6})$/i.exec(c);
+  if (!m) return fallback;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
+
+const tinted = (color, dark, pressed) =>
+  dark
+    ? {
+        backgroundColor: alpha(color, pressed ? 0.22 : 0.14, DARK.press),
+        borderWidth: HAIR,
+        borderColor: alpha(color, 0.38, DARK.line),
+        borderTopColor: alpha(color, 0.55, DARK.rim),
+      }
+    : {
+        backgroundColor: alpha(color, pressed ? 0.14 : 0.08, '#F1F5F9'),
+        borderWidth: HAIR,
+        borderColor: alpha(color, 0.24, 'rgba(15,23,42,0.08)'),
+      };
+
+const well = (colors, dark, pressed) =>
+  dark
+    ? flat({ pressed })
+    : { backgroundColor: pressed ? colors.line : colors.inset, borderWidth: HAIR, borderColor: colors.lineSoft };
+
+const solidOf = (colors, tone) =>
+  ({ green: colors.okSolid, amber: colors.warnSolid, red: colors.badSolid, info: colors.infoSolid, brand: colors.accent }[
+    tone
+  ] || colors.muted);
+
+const GlassCard = GlassModule.default || GlassModule.GlassCard;
+
+const Panel = ({ style, children }) => {
+  const { colors, dark } = useThemeTokens();
+  const { padding, ...rest } = StyleSheet.flatten(style) || {};
+  const body = (
+    <View
+      style={[
+        { borderRadius: 22, overflow: 'hidden' },
+        !GlassCard && {
+          backgroundColor: dark ? DARK.fill : colors.surface,
+          borderWidth: HAIR,
+          borderColor: dark ? DARK.line : colors.line,
+        },
+        rest,
+        { borderRadius: 22, padding: padding ?? 0 },
+        GlassCard && { backgroundColor: dark ? DARK.tint : alpha(colors.accent, 0.025, 'transparent') },
+      ]}
+    >
+      {children}
+    </View>
+  );
+  return GlassCard ? <GlassCard radius={22}>{body}</GlassCard> : body;
+};
 
 /* ---------- small building blocks ---------- */
 
 const Pill = ({ tone = 'neutral', palette, children }) => {
+  const { colors, dark } = useThemeTokens();
   const b = palette.box[tone] || palette.box.neutral;
+  const text = palette.text[tone] || colors.body;
   return (
-    <View style={[styles.pill, { backgroundColor: b.backgroundColor, borderColor: b.borderColor }]}>
-      <Text style={[styles.pillText, { color: b.color }]}>{children}</Text>
+    <View style={[styles.pill, dark ? tinted(solidOf(colors, tone), true) : { backgroundColor: b.backgroundColor }]}>
+      <View style={[styles.pillDot, { backgroundColor: text }]} />
+      <Text style={[styles.pillText, { color: text }]}>{children}</Text>
     </View>
   );
 };
 
-// Tile grid: 2 columns for the overall card, 4 for compact subject rows. No overlaps, tiles never wrap text.
-const StatStrip = ({ items, loading, colors, cols = 2 }) => (
-  <View style={styles.statGrid}>
-    {items.map((s) => (
-      <View
-        key={s.label}
-        style={[
-          styles.statTile,
-          cols === 4 ? styles.statTile4 : styles.statTile2,
-          { backgroundColor: colors.inset, borderColor: colors.lineSoft },
-        ]}
-      >
-        <Text style={[styles.stripLabel, { color: colors.muted }]} numberOfLines={1}>
-          {s.label}
-        </Text>
-        {loading ? (
-          <View style={[styles.stripSkel, { backgroundColor: colors.lineSoft }]} />
-        ) : (
+// Thin status bar with a target marker
+const Bar = ({ value, target, color, height = 5, square }) => {
+  const { colors, dark } = useThemeTokens();
+  const clamp = (n) => `${Math.min(100, Math.max(0, Number(n) || 0))}%`;
+  const radius = square ? 0 : 999;
+  return (
+    <View style={{ height, borderRadius: radius, overflow: 'hidden', backgroundColor: dark ? DARK.line : colors.track }}>
+      <View style={{ height, borderRadius: radius, width: clamp(value), backgroundColor: color }} />
+      {target != null ? <View style={[styles.targetMark, { left: clamp(target), backgroundColor: colors.ink }]} /> : null}
+    </View>
+  );
+};
+
+// Four coloured tiles inside an expanded subject row
+const StatStrip = ({ items }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <View style={styles.statGrid}>
+      {items.map((s) => (
+        <View key={s.label} style={[styles.statTile, tinted(solidOf(colors, s.tone), dark)]}>
+          <Text style={[styles.stripLabel, { color: colors.muted }]} numberOfLines={1}>
+            {s.label}
+          </Text>
           <Text
-            style={[styles.stripVal, cols === 4 && styles.stripVal4, { color: s.color || colors.ink }]}
+            style={[styles.stripVal, { color: s.color || colors.ink }]}
             numberOfLines={1}
             adjustsFontSizeToFit
             minimumFontScale={0.7}
           >
             {s.value}
           </Text>
-        )}
-        {s.hint ? (
-          <Text style={[styles.stripHint, { color: colors.muted }]} numberOfLines={1}>
-            {s.hint}
-          </Text>
-        ) : null}
-      </View>
-    ))}
-  </View>
-);
+        </View>
+      ))}
+    </View>
+  );
+};
 
-const BtnLabel = ({ children, colors }) => (
-  <Text style={{ color: colors.ink, fontSize: 12.5, fontWeight: '600' }}>{children}</Text>
-);
+const SmallBtn = ({ icon: Icon, label, onPress, color }) => {
+  const { colors, dark } = useThemeTokens();
+  const c = color || colors.accent;
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={6}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.smallBtn, tinted(c, dark, pressed)]}
+    >
+      <Icon size={14} color={c} />
+      <Text style={[styles.smallBtnText, { color: dark ? colors.ink : c }]}>{label}</Text>
+    </Pressable>
+  );
+};
 
 /* ---------- pure helpers ---------- */
 
@@ -130,7 +219,7 @@ const criticalLine = (c) => {
 
 const Attendance = () => {
   const { setup } = useOutletContext();
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const palette = useMemo(() => getTonePalette(colors), [colors]);
   const { scrollToY } = useScroll();
   const plannerY = useRef(0);
@@ -190,11 +279,6 @@ const Attendance = () => {
 
   const overallStatus = statusOf(overall?.pct, target);
   const overallTone = STATUS_META[overallStatus].tone;
-  const overallPlan =
-    overall && overall.left != null && overall.held > 0
-      ? semesterPlan(overall.attended, overall.held, overall.left, target)
-      : null;
-
   const cards = useMemo(
     () =>
       rows.map((r) => {
@@ -287,7 +371,6 @@ const Attendance = () => {
 
   const names = critical.slice(0, 2).map((c) => c.r.name).join(', ');
   const extra = critical.length - 2;
-  const statsLoading = remaining.status === 'loading';
 
   return (
     <View style={styles.page}>
@@ -304,23 +387,23 @@ const Attendance = () => {
           accessibilityLabel="Open Attendance Planner"
           style={({ pressed }) => [
             styles.plannerBtn,
-            {
-              backgroundColor: colors.accent,
-              borderColor: colors.brandLine || colors.accent,
-              opacity: pressed ? 0.88 : 1,
-            },
+            dark
+              ? tinted(colors.accent, true, pressed)
+              : { backgroundColor: colors.accent, borderColor: colors.accent, opacity: pressed ? 0.88 : 1 },
           ]}
         >
-          <View style={styles.plannerIconBadge}>
-            <Calculator size={13} color={colors.accent} />
+          <View
+            style={[styles.plannerIconBadge, { backgroundColor: dark ? alpha(colors.accent, 0.28, DARK.press) : '#FFFFFF' }]}
+          >
+            <Calculator size={13} color={dark ? colors.ink : colors.accent} />
           </View>
-          <Text style={styles.plannerBtnText}>Attendance Planner</Text>
+          <Text style={[styles.plannerBtnText, dark && { color: colors.ink }]}>Attendance Planner</Text>
           <View style={styles.plannerTag}>
             <Sparkles size={10} color="#FDE68A" />
-            <Text style={styles.plannerTagText}>Skip guide</Text>
+            <Text style={[styles.plannerTagText, dark && { color: colors.ink }]}>Skip guide</Text>
           </View>
           <View style={styles.plannerArrow}>
-            <ArrowDown size={13} color="#FFFFFF" />
+            <ArrowDown size={13} color={dark ? colors.ink : '#FFFFFF'} />
           </View>
         </Pressable>
       </View>
@@ -336,10 +419,7 @@ const Attendance = () => {
                 : `Matched ${erpResult.subject.name} to your college record.`}
             </Text>
             {erpResult.res.changed !== false ? (
-              <Button size="sm" variant="glass" onPress={undoErp}>
-                <Undo2 size={13} color={colors.ink} />
-                <BtnLabel colors={colors}>Undo</BtnLabel>
-              </Button>
+              <SmallBtn icon={Undo2} label="Undo" onPress={undoErp} color={colors.okSolid} />
             ) : null}
           </View>
         </Alert>
@@ -347,7 +427,8 @@ const Attendance = () => {
 
       {/* ---------- overall ---------- */}
       {overall?.pct != null ? (
-        <Card style={styles.overallCard}>
+        <View style={styles.overallWrap}>
+        <Panel style={styles.overallCard}>
           <View style={styles.overallTop}>
             <Ring value={overall.pct} target={target} tone={overallTone} size={88}>
               <Text style={[styles.ringPct, { color: colors.ink }]} numberOfLines={1}>
@@ -374,36 +455,10 @@ const Attendance = () => {
           </View>
 
           <View style={styles.barWrap}>
-            <ProgressBar value={overall.pct} target={target} />
+            <Bar value={overall.pct} target={target} color={solidOf(colors, overallTone)} height={6} />
           </View>
 
-          {remaining.status !== 'error' ? (
-            <View style={styles.statsWrap}>
-              <StatStrip
-                loading={statsLoading}
-                colors={colors}
-                items={[
-                  { label: 'Classes left', value: overall.left ?? '-', hint: 'holidays excluded' },
-                  {
-                    label: 'Can skip',
-                    value: overallPlan?.canReach ? overallPlan.canSkip : '-',
-                    hint: overallPlan ? (overallPlan.canReach ? `of ${overall.left} left` : 'target out of reach') : undefined,
-                    color: overallPlan?.canReach && overallPlan.canSkip > 0 ? colors.okFg : undefined,
-                  },
-                  {
-                    label: 'Must attend',
-                    value: overallPlan?.canReach ? overallPlan.mustAttend : '-',
-                    hint: overallPlan?.canReach ? `to finish at ${target}%` : undefined,
-                  },
-                  {
-                    label: 'Likely range',
-                    value: overallPlan ? `${Math.round(overallPlan.worst)}-${Math.round(overallPlan.best)}%` : '-',
-                    hint: 'skip all to attend all',
-                  },
-                ]}
-              />
-            </View>
-          ) : (
+          {remaining.status === 'error' ? (
             <View style={styles.remWarn}>
               <AlertTriangle size={14} color={colors.warnFg} style={{ marginTop: 2 }} />
               <Text style={[styles.remWarnText, { color: colors.warnFg }]}>
@@ -411,68 +466,62 @@ const Attendance = () => {
                 {remaining.message ? ` (${remaining.message})` : ''}, so end-of-semester numbers are hidden.
               </Text>
             </View>
-          )}
+          ) : null}
 
           {critical.length > 0 ? (
-            <TouchableOpacity
-              activeOpacity={0.8}
+            <Pressable
               onPress={() => setShowCritical((v) => !v)}
-              style={[
-                styles.callout,
-                {
-                  backgroundColor: palette.box.red.backgroundColor,
-                  borderColor: palette.box.red.borderColor,
-                },
-              ]}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showCritical }}
+              style={({ pressed }) => [styles.callout, tinted(colors.badSolid, dark, pressed)]}
             >
-              <AlertTriangle size={16} color={palette.text.red} />
+              <View style={[styles.edge, { backgroundColor: colors.badSolid }]} />
+              <View style={[styles.iconTile, { backgroundColor: alpha(colors.badSolid, dark ? 0.22 : 0.16, 'transparent') }]}>
+                <AlertTriangle size={15} color={dark ? colors.badSolid : palette.text.red} />
+              </View>
               <View style={styles.flex1}>
-                <Text style={[styles.critCount, { color: palette.text.red }]} numberOfLines={1}>
+                <Text style={[styles.critCount, { color: dark ? colors.ink : palette.text.red }]} numberOfLines={1}>
                   {plural(critical.length, 'critical subject')}
                 </Text>
-                <Text style={[styles.critNames, { color: palette.text.red }]} numberOfLines={1}>
+                <Text style={[styles.critNames, { color: dark ? colors.body : palette.text.red }]} numberOfLines={1}>
                   {names}
                   {extra > 0 ? ` +${extra} more` : ''}
                 </Text>
               </View>
-              <View style={styles.reviewWrap}>
-                <Text style={[styles.reviewTxt, { color: palette.text.red }]}>
-                  {showCritical ? 'Hide' : 'Review'}
-                </Text>
-                {showCritical ? (
-                  <ChevronUp size={15} color={palette.text.red} />
-                ) : (
-                  <ChevronDown size={15} color={palette.text.red} />
-                )}
-              </View>
-            </TouchableOpacity>
+              <Text style={[styles.reviewTxt, { color: palette.text.red }]}>{showCritical ? 'Hide' : 'Review'}</Text>
+              {showCritical ? (
+                <ChevronUp size={15} color={palette.text.red} />
+              ) : (
+                <ChevronDown size={15} color={palette.text.red} />
+              )}
+            </Pressable>
           ) : cards.length > 0 ? (
-            <View
-              style={[
-                styles.callout,
-                {
-                  backgroundColor: palette.box.green.backgroundColor,
-                  borderColor: palette.box.green.borderColor,
-                },
-              ]}
-            >
-              <CheckCircle2 size={16} color={palette.text.green} />
-              <Text style={[styles.allGoodText, { color: palette.text.green }]}>All subjects are on track</Text>
+            <View style={[styles.callout, tinted(colors.okSolid, dark)]}>
+              <View style={[styles.edge, { backgroundColor: colors.okSolid }]} />
+              <View style={[styles.iconTile, { backgroundColor: alpha(colors.okSolid, dark ? 0.22 : 0.16, 'transparent') }]}>
+                <CheckCircle2 size={15} color={dark ? colors.okSolid : palette.text.green} />
+              </View>
+              <Text style={[styles.allGoodText, { color: dark ? colors.ink : palette.text.green }]}>
+                All subjects are on track
+              </Text>
             </View>
           ) : null}
-        </Card>
+        </Panel>
+        </View>
       ) : null}
 
       {/* ---------- critical list ---------- */}
       {showCritical && critical.length > 0 ? (
-        <Card style={styles.critCard}>
+        <View style={styles.critWrap}>
+        <Panel style={styles.critCard}>
           <View style={styles.critHead}>
             <Text style={[styles.overallTitle, { color: colors.ink }]}>Critical subjects</Text>
             <Text style={[styles.critSub, { color: colors.muted }]}>Lowest first</Text>
           </View>
           <View style={styles.critList}>
             {critical.map((c) => (
-              <View key={c.key} style={[styles.critItem, { backgroundColor: colors.inset }]}>
+              <View key={c.key} style={[styles.critItem, dark ? flat() : tinted(colors.badSolid, false)]}>
+                <View style={[styles.edge, { backgroundColor: colors.badSolid }]} />
                 <View style={styles.rowCenter}>
                   {c.r.color ? <View style={[styles.dot, { backgroundColor: c.r.color }]} /> : null}
                   <Text style={[styles.critItemName, { color: colors.ink }]} numberOfLines={1}>
@@ -485,30 +534,32 @@ const Attendance = () => {
                 <Text style={[styles.critItemDesc, { color: colors.muted }]}>{criticalLine(c)}</Text>
                 {c.r.id ? (
                   <View style={styles.critBtn}>
-                    <Button size="sm" variant="glass" onPress={() => planSubject(c.r.id)}>
-                      <Calculator size={13} color={colors.ink} />
-                      <BtnLabel colors={colors}>Open in planner</BtnLabel>
-                    </Button>
+                    <SmallBtn icon={Calculator} label="Open in planner" onPress={() => planSubject(c.r.id)} />
                   </View>
                 ) : null}
               </View>
             ))}
           </View>
-        </Card>
+        </Panel>
+        </View>
       ) : null}
 
       {/* ---------- subjects ---------- */}
       {rows.length === 0 ? (
-        <EmptyState
-          icon={Calculator}
-          title="Nothing to show yet"
-          text="Add subjects and weekly classes, then mark attendance from your dashboard."
-        />
+        <View style={[styles.emptyBox, well(colors, dark)]}>
+          <View style={[styles.iconTile, { backgroundColor: alpha(colors.accent, dark ? 0.22 : 0.12, colors.brandBg) }]}>
+            <Calculator size={16} color={colors.accent} />
+          </View>
+          <Text style={[styles.emptyTitle, { color: colors.ink }]}>Nothing to show yet</Text>
+          <Text style={[styles.emptySub, { color: colors.muted }]}>
+            Add subjects and weekly classes, then mark attendance from your dashboard.
+          </Text>
+        </View>
       ) : (
         <View style={styles.listGap}>
           <View style={styles.filterRow}>
             {rows.length > 1 ? (
-              <View style={[styles.segment, { backgroundColor: colors.inset, borderColor: colors.line }]}>
+              <View style={[styles.segment, well(colors, dark)]}>
                 {[
                   { k: 'all', l: `All ${rows.length}` },
                   ...(critical.length > 0 ? [{ k: 'critical', l: `Critical ${critical.length}` }] : []),
@@ -519,9 +570,15 @@ const Attendance = () => {
                       key={k}
                       onPress={() => setFilter(k)}
                       activeOpacity={0.75}
-                      style={[styles.segBtn, on ? { backgroundColor: colors.accent } : null]}
+                      style={[
+                        styles.segBtn,
+                        on &&
+                          (dark
+                            ? tinted(k === 'critical' ? colors.badSolid : colors.accent, true)
+                            : { backgroundColor: k === 'critical' ? colors.badSolid : colors.accent }),
+                      ]}
                     >
-                      <Text style={[styles.segText, { color: on ? '#FFFFFF' : colors.body }]}>{l}</Text>
+                      <Text style={[styles.segText, { color: on ? (dark ? colors.ink : '#FFFFFF') : colors.body }]}>{l}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -530,13 +587,13 @@ const Attendance = () => {
               <View />
             )}
             {visible.length > 1 ? (
-              <TouchableOpacity onPress={toggleAll} style={styles.expandAllBtn} activeOpacity={0.7}>
+              <TouchableOpacity onPress={toggleAll} style={[styles.expandAllBtn, tinted(colors.accent, dark)]} activeOpacity={0.7}>
                 {allOpen ? (
-                  <ChevronsDownUp size={15} color={colors.body} />
+                  <ChevronsDownUp size={14} color={colors.accent} />
                 ) : (
-                  <ChevronsUpDown size={15} color={colors.body} />
+                  <ChevronsUpDown size={14} color={colors.accent} />
                 )}
-                <Text style={[styles.expandAllText, { color: colors.body }]}>
+                <Text style={[styles.expandAllText, { color: dark ? colors.ink : colors.accent }]}>
                   {allOpen ? 'Collapse' : 'Expand'}
                 </Text>
               </TouchableOpacity>
@@ -544,29 +601,38 @@ const Attendance = () => {
           </View>
 
           {visible.length === 0 ? (
-            <Card style={styles.emptyFilter}>
+            <View style={[styles.emptyBox, well(colors, dark)]}>
               <Text style={[styles.emptyTitle, { color: colors.ink }]}>Every subject is on track</Text>
               <Text style={[styles.emptySub, { color: colors.muted }]}>
                 Nothing is below target or out of reach.
               </Text>
-            </Card>
+            </View>
           ) : (
-            <View style={styles.listGap}>
+            <View style={styles.subjList}>
               {visible.map(({ key, r, t, status, plan, critical: isCritical }) => {
                 const meta = STATUS_META[status];
                 const info = shortInfo(r, plan);
                 const line = leftLine(r.left, plan);
                 const isOpen = openIds.has(key);
+                const tone = r.held > 0 ? meta.tone : 'neutral';
+                const solid = isCritical ? colors.badSolid : solidOf(colors, tone);
+                const pctText = r.pct == null ? '-' : `${r.pct}%`;
 
                 return (
-                  <Card
+                  <View
                     key={key}
                     style={[
                       styles.subjCard,
-                      isCritical ? { borderLeftWidth: 3, borderLeftColor: colors.badSolid } : null,
+                      isCritical ? tinted(colors.badSolid, dark) : dark ? flat() : tinted(solid, false),
                     ]}
                   >
-                    <TouchableOpacity onPress={() => toggle(key)} activeOpacity={0.7} style={styles.subjTrigger}>
+                    <Pressable
+                      onPress={() => toggle(key)}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: isOpen }}
+                      accessibilityLabel={`${r.name}, ${pctText}, ${meta.label}. ${info.text}`}
+                      style={({ pressed }) => [styles.subjTrigger, pressed && { backgroundColor: alpha(solid, 0.1, DARK.press) }]}
+                    >
                       <View style={styles.flex1}>
                         <View style={styles.rowCenter}>
                           {r.color ? <View style={[styles.subjDot, { backgroundColor: r.color }]} /> : null}
@@ -582,46 +648,38 @@ const Attendance = () => {
                           {r.code ? ` · ${r.code}` : ''}
                         </Text>
                       </View>
-                      <View style={styles.subjRight}>
-                        <Text style={[styles.subjPct, { color: palette.text[meta.tone] }]}>
-                          {r.pct == null ? '-' : `${r.pct}%`}
-                        </Text>
+                      <View style={[styles.pctChip, tinted(solid, dark)]}>
+                        <Text style={[styles.subjPct, { color: palette.text[tone] || colors.body }]}>{pctText}</Text>
+                      </View>
+                      {isOpen ? (
+                        <ChevronUp size={15} color={colors.muted} />
+                      ) : (
+                        <ChevronDown size={15} color={colors.muted} />
+                      )}
+                    </Pressable>
+
+                    {!isOpen ? (
+                      <Bar value={r.pct} target={t} color={solid} height={3} square />
+                    ) : (
+                      <View style={[styles.expandedBody, { borderTopColor: dark ? DARK.line : colors.lineSoft }]}>
                         {r.held > 0 ? (
                           <Pill tone={meta.tone} palette={palette}>
                             {meta.label}
                           </Pill>
                         ) : null}
-                      </View>
-                      {isOpen ? (
-                        <ChevronUp size={16} color={colors.muted} />
-                      ) : (
-                        <ChevronDown size={16} color={colors.muted} />
-                      )}
-                    </TouchableOpacity>
-
-                    {!isOpen ? (
-                      <View style={styles.collapsedBar}>
-                        <ProgressBar value={r.pct || 0} target={t} />
-                      </View>
-                    ) : (
-                      <View style={[styles.expandedBody, { borderTopColor: colors.lineSoft }]}>
-                        <ProgressBar value={r.pct || 0} target={t} />
-                        <View style={{ marginTop: 10 }}>
-                          <StatStrip
-                            cols={4}
-                            colors={colors}
-                            items={[
-                              { label: 'Attended', value: `${r.attended}/${r.held}` },
-                              { label: 'Target', value: `${t}%` },
-                              { label: 'Left', value: r.left ?? '-' },
-                              plan?.canReach && r.left > 0
-                                ? plan.canSkip > 0
-                                  ? { label: 'Can skip', value: plan.canSkip, color: colors.okFg }
-                                  : { label: 'Must attend', value: plan.mustAttend }
-                                : { label: 'Best', value: plan ? `${Math.round(plan.best)}%` : '-' },
-                            ]}
-                          />
-                        </View>
+                        <Bar value={r.pct} target={t} color={solid} />
+                        <StatStrip
+                          items={[
+                            { label: 'Attended', tone: 'brand', value: `${r.attended}/${r.held}` },
+                            { label: 'Target', tone: 'info', value: `${t}%` },
+                            { label: 'Left', tone: 'brand', value: r.left ?? '-' },
+                            plan?.canReach && r.left > 0
+                              ? plan.canSkip > 0
+                                ? { label: 'Can skip', tone: 'green', value: plan.canSkip, color: colors.okFg }
+                                : { label: 'Must attend', tone: 'amber', value: plan.mustAttend, color: colors.warnFg }
+                              : { label: 'Best', tone: 'info', value: plan ? `${Math.round(plan.best)}%` : '-' },
+                          ]}
+                        />
 
                         {line ? (
                           <View style={styles.lineRow}>
@@ -632,19 +690,13 @@ const Attendance = () => {
 
                         {r.id ? (
                           <View style={styles.subjActions}>
-                            <Button size="sm" variant="glass" onPress={() => planSubject(r.id)}>
-                              <Calculator size={14} color={colors.ink} />
-                              <BtnLabel colors={colors}>Plan</BtnLabel>
-                            </Button>
-                            <Button size="sm" variant="glass" onPress={() => openErp(r)}>
-                              <RefreshCw size={14} color={colors.ink} />
-                              <BtnLabel colors={colors}>Match ERP</BtnLabel>
-                            </Button>
+                            <SmallBtn icon={Calculator} label="Plan" onPress={() => planSubject(r.id)} />
+                            <SmallBtn icon={RefreshCw} label="Match ERP" onPress={() => openErp(r)} color={colors.infoSolid} />
                           </View>
                         ) : null}
                       </View>
                     )}
-                  </Card>
+                  </View>
                 );
               })}
             </View>
@@ -711,6 +763,17 @@ const Attendance = () => {
 };
 
 const styles = StyleSheet.create({
+  overallWrap: { marginBottom: 10 },
+  critWrap: { marginBottom: 10 },
+  edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
+  iconTile: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  pillDot: { width: 6, height: 6, borderRadius: 999 },
+  targetMark: { position: 'absolute', top: 0, bottom: 0, width: 2, opacity: 0.55 },
+  smallBtn: { minHeight: 32, borderRadius: 10, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  smallBtnText: { fontSize: 12.5, fontWeight: '600' },
+  emptyBox: { borderRadius: 14, padding: 18, alignItems: 'center', gap: 6 },
+  subjList: { gap: 5 },
+  pctChip: { minWidth: 52, height: 24, borderRadius: 999, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   page: { width: '100%', maxWidth: 960, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 12 },
   flex1: { flex: 1, minWidth: 0 },
   gapB: { marginBottom: 10 },
@@ -721,7 +784,7 @@ const styles = StyleSheet.create({
   erpResText: { flex: 1, fontSize: 13, fontWeight: '500' },
 
   overallTitle: { fontSize: 15.5, fontWeight: '700' },
-  overallCard: { padding: 16, marginBottom: 12 },
+  overallCard: { padding: 14 },
   overallTop: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   ringPct: { fontSize: 20, fontWeight: '800', textAlign: 'center' },
   overallInfo: { flex: 1, minWidth: 0, gap: 4 },
@@ -731,44 +794,29 @@ const styles = StyleSheet.create({
   pillRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
   targetTxt: { flexShrink: 1, fontSize: 12.5, fontWeight: '500' },
   barWrap: { marginTop: 14 },
-  statsWrap: { marginTop: 14 },
 
-  pill: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, borderWidth: 1, alignSelf: 'flex-start' },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 22, paddingHorizontal: 9, borderRadius: 999, alignSelf: 'flex-start' },
   pillText: { fontSize: 11, fontWeight: '700' },
 
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8 },
-  statTile: { borderRadius: 12, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10, minWidth: 0 },
-  statTile2: { width: '48.5%' },
-  statTile4: { width: '23.5%', paddingHorizontal: 7, paddingVertical: 8 },
+  statTile: { width: '23.5%', borderRadius: 12, paddingHorizontal: 7, paddingVertical: 6, minWidth: 0 },
   stripLabel: { fontSize: 11, fontWeight: '500' },
-  stripVal: { fontSize: 20, fontWeight: '800', marginTop: 3 },
-  stripVal4: { fontSize: 15, marginTop: 2 },
-  stripSkel: { height: 20, width: 40, borderRadius: 6, marginTop: 4 },
-  stripHint: { fontSize: 10.5, marginTop: 2 },
+  stripVal: { fontSize: 15, fontWeight: '800', marginTop: 2 },
 
   remWarn: { flexDirection: 'row', alignItems: 'flex-start', gap: 7, marginTop: 10 },
   remWarnText: { flex: 1, fontSize: 12, lineHeight: 17 },
 
-  callout: {
-    marginTop: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
+  callout: { marginTop: 10, borderRadius: 14, overflow: 'hidden', paddingLeft: 12, paddingRight: 11, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', gap: 8 },
   critCount: { fontSize: 13, fontWeight: '700' },
   critNames: { fontSize: 12, marginTop: 1 },
   reviewTxt: { fontSize: 12.5, fontWeight: '700' },
   allGoodText: { fontSize: 13, fontWeight: '600' },
 
-  critCard: { padding: 14, marginBottom: 10 },
+  critCard: { padding: 14 },
   critHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   critSub: { fontSize: 11.5 },
   critList: { marginTop: 10, gap: 7 },
-  critItem: { borderRadius: 12, padding: 10 },
+  critItem: { borderRadius: 14, overflow: 'hidden', paddingVertical: 10, paddingLeft: 13, paddingRight: 10 },
   dot: { width: 8, height: 8, borderRadius: 999 },
   critItemName: { flex: 1, fontSize: 14, fontWeight: '600' },
   critItemPct: { fontSize: 14, fontWeight: '700' },
@@ -776,28 +824,25 @@ const styles = StyleSheet.create({
   critBtn: { marginTop: 7, alignSelf: 'flex-start' },
 
   filterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  segment: { flexDirection: 'row', borderRadius: 999, borderWidth: 1, padding: 3, gap: 2 },
+  segment: { flexDirection: 'row', borderRadius: 999, padding: 3, gap: 2 },
   segBtn: { height: 28, paddingHorizontal: 12, borderRadius: 999, justifyContent: 'center' },
   segText: { fontSize: 12.5, fontWeight: '600' },
-  expandAllBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 6 },
+  expandAllBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 10, minHeight: 32, paddingHorizontal: 11 },
   expandAllText: { fontSize: 12.5, fontWeight: '600' },
 
-  emptyFilter: { padding: 18, alignItems: 'center' },
   emptyTitle: { fontSize: 14.5, fontWeight: '700' },
-  emptySub: { fontSize: 13, marginTop: 3 },
+  emptySub: { fontSize: 12.5, textAlign: 'center' },
 
-  subjCard: { padding: 0, overflow: 'hidden' },
-  subjTrigger: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
-  subjDot: { width: 8, height: 8, borderRadius: 999 },
-  subjName: { flex: 1, fontSize: 14.5, fontWeight: '600' },
-  subjSub: { fontSize: 12, marginTop: 2 },
-  subjRight: { alignItems: 'flex-end', gap: 3 },
-  subjPct: { fontSize: 17, fontWeight: '700' },
-  collapsedBar: { paddingHorizontal: 12, paddingBottom: 10 },
-  expandedBody: { borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 12 },
-  lineRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 10 },
+  subjCard: { borderRadius: 14, overflow: 'hidden' },
+  subjTrigger: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11, paddingVertical: 6 },
+  subjDot: { width: 7, height: 7, borderRadius: 999 },
+  subjName: { flex: 1, fontSize: 13.5, lineHeight: 17, fontWeight: '600' },
+  subjSub: { fontSize: 11, lineHeight: 14 },
+  subjPct: { fontSize: 13, fontWeight: '800' },
+  expandedBody: { borderTopWidth: HAIR, paddingHorizontal: 11, paddingTop: 9, paddingBottom: 11, gap: 9 },
+  lineRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   lineText: { flex: 1, fontSize: 12.5, lineHeight: 17 },
-  subjActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  subjActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 
   plannerJumpRow: {
     flexDirection: 'row',
@@ -816,14 +861,7 @@ const styles = StyleSheet.create({
     paddingRight: 7,
     paddingVertical: 4,
   },
-  plannerIconBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  plannerIconBadge: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   plannerBtnText: {
     color: '#FFFFFF',
     fontSize: 13,

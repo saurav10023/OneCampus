@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   Archive,
-  CalendarClock,
   CalendarPlus,
   ChevronDown,
   ChevronUp,
@@ -14,23 +13,15 @@ import {
   Plus,
   RotateCcw,
   Scale,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react-native';
 import { rulesApi, subjectsApi, extraApi, errMsg } from '@/api/endpoints';
 import { WEEKDAYS } from '@/lib/dates';
-import { Alert, Badge, Button, Card, EmptyState, Field, PageSpinner } from '@/components/Ui';
-import {
-  FormLabel,
-  FormModal,
-  IconBtn,
-  shortOf,
-  useNoteDialog,
-} from '@/components/FormKit';
+import { Alert, Field, PageSpinner } from '@/components/Ui';
+import { FormLabel, FormModal, shortOf, useNoteDialog } from '@/components/FormKit';
 import { useThemeTokens } from '@/styles/darkTheme';
-import { toneFor } from '@/styles/tones';
-import { Tabs } from '@/components/Ux';
+import { FadeIn, Tabs } from '@/components/Ux';
 import BitAddClasses from '@/components/BitAddClasses';
 
 const CLASS_TYPES = ['lecture', 'lab', 'tutorial'];
@@ -66,115 +57,176 @@ const durOf = (r) => Math.max(0, toMin(r.endTime) - toMin(r.startTime));
 const fmtDur = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`);
 const day3 = (d) => WEEKDAYS[d]?.slice(0, 3) || '';
 
-const Stat = ({ icon: Icon, label, value, sub, colors }) => (
-  <View style={[styles.statBox, { backgroundColor: colors.inset }]}>
-    <View style={styles.statTop}>
-      <Icon size={13} color={colors.muted} />
-      <Text style={[styles.statLabel, { color: colors.muted }]} numberOfLines={1}>
-        {label}
-      </Text>
-    </View>
-    <Text style={[styles.statValue, { color: colors.ink }]} numberOfLines={1}>
-      {value}
-    </Text>
-    {sub ? (
-      <Text style={[styles.statSub, { color: colors.muted }]} numberOfLines={1}>
-        {sub}
-      </Text>
-    ) : null}
-  </View>
-);
+/* ---------- glass helpers (same as Subjects) ---------- */
 
-const Dot = ({ color }) => (
-  <View style={[styles.dot, { backgroundColor: color || '#4F46E5' }]} />
-);
+const HAIR = StyleSheet.hairlineWidth;
+const LINE = 'rgba(255,255,255,0.11)';
+const SOLID = '#F4F4F5';
+const ON_SOLID = '#111113';
 
-const Seg = ({ value, onChange, items, colors }) => (
-  <View
-    style={[
-      styles.segWrap,
-      { backgroundColor: colors.inset, borderColor: colors.line },
-    ]}
-  >
-    {items.map((it) => {
-      const on = value === it.key;
-      return (
-        <TouchableOpacity
-          key={it.key}
-          onPress={() => onChange(it.key)}
-          activeOpacity={0.75}
-          style={[styles.segBtn, on ? { backgroundColor: colors.accent } : null]}
-        >
-          <Text style={[styles.segText, { color: on ? '#FFFFFF' : colors.body }]}>
-            {it.label}
-          </Text>
-        </TouchableOpacity>
-      );
-    })}
-  </View>
-);
+const surface = (colors, dark, pressed) => ({
+  borderWidth: HAIR,
+  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
+  borderColor: dark ? LINE : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+});
 
-const Row = ({ r, subj, lead, readOnly, isNow, onEdit, onToggle, onDelete, colors }) => {
-  const off = r.isActive === false;
-  const meta = [r.room, r.professor, r.attendanceUnits > 1 && `${r.attendanceUnits} units`].filter(
-    Boolean
-  );
-  const nowTone = toneFor(colors, 'brand');
+const alpha = (c, a, fallback) => {
+  if (!/^#[0-9a-f]{6}$/i.test(c || '')) return fallback;
+  const n = parseInt(c.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+};
 
+const tinted = (color, dark) => ({
+  borderWidth: HAIR,
+  backgroundColor: alpha(color, dark ? 0.14 : 0.08, '#F1F5F9'),
+  borderColor: alpha(color, dark ? 0.38 : 0.24, 'rgba(15,23,42,0.08)'),
+});
+
+/* ---------- small building blocks ---------- */
+
+const Pill = ({ tone = 'neutral', children }) => {
+  const { colors, dark } = useThemeTokens();
+  const status = { green: colors.okSolid, amber: colors.warnSolid, red: colors.badSolid, brand: colors.accent }[tone];
+  const text = status && !(tone === 'brand' && dark) ? status : dark ? colors.ink : colors.body;
+  const look = status ? tinted(status, dark) : dark ? surface(colors, true) : { backgroundColor: colors.inset };
   return (
-    <View
-      style={[
-        styles.ruleRow,
-        isNow
-          ? { backgroundColor: nowTone.bg, borderColor: nowTone.bd }
-          : { backgroundColor: colors.inset, borderColor: 'transparent' },
-        off ? { opacity: 0.6 } : null,
+    <View style={[styles.pill, look]}>
+      <Text style={[styles.pillText, { color: text }]}>{children}</Text>
+    </View>
+  );
+};
+
+const IconBtn = ({ label, onPress, children }) => (
+  <Pressable
+    onPress={onPress}
+    hitSlop={4}
+    accessibilityRole="button"
+    accessibilityLabel={label}
+    style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.55 }]}
+  >
+    {children}
+  </Pressable>
+);
+
+const Btn = ({ icon: Icon, label, onPress, disabled, primary, style }) => {
+  const { colors, dark } = useThemeTokens();
+  const fg = !primary ? colors.ink : dark ? ON_SOLID : '#FFFFFF';
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={6}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.btn,
+        primary
+          ? { backgroundColor: dark ? SOLID : colors.accent, opacity: pressed ? 0.88 : 1 }
+          : surface(colors, dark, pressed),
+        disabled && { opacity: 0.5 },
+        style,
       ]}
     >
+      {Icon ? <Icon size={14} color={fg} /> : null}
+      <Text style={[styles.btnText, { color: fg }]}>{label}</Text>
+    </Pressable>
+  );
+};
+
+const Notice = ({ icon: Icon, title, text }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <FadeIn>
+      <View style={[styles.emptyBox, surface(colors, dark)]}>
+        <View style={[styles.iconTile, { backgroundColor: dark ? 'rgba(255,255,255,0.08)' : alpha(colors.accent, 0.12, colors.brandBg) }]}>
+          <Icon size={15} color={dark ? colors.ink : colors.accent} />
+        </View>
+        <Text style={[styles.itemName, { color: colors.ink }]}>{title}</Text>
+        <Text style={[styles.meta, styles.center, { color: colors.muted }]}>{text}</Text>
+      </View>
+    </FadeIn>
+  );
+};
+
+const Dot = ({ color }) => <View style={[styles.dot, { backgroundColor: color || '#6366F1' }]} />;
+
+const Seg = ({ value, onChange, items }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <View style={[styles.segWrap, surface(colors, dark)]}>
+      {items.map((it) => {
+        const on = value === it.key;
+        return (
+          <Pressable
+            key={it.key}
+            onPress={() => onChange(it.key)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            style={[styles.segBtn, on && { backgroundColor: dark ? SOLID : colors.accent }]}
+          >
+            <Text style={[styles.btnText, { color: on ? (dark ? ON_SOLID : '#FFFFFF') : colors.body }]}>
+              {it.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+};
+
+/* ---------- class row ---------- */
+
+const Row = ({ r, subj, lead, readOnly, isNow, onEdit, onToggle, onDelete }) => {
+  const { colors, dark } = useThemeTokens();
+  const off = r.isActive === false;
+  const meta = [fmtDur(durOf(r)), r.room, r.professor, r.attendanceUnits > 1 && `${r.attendanceUnits} units`]
+    .filter(Boolean)
+    .join(' · ');
+
+  const look = isNow
+    ? tinted(colors.accent, dark)
+    : {
+        borderWidth: HAIR,
+        backgroundColor: dark ? 'rgba(255,255,255,0.045)' : colors.inset,
+        borderColor: dark ? 'rgba(255,255,255,0.08)' : 'transparent',
+      };
+
+  return (
+    <View style={[styles.ruleRow, look, off ? { opacity: 0.6 } : null]}>
       <View style={styles.ruleTime}>
         <Text style={[styles.ruleStart, { color: colors.ink }]}>{r.startTime}</Text>
         <Text style={[styles.ruleEnd, { color: colors.muted }]}>{r.endTime}</Text>
       </View>
-      <View style={[styles.ruleSep, { backgroundColor: colors.line }]} />
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View style={[styles.ruleSep, { backgroundColor: dark ? LINE : colors.line }]} />
+      <View style={styles.flex1}>
         <View style={styles.ruleTitleRow}>
-          {lead === 'subject' ? (
-            <>
-              <Dot color={subj.color} />
-              <Text style={[styles.ruleTitle, { color: colors.ink }]} numberOfLines={1}>
-                {subj.name}
-              </Text>
-            </>
-          ) : (
-            <Text style={[styles.ruleTitle, { color: colors.ink }]} numberOfLines={1}>
-              {WEEKDAYS[r.weekday]}
-            </Text>
-          )}
-          {r.classType ? <Badge>{r.classType}</Badge> : null}
-          {isNow ? <Badge tone="green">Now</Badge> : null}
-          {r.origin === 'official' ? <Badge tone="brand">Official</Badge> : null}
-          {off ? <Badge tone="amber">Archived</Badge> : null}
+          {lead === 'subject' ? <Dot color={subj.color} /> : null}
+          <Text style={[styles.ruleTitle, { color: colors.ink }]} numberOfLines={1}>
+            {lead === 'subject' ? subj.name : WEEKDAYS[r.weekday]}
+          </Text>
+          {r.classType ? <Pill>{r.classType}</Pill> : null}
+          {isNow ? <Pill tone="green">Now</Pill> : null}
+          {r.origin === 'official' ? <Pill tone="brand">Official</Pill> : null}
+          {off ? <Pill tone="amber">Archived</Pill> : null}
         </View>
-        <Text style={[styles.ruleMeta, { color: colors.muted }]}>
-          {[fmtDur(durOf(r)), ...meta].join(' · ')}
-        </Text>
+        {meta ? (
+          <Text style={[styles.meta, { color: colors.muted, marginTop: 1 }]} numberOfLines={1}>
+            {meta}
+          </Text>
+        ) : null}
       </View>
       {!readOnly ? (
         <View style={styles.rowActions}>
           {!off ? (
             <IconBtn label="Edit class" onPress={() => onEdit(r)}>
-              <Pencil size={16} color={colors.muted} />
+              <Pencil size={15} color={colors.muted} />
             </IconBtn>
           ) : null}
           <IconBtn label={off ? 'Restore class' : 'Archive class'} onPress={() => onToggle(r)}>
-            {off ? (
-              <RotateCcw size={16} color={colors.muted} />
-            ) : (
-              <Archive size={16} color={colors.muted} />
-            )}
+            {off ? <RotateCcw size={15} color={colors.muted} /> : <Archive size={15} color={colors.muted} />}
           </IconBtn>
-          <IconBtn label="Delete class" danger onPress={() => onDelete(r)}>
-            <Trash2 size={16} color={colors.badFg} />
+          <IconBtn label="Delete class" onPress={() => onDelete(r)}>
+            <Trash2 size={15} color={colors.badFg} />
           </IconBtn>
         </View>
       ) : null}
@@ -182,96 +234,103 @@ const Row = ({ r, subj, lead, readOnly, isNow, onEdit, onToggle, onDelete, color
   );
 };
 
-const Group = ({ title, dot, today, count, hours, badges, open, onToggle, children, colors }) => (
-  <Card style={styles.groupCard}>
-    <TouchableOpacity
-      onPress={onToggle}
-      activeOpacity={0.75}
-      style={styles.groupTrigger}
-    >
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <View style={styles.groupTitleRow}>
-          {dot !== undefined ? <Dot color={dot} /> : null}
-          <Text style={[styles.groupTitle, { color: colors.ink }]}>{title}</Text>
-          {today ? <Badge tone="green">Today</Badge> : null}
-          <Text style={[styles.groupCount, { color: colors.muted }]}>
-            {count} class{count === 1 ? '' : 'es'}
-            {hours > 0 ? ` · ${fmtDur(hours)}` : ''}
-          </Text>
-        </View>
-        {badges?.length > 0 ? (
-          <View style={styles.groupBadges}>
-            {badges.slice(0, 6).map((x) => (
-              <Badge key={x} tone="brand">
-                {x}
-              </Badge>
-            ))}
-            {badges.length > 6 ? <Badge>+{badges.length - 6}</Badge> : null}
-          </View>
-        ) : null}
-      </View>
-      {open ? (
-        <ChevronUp size={18} color={colors.muted} />
-      ) : (
-        <ChevronDown size={18} color={colors.muted} />
-      )}
-    </TouchableOpacity>
-    {open ? (
-      <View style={[styles.groupBody, { borderTopColor: colors.lineSoft }]}>
-        {children}
-      </View>
-    ) : null}
-  </Card>
-);
+/* ---------- group (day / subject) ---------- */
 
-const ExtraCard = ({ a, subj, readOnly, onEdit, onRemove, colors }) => {
+const Group = ({ title, dot, today, count, hours, badges, open, onToggle, children }) => {
+  const { colors, dark } = useThemeTokens();
+  const Chevron = open ? ChevronUp : ChevronDown;
+  return (
+    <View style={[styles.groupCard, surface(colors, dark)]}>
+      {dot !== undefined ? <View style={[styles.edge, { backgroundColor: dot }]} /> : null}
+      <Pressable
+        onPress={onToggle}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        style={({ pressed }) => [styles.groupTrigger, pressed && { opacity: 0.7 }]}
+      >
+        <View style={styles.flex1}>
+          <View style={styles.groupTitleRow}>
+            <Text style={[styles.groupTitle, { color: colors.ink }]} numberOfLines={1}>
+              {title}
+            </Text>
+            {today ? <Pill tone="green">Today</Pill> : null}
+            <Text style={[styles.meta, { color: colors.muted }]}>
+              {count} · {hours > 0 ? fmtDur(hours) : '0m'}
+            </Text>
+          </View>
+          {!open && badges?.length > 0 ? (
+            <View style={styles.groupBadges}>
+              {badges.slice(0, 6).map((x) => (
+                <Pill key={x} tone="brand">
+                  {x}
+                </Pill>
+              ))}
+              {badges.length > 6 ? <Pill>+{badges.length - 6}</Pill> : null}
+            </View>
+          ) : null}
+        </View>
+        <Chevron size={16} color={colors.muted} />
+      </Pressable>
+      {open ? (
+        <View style={[styles.groupBody, { borderTopColor: dark ? LINE : colors.line }]}>{children}</View>
+      ) : null}
+    </View>
+  );
+};
+
+/* ---------- extra classes card ---------- */
+
+const ExtraCard = ({ a, subj, readOnly, onEdit, onRemove }) => {
+  const { colors, dark } = useThemeTokens();
   const total = a.totalCount ?? (a.attendedCount || 0) + (a.missedCount || 0);
   const pct = total > 0 ? Math.round(((a.attendedCount || 0) / total) * 100) : null;
   return (
-    <View style={[styles.extraCard, { backgroundColor: colors.inset }]}>
+    <View style={[styles.extraCard, surface(colors, dark)]}>
+      <View style={[styles.edge, { backgroundColor: subj.color || colors.accent }]} />
       <View style={styles.extraTop}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <View style={styles.extraTitleRow}>
-            <Dot color={subj.color} />
-            <Text style={[styles.extraTitle, { color: colors.ink }]}>{subj.name}</Text>
-          </View>
-          <Text style={[styles.extraSub, { color: colors.muted }]}>
+        <View style={styles.flex1}>
+          <Text style={[styles.itemName, { color: colors.ink }]} numberOfLines={1}>
+            {subj.name}
+          </Text>
+          <Text style={[styles.meta, { color: colors.muted }]}>
             {a.attendedCount ?? 0} attended · {a.missedCount ?? 0} missed · {total} total
           </Text>
         </View>
+        {pct != null ? <Text style={[styles.extraPct, { color: colors.ink }]}>{pct}%</Text> : null}
         {!readOnly ? (
           <View style={styles.rowActions}>
             <IconBtn label="Edit extra classes" onPress={() => onEdit(a)}>
-              <Pencil size={16} color={colors.muted} />
+              <Pencil size={15} color={colors.muted} />
             </IconBtn>
-            <IconBtn label="Remove extra classes" danger onPress={() => onRemove(a)}>
-              <Trash2 size={16} color={colors.badFg} />
+            <IconBtn label="Remove extra classes" onPress={() => onRemove(a)}>
+              <Trash2 size={15} color={colors.badFg} />
             </IconBtn>
           </View>
         ) : null}
       </View>
       {pct != null ? (
-        <View style={styles.extraBarRow}>
-          <View style={[styles.extraTrack, { backgroundColor: colors.line }]}>
-            <View
-              style={[
-                styles.extraFill,
-                { backgroundColor: colors.accent, width: `${pct}%` },
-              ]}
-            />
-          </View>
-          <Text style={[styles.extraPct, { color: colors.ink }]}>{pct}%</Text>
+        <View style={[styles.extraTrack, { backgroundColor: dark ? 'rgba(255,255,255,0.1)' : colors.line }]}>
+          <View
+            style={[
+              styles.extraFill,
+              { backgroundColor: subj.color || (dark ? SOLID : colors.accent), width: `${pct}%` },
+            ]}
+          />
         </View>
       ) : null}
       {a.note ? (
-        <Text style={[styles.extraNote, { color: colors.muted }]}>{a.note}</Text>
+        <Text style={[styles.meta, { color: colors.muted, marginTop: 6 }]} numberOfLines={2}>
+          {a.note}
+        </Text>
       ) : null}
     </View>
   );
 };
 
+/* ---------- tab ---------- */
+
 const ClassesTab = ({ setupId, setup, readOnly }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const [rules, setRules] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [extras, setExtras] = useState([]);
@@ -744,7 +803,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         return {
           key: id,
           title: s.name,
-          dot: s.color || '#4F46E5',
+          dot: s.color || '#6366F1',
           rows,
           hours: rows.filter((r) => r.isActive !== false).reduce((n, r) => n + durOf(r), 0),
           badges: days.map(day3),
@@ -771,28 +830,30 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
 
   const noSubjects = subjects.length === 0;
   const spot = stats.spot;
+  const accentInk = dark ? colors.ink : colors.accent;
 
   return (
-    <View style={{ gap: 22 }}>
+    <View style={styles.page}>
       {error ? <Alert type="error">{error}</Alert> : null}
 
       {notice ? (
         <Alert type="success">
           <View style={styles.noticeRow}>
-            <Text style={{ color: colors.okFg, fontSize: 13.5, flex: 1 }}>{notice}</Text>
+            <Text style={{ color: colors.okFg, fontSize: 12.5, flex: 1 }}>{notice}</Text>
             {undo ? (
-              <TouchableOpacity onPress={undoMatch}>
+              <Pressable onPress={undoMatch} hitSlop={8}>
                 <Text style={[styles.noticeLink, { color: colors.okFg }]}>Undo</Text>
-              </TouchableOpacity>
+              </Pressable>
             ) : null}
-            <TouchableOpacity
+            <Pressable
+              hitSlop={8}
               onPress={() => {
                 setNotice('');
                 setUndo(null);
               }}
             >
               <Text style={[styles.noticeDismiss, { color: colors.okFg }]}>Dismiss</Text>
-            </TouchableOpacity>
+            </Pressable>
           </View>
         </Alert>
       ) : null}
@@ -803,13 +864,17 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         </Alert>
       ) : null}
 
-      <View style={{ gap: 6 }}>
-        <Tabs size="sm" value={tab} onChange={setTab}
-          items={[{ key: 'week', label: 'Timetable' }, { key: 'extra', label: 'Extra' }]} />
+      <View style={styles.stackTight}>
+        <Tabs
+          size="sm"
+          value={tab}
+          onChange={setTab}
+          items={[{ key: 'week', label: 'Timetable' }, { key: 'extra', label: 'Extra' }]}
+        />
         {active.length > 0 ? (
-          <Text style={{ fontSize: 12.5, color: colors.muted }}>
-            {active.length} a week, {fmtDur(stats.minutes)}, {stats.extraTotal} extra
-            {spot ? `. ${stats.current ? 'Now' : 'Next'}: ${subjOf(spot.subjectId).name}, ${spot.startTime}` : ''}
+          <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={2}>
+            {active.length} a week · {fmtDur(stats.minutes)} · {stats.extraTotal} extra
+            {spot ? ` · ${stats.current ? 'Now' : 'Next'}: ${subjOf(spot.subjectId).name}, ${spot.startTime}` : ''}
           </Text>
         ) : null}
       </View>
@@ -821,7 +886,8 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         </Alert>
       ) : null}
 
-      <View style={{ gap: 12, display: tab === 'week' ? 'flex' : 'none' }}>
+      {/* ---------- timetable ---------- */}
+      <View style={[styles.stack, { display: tab === 'week' ? 'flex' : 'none' }]}>
         {!readOnly ? (
           <View style={styles.formatGrid}>
             <Pressable
@@ -832,22 +898,18 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
               accessibilityState={{ disabled: noSubjects }}
               style={({ pressed }) => [
                 styles.formatCard,
-                {
-                  backgroundColor: pressed ? colors.inset : colors.brandBg,
-                  borderColor: colors.accent,
-                  opacity: noSubjects ? 0.48 : 1,
-                },
+                tinted(colors.accent, dark),
+                pressed && { opacity: 0.8 },
+                noSubjects && { opacity: 0.48 },
               ]}
             >
               <View style={styles.formatTop}>
-                <Text style={[styles.formatTitle, { color: colors.ink }]} numberOfLines={1}>
+                <Text style={[styles.itemName, { color: colors.ink }]} numberOfLines={1}>
                   BIT Format
                 </Text>
-                <Badge tone="green" style={{ height: 20, paddingHorizontal: 7 }}>
-                  Recommended
-                </Badge>
+                <Pill tone="green">Best</Pill>
               </View>
-              <Text style={[styles.formatSub, { color: colors.muted }]} numberOfLines={2}>
+              <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={1}>
                 Quick period grid
               </Text>
             </Pressable>
@@ -860,28 +922,25 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
               accessibilityState={{ disabled: noSubjects }}
               style={({ pressed }) => [
                 styles.formatCard,
-                {
-                  backgroundColor: pressed ? colors.inset : colors.surface,
-                  borderColor: colors.line,
-                  opacity: noSubjects ? 0.48 : 1,
-                },
+                surface(colors, dark, pressed),
+                noSubjects && { opacity: 0.48 },
               ]}
             >
               <View style={styles.formatTop}>
-                <Clock size={14} color={colors.accent} />
-                <Text style={[styles.formatTitle, { color: colors.ink }]} numberOfLines={1}>
+                <Clock size={13} color={accentInk} />
+                <Text style={[styles.itemName, { color: colors.ink }]} numberOfLines={1}>
                   Custom
                 </Text>
               </View>
-              <Text style={[styles.formatSub, { color: colors.muted }]} numberOfLines={2}>
-                Set your own weekday & time
+              <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={1}>
+                Pick day & time
               </Text>
             </Pressable>
           </View>
         ) : null}
 
         {rules.length === 0 ? (
-          <EmptyState
+          <Notice
             icon={CalendarPlus}
             title="No classes yet"
             text="Add your weekly timetable. You can add several days for one subject in one go."
@@ -892,7 +951,6 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
               <Seg
                 value={view}
                 onChange={setView}
-                colors={colors}
                 items={[
                   { key: 'day', label: 'By day' },
                   { key: 'subject', label: 'By subject' },
@@ -900,82 +958,82 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
               />
               <View style={styles.ctrlLinks}>
                 {archivedCount > 0 ? (
-                  <TouchableOpacity
-                    onPress={() => setShowArchived((v) => !v)}
-                    style={styles.ctrlBtn}
-                  >
+                  <Pressable onPress={() => setShowArchived((v) => !v)} style={styles.ctrlBtn} hitSlop={6}>
                     {showArchived ? (
-                      <EyeOff size={15} color={colors.muted} />
+                      <EyeOff size={14} color={colors.muted} />
                     ) : (
-                      <Eye size={15} color={colors.muted} />
+                      <Eye size={14} color={colors.muted} />
                     )}
                     <Text style={[styles.ctrlBtnText, { color: colors.muted }]}>
-                      {showArchived ? 'Hide' : 'Show'} archived ({archivedCount})
+                      Archived ({archivedCount})
                     </Text>
-                  </TouchableOpacity>
+                  </Pressable>
                 ) : null}
                 {groups.length > 1 ? (
-                  <TouchableOpacity onPress={() => setAll(!allOpen)} style={styles.ctrlBtn}>
-                    <Text style={[styles.ctrlBtnText, { color: colors.accent }]}>
-                      {allOpen ? 'Collapse all' : 'Expand all'}
+                  <Pressable onPress={() => setAll(!allOpen)} style={styles.ctrlBtn} hitSlop={6}>
+                    <Text style={[styles.ctrlBtnText, { color: accentInk }]}>
+                      {allOpen ? 'Collapse' : 'Expand'}
                     </Text>
-                  </TouchableOpacity>
+                  </Pressable>
                 ) : null}
               </View>
             </View>
 
             {groups.length === 0 ? (
-              <EmptyState
+              <Notice
                 icon={Archive}
                 title="Nothing to show"
                 text="All your classes are archived. Show archived classes to restore them."
               />
             ) : (
-              <View style={{ gap: 10 }}>
-                {groups.map((g) => (
-                  <Group
-                    key={`${view}-${g.key}`}
-                    title={g.title}
-                    dot={g.dot}
-                    today={g.today}
-                    count={g.rows.length}
-                    hours={g.hours}
-                    badges={g.badges}
-                    open={isOpen(g.key)}
-                    onToggle={() => toggleGroup(g.key)}
-                    colors={colors}
-                  >
-                    {g.rows.map((r) => (
-                      <Row
-                        key={idOf(r)}
-                        r={r}
-                        subj={subjOf(r.subjectId)}
-                        lead={view === 'day' ? 'subject' : 'day'}
-                        readOnly={readOnly}
-                        isNow={stats.current && idOf(stats.current) === idOf(r)}
-                        onEdit={openRule}
-                        onToggle={toggleActive}
-                        onDelete={deleteRule}
-                        colors={colors}
-                      />
-                    ))}
-                    {!readOnly ? (
-                      <TouchableOpacity
-                        onPress={() =>
-                          openRule(
-                            null,
-                            view === 'subject' ? { subjectId: String(g.key) } : undefined
-                          )
-                        }
-                        style={[styles.dashedAddBtn, { borderColor: colors.lineStrong }]}
-                      >
-                        <Plus size={15} color={colors.accent} />
-                        <Text style={[styles.dashedAddText, { color: colors.accent }]}>
-                          {view === 'subject' ? `Add another ${g.title} class` : 'Add class'}
-                        </Text>
-                      </TouchableOpacity>
-                    ) : null}
-                  </Group>
+              <View style={styles.stack}>
+                {groups.map((g, i) => (
+                  <FadeIn key={`${view}-${g.key}`} delay={Math.min(i, 6) * 40}>
+                    <Group
+                      title={g.title}
+                      dot={g.dot}
+                      today={g.today}
+                      count={g.rows.length}
+                      hours={g.hours}
+                      badges={g.badges}
+                      open={isOpen(g.key)}
+                      onToggle={() => toggleGroup(g.key)}
+                    >
+                      {g.rows.map((r) => (
+                        <Row
+                          key={idOf(r)}
+                          r={r}
+                          subj={subjOf(r.subjectId)}
+                          lead={view === 'day' ? 'subject' : 'day'}
+                          readOnly={readOnly}
+                          isNow={stats.current && idOf(stats.current) === idOf(r)}
+                          onEdit={openRule}
+                          onToggle={toggleActive}
+                          onDelete={deleteRule}
+                        />
+                      ))}
+                      {!readOnly ? (
+                        <Pressable
+                          onPress={() =>
+                            openRule(null, view === 'subject' ? { subjectId: String(g.key) } : undefined)
+                          }
+                          accessibilityRole="button"
+                          style={({ pressed }) => [
+                            styles.dashedAddBtn,
+                            {
+                              borderColor: dark ? 'rgba(255,255,255,0.18)' : colors.lineStrong,
+                              opacity: pressed ? 0.7 : 1,
+                            },
+                          ]}
+                        >
+                          <Plus size={14} color={accentInk} />
+                          <Text style={[styles.btnText, { color: accentInk }]}>
+                            {view === 'subject' ? 'Add class' : 'Add class'}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </Group>
+                  </FadeIn>
                 ))}
               </View>
             )}
@@ -983,64 +1041,45 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         )}
       </View>
 
-      <View style={{ gap: 12, display: tab === 'extra' ? 'flex' : 'none' }}>
-        <View style={styles.secHdr}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.secTitle, { color: colors.ink }]}>Extra classes</Text>
-            <Text style={[styles.secSub, { color: colors.muted }]}>
-              Classes that aren't in your timetable, or an earlier balance, added to your attendance totals.
-            </Text>
-          </View>
+      {/* ---------- extra ---------- */}
+      <View style={[styles.stack, { display: tab === 'extra' ? 'flex' : 'none' }]}>
+        <View>
+          <Text style={[styles.secTitle, { color: colors.ink }]}>Extra classes</Text>
+          <Text style={[styles.meta, { color: colors.muted }]}>
+            Classes outside your timetable, or an earlier balance, added to your totals.
+          </Text>
         </View>
         {!readOnly ? (
           <View style={styles.extraBtns}>
-            <Button
-              variant="glass"
-              size="sm"
-              onPress={openMatch}
-              disabled={noSubjects}
-              style={{ flex: 1 }}
-            >
-              <Scale size={14} color={colors.ink} />
-              <Text style={{ color: colors.ink, fontSize: 13, fontWeight: '600' }}>
-                Match college
-              </Text>
-            </Button>
-            <Button
-              size="sm"
-              onPress={() => openExtra(null)}
-              disabled={noSubjects}
-              style={{ flex: 1 }}
-            >
-              <Plus size={14} color="#FFFFFF" />
-              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>Add extra</Text>
-            </Button>
+            <Btn icon={Scale} label="Match college" onPress={openMatch} disabled={noSubjects} style={styles.flex1} />
+            <Btn primary icon={Plus} label="Add extra" onPress={() => openExtra(null)} disabled={noSubjects} style={styles.flex1} />
           </View>
         ) : null}
 
         {extras.length === 0 ? (
-          <EmptyState
+          <Notice
             icon={Layers}
             title="No extra classes"
             text="Add them when your college counted classes that aren't in this app, or use Match college to sync with your portal."
           />
         ) : (
-          <View style={{ gap: 10 }}>
-            {extras.map((a) => (
-              <ExtraCard
-                key={refId(a.subjectId)}
-                a={a}
-                subj={subjOf(a.subjectId)}
-                readOnly={readOnly}
-                onEdit={openExtra}
-                onRemove={removeExtra}
-                colors={colors}
-              />
+          <View style={styles.stack}>
+            {extras.map((a, i) => (
+              <FadeIn key={refId(a.subjectId)} delay={Math.min(i, 6) * 40}>
+                <ExtraCard
+                  a={a}
+                  subj={subjOf(a.subjectId)}
+                  readOnly={readOnly}
+                  onEdit={openExtra}
+                  onRemove={removeExtra}
+                />
+              </FadeIn>
             ))}
           </View>
         )}
       </View>
 
+      {/* ---------- add / edit class ---------- */}
       <FormModal
         open={Boolean(editing)}
         onClose={() => setEditing(null)}
@@ -1070,7 +1109,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         </Field>
 
         <View style={styles.row2}>
-          <View style={{ flex: 1 }}>
+          <View style={styles.flex1}>
             <Field
               label="Attendance units"
               type="number"
@@ -1080,7 +1119,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
               hint="Use 2 for a double lab."
             />
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={styles.flex1}>
             <Field
               label="Professor (optional)"
               value={form.professor}
@@ -1094,33 +1133,31 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
           <FormLabel
             right={
               creating ? (
-                <TouchableOpacity onPress={addSlot} style={styles.addSlotBtn}>
-                  <Plus size={14} color={colors.accent} />
-                  <Text style={[styles.addSlotText, { color: colors.accent }]}>
-                    Add another slot
-                  </Text>
-                </TouchableOpacity>
+                <Pressable onPress={addSlot} style={styles.addSlotBtn} hitSlop={6}>
+                  <Plus size={14} color={accentInk} />
+                  <Text style={[styles.btnText, { color: accentInk }]}>Add another slot</Text>
+                </Pressable>
               ) : null
             }
           >
             {creating ? `Time slots (${slots.length})` : 'Time slot'}
           </FormLabel>
 
-          <View style={{ gap: 10 }}>
+          <View style={styles.slotStack}>
             {slots.map((s, i) => (
-              <View key={i} style={[styles.slotBox, { backgroundColor: colors.inset }]}>
+              <View key={i} style={[styles.slotBox, surface(colors, dark)]}>
                 <View style={styles.slotHdr}>
-                  <Text style={[styles.slotTitle, { color: colors.ink }]}>
+                  <Text style={[styles.itemName, { color: colors.ink }]}>
                     {creating && slots.length > 1 ? `Slot ${i + 1}` : 'Weekly class'}
                   </Text>
                   {creating && slots.length > 1 ? (
-                    <TouchableOpacity onPress={() => removeSlot(i)} style={styles.removeSlotBtn}>
-                      <X size={16} color={colors.badFg} />
-                    </TouchableOpacity>
+                    <Pressable onPress={() => removeSlot(i)} style={styles.removeSlotBtn} hitSlop={6} accessibilityLabel="Remove slot">
+                      <X size={15} color={colors.badFg} />
+                    </Pressable>
                   ) : null}
                 </View>
 
-                <View style={{ gap: 10 }}>
+                <View style={styles.slotStack}>
                   <Field
                     as="select"
                     label="Day"
@@ -1134,7 +1171,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
                     ))}
                   </Field>
                   <View style={styles.row2}>
-                    <View style={{ flex: 1 }}>
+                    <View style={styles.flex1}>
                       <Field
                         label="Start"
                         type="time"
@@ -1143,7 +1180,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
                         error={errors[`${i}.startTime`]}
                       />
                     </View>
-                    <View style={{ flex: 1 }}>
+                    <View style={styles.flex1}>
                       <Field
                         label="End"
                         type="time"
@@ -1154,7 +1191,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
                     </View>
                   </View>
                   <View style={styles.row2}>
-                    <View style={{ flex: 1 }}>
+                    <View style={styles.flex1}>
                       <Field
                         as="select"
                         label="Type"
@@ -1168,7 +1205,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
                         ))}
                       </Field>
                     </View>
-                    <View style={{ flex: 1 }}>
+                    <View style={styles.flex1}>
                       <Field
                         label="Room (optional)"
                         value={s.room}
@@ -1184,6 +1221,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         </View>
       </FormModal>
 
+      {/* ---------- add / edit extra ---------- */}
       <FormModal
         open={Boolean(extraEdit)}
         onClose={() => setExtraEdit(null)}
@@ -1212,7 +1250,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
           ))}
         </Field>
         <View style={styles.row2}>
-          <View style={{ flex: 1 }}>
+          <View style={styles.flex1}>
             <Field
               label="Attended"
               type="number"
@@ -1221,7 +1259,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
               error={xErrors.attendedCount}
             />
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={styles.flex1}>
             <Field
               label="Missed"
               type="number"
@@ -1231,7 +1269,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
             />
           </View>
         </View>
-        <Text style={{ fontSize: 12.5, color: colors.muted }}>
+        <Text style={[styles.meta, { color: colors.muted }]}>
           Total extra classes:{' '}
           {(validCount(xf.attendedCount) ? toInt(xf.attendedCount) : 0) +
             (validCount(xf.missedCount) ? toInt(xf.missedCount) : 0)}
@@ -1244,6 +1282,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         />
       </FormModal>
 
+      {/* ---------- match college ---------- */}
       <FormModal
         open={matchOpen}
         onClose={() => setMatchOpen(false)}
@@ -1273,7 +1312,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
           ))}
         </Field>
         <View style={styles.row2}>
-          <View style={{ flex: 1 }}>
+          <View style={styles.flex1}>
             <Field
               label="Classes attended"
               type="number"
@@ -1282,7 +1321,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
               error={mErrors.collegeAttended}
             />
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={styles.flex1}>
             <Field
               label="Classes held"
               type="number"
@@ -1319,310 +1358,76 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
 };
 
 const styles = StyleSheet.create({
-  noticeRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 10,
-  },
-  noticeLink: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    textDecorationLine: 'underline',
-  },
-  noticeDismiss: {
-    fontSize: 12.5,
-    textDecorationLine: 'underline',
-  },
-  statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  statBox: {
-    width: '48.6%',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  statTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  statLabel: {
-    fontSize: 12,
-    flexShrink: 1,
-  },
-  statValue: {
-    fontSize: 18,
-    fontWeight: '700',
-    marginTop: 4,
-  },
-  statSub: {
-    fontSize: 11.5,
-    marginTop: 2,
-  },
-  secHdr: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  secTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  secSub: {
-    fontSize: 13,
-    marginTop: 2,
-  },
-  controlsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  segWrap: {
-    flexDirection: 'row',
-    padding: 3,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 4,
-  },
-  segBtn: {
-    height: 32,
-    paddingHorizontal: 12,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  ctrlLinks: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  ctrlBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingVertical: 6,
-  },
-  ctrlBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  groupCard: {
-    padding: 0,
-    overflow: 'hidden',
-  },
-  groupTrigger: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-  },
-  groupTitleRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  groupTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  groupCount: {
-    fontSize: 12.5,
-  },
-  groupBadges: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 5,
-    marginTop: 6,
-  },
-  groupBody: {
-    borderTopWidth: 1,
-    padding: 12,
-    gap: 8,
-  },
-  dot: {
-    width: 9,
-    height: 9,
-    borderRadius: 999,
-  },
-  ruleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-  },
-  ruleTime: {
-    width: 48,
-    alignItems: 'center',
-  },
-  ruleStart: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  ruleEnd: {
-    fontSize: 11.5,
-  },
-  ruleSep: {
-    width: 1,
-    alignSelf: 'stretch',
-  },
-  ruleTitleRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 5,
-  },
-  ruleTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  ruleMeta: {
-    fontSize: 12,
-    marginTop: 3,
-  },
-  rowActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  dashedAddBtn: {
-    height: 40,
-    borderRadius: 11,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  dashedAddText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  extraBtns: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  formatGrid: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  formatCard: {
-    flex: 1,
-    minWidth: 0,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    gap: 4,
-    justifyContent: 'center',
-  },
-  formatTop: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  formatTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  formatSub: {
-    fontSize: 11.5,
-    lineHeight: 15,
-  },
-  extraCard: {
-    borderRadius: 12,
-    padding: 14,
-  },
-  extraTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-  },
-  extraTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  extraTitle: {
-    fontSize: 14.5,
-    fontWeight: '600',
-  },
-  extraSub: {
-    fontSize: 12.5,
-    marginTop: 4,
-  },
-  extraBarRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 10,
-  },
-  extraTrack: {
-    flex: 1,
-    height: 6,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  extraFill: {
-    height: '100%',
-    borderRadius: 999,
-  },
-  extraPct: {
-    fontSize: 12,
-    fontWeight: '600',
-    width: 34,
-    textAlign: 'right',
-  },
-  extraNote: {
-    fontSize: 12.5,
-    marginTop: 8,
-  },
-  row2: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  addSlotBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  addSlotText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  slotBox: {
-    borderRadius: 12,
-    padding: 12,
-  },
-  slotHdr: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-  },
-  slotTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  removeSlotBtn: {
-    padding: 4,
-  },
+  page: { gap: 10 },
+  stack: { gap: 6 },
+  stackTight: { gap: 5 },
+  slotStack: { gap: 8 },
+  flex1: { flex: 1, minWidth: 0 },
+  center: { textAlign: 'center' },
+
+  noticeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  noticeLink: { fontSize: 12.5, fontWeight: '700', textDecorationLine: 'underline' },
+  noticeDismiss: { fontSize: 12, textDecorationLine: 'underline' },
+
+  itemName: { fontSize: 13, lineHeight: 17, fontWeight: '700' },
+  meta: { fontSize: 11, lineHeight: 15 },
+  secTitle: { fontSize: 14, fontWeight: '700' },
+
+  pill: { flexDirection: 'row', alignItems: 'center', minHeight: 18, paddingHorizontal: 7, borderRadius: 999 },
+  pillText: { fontSize: 10.5, fontWeight: '700' },
+
+  btn: { minHeight: 34, borderRadius: 10, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  btnText: { fontSize: 12, fontWeight: '700' },
+  iconBtn: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+
+  iconTile: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  emptyBox: { borderRadius: 14, padding: 14, alignItems: 'center', gap: 4 },
+
+  dot: { width: 8, height: 8, borderRadius: 999 },
+  edge: { position: 'absolute', left: 0, top: 9, bottom: 9, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
+
+  segWrap: { flexDirection: 'row', borderRadius: 11, padding: 2, gap: 2 },
+  segBtn: { height: 28, paddingHorizontal: 11, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+
+  controlsRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  ctrlLinks: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  ctrlBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 },
+  ctrlBtnText: { fontSize: 12, fontWeight: '700' },
+
+  formatGrid: { flexDirection: 'row', gap: 6 },
+  formatCard: { flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 8, gap: 1, justifyContent: 'center' },
+  formatTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+
+  groupCard: { borderRadius: 13, overflow: 'hidden' },
+  groupTrigger: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 13, paddingRight: 10, paddingVertical: 9 },
+  groupTitleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  groupTitle: { fontSize: 13.5, fontWeight: '700', flexShrink: 1 },
+  groupBadges: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 5 },
+  groupBody: { borderTopWidth: HAIR, padding: 7, gap: 5 },
+
+  ruleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 10, paddingLeft: 8, paddingRight: 4, paddingVertical: 7 },
+  ruleTime: { width: 40, alignItems: 'center' },
+  ruleStart: { fontSize: 12.5, fontWeight: '800' },
+  ruleEnd: { fontSize: 10.5 },
+  ruleSep: { width: HAIR, alignSelf: 'stretch' },
+  ruleTitleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 },
+  ruleTitle: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
+  rowActions: { flexDirection: 'row', alignItems: 'center' },
+
+  dashedAddBtn: { height: 32, borderRadius: 9, borderWidth: 1, borderStyle: 'dashed', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+
+  extraBtns: { flexDirection: 'row', gap: 6 },
+  extraCard: { borderRadius: 13, overflow: 'hidden', paddingLeft: 14, paddingRight: 6, paddingVertical: 9, paddingBottom: 10 },
+  extraTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  extraTrack: { height: 4, borderRadius: 999, overflow: 'hidden', marginTop: 7, marginRight: 8 },
+  extraFill: { height: '100%', borderRadius: 999 },
+  extraPct: { fontSize: 12, fontWeight: '800' },
+
+  row2: { flexDirection: 'row', gap: 8 },
+  addSlotBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  slotBox: { borderRadius: 12, padding: 10 },
+  slotHdr: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  removeSlotBtn: { padding: 4 },
 });
 
 export default ClassesTab;

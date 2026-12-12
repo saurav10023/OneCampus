@@ -5,6 +5,7 @@ import { ArrowUp } from 'lucide-react-native';
 import { Link } from '@/lib/router';
 import { useAuth } from '@/context/AuthContext';
 import { useThemeTokens } from '@/styles/darkTheme';
+import { GlassDivider, glassTokens } from '@/components/Glass';
 import { useScroll } from '@/ScrollToTop';
 import BrandLogo from '@/components/BrandLogo';
 
@@ -20,19 +21,18 @@ const LINKS = [
 
 const Footer = () => {
   const { user, loading } = useAuth();
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
+  const g = glassTokens(dark);
   const { scrollToTop } = useScroll();
   const insets = useSafeAreaInsets();
 
   const links = LINKS.filter((l) => (l.auth ? user : l.guest ? !user && !loading : true));
 
   return (
-    <View
-      style={[
-        styles.footer,
-        { borderTopColor: colors.line, paddingBottom: Math.max(16, insets.bottom + 8) },
-      ]}
-    >
+    <View style={[styles.footer, { paddingBottom: Math.max(16, insets.bottom + 8) }]}>
+      {/* Fading hairline replaces the solid top border (DESIGN.md: no hard lines). */}
+      <GlassDivider dark={dark} absolute style={styles.divider} />
+
       <View style={styles.links}>
         {links.map((l) => (
           <Link key={l.to} to={l.to} style={styles.link}>
@@ -53,13 +53,22 @@ const Footer = () => {
           onPress={() => scrollToTop(true)}
           accessibilityRole="button"
           accessibilityLabel="Back to top"
+          accessibilityState={{ selected: false }}
           hitSlop={8}
           style={({ pressed }) => [
             styles.top,
-            { borderColor: colors.line, backgroundColor: pressed ? colors.inset : 'transparent' },
+            {
+              // Round glass button: low fill + per-side lit edge. No separate rim strip.
+              backgroundColor: pressed ? g.fillPress : g.fill,
+              borderTopColor: g.edgeTop,
+              borderLeftColor: g.edgeSide,
+              borderRightColor: g.edgeSide,
+              borderBottomColor: g.edgeBottom,
+            },
+            pressed && { transform: [{ scale: 0.94 }] },
           ]}
         >
-          <ArrowUp size={14} color={colors.muted} />
+          <ArrowUp size={14} color={colors.muted} strokeWidth={2} />
         </Pressable>
       </View>
     </View>
@@ -72,8 +81,8 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     paddingTop: 8,
     gap: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
   },
+  divider: { top: 0, bottom: undefined, left: 0, right: 0 },
   links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 18 },
   link: { paddingVertical: 9 },
   linkText: { fontSize: 13, fontWeight: '600' },

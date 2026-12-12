@@ -5,7 +5,8 @@ import { Badge, Button, Modal } from '@/components/Ui';
 import AttendanceClassRow, { AdviceLine, STATUSES } from '@/components/AttendanceClassRow';
 import { adviceOf } from '@/lib/attendance';
 import { Link } from '@/lib/router';
-import { Card, IconButton, MAX_OFF, addDays, dayName, fmtLong, fmtShort, local, toIso } from './Shared';
+import { GlassCard, glassSurface } from '@/components/Glass';
+import { MAX_OFF, addDays, dayName, fmtLong, fmtShort, local, toIso } from './Shared';
 import { useThemeTokens } from '@/styles/darkTheme';
 
 const HAIR = StyleSheet.hairlineWidth;
@@ -13,23 +14,86 @@ const EVENT_TYPES = ['holiday', 'exam', 'quiz'];
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+/* Dark mode: flat, sober glass — translucent fill + hairline, no glow or shadow */
+const DARK = {
+  fill: 'rgba(255,255,255,0.065)',
+  press: 'rgba(255,255,255,0.10)',
+  sel: 'rgba(255,255,255,0.13)',
+  line: 'rgba(255,255,255,0.11)',
+  selLine: 'rgba(255,255,255,0.20)',
+  rim: 'rgba(255,255,255,0.20)',
+  selRim: 'rgba(255,255,255,0.30)',
+  today: 'rgba(255,255,255,0.35)',
+  tint: 'rgba(0,0,0,0.22)',
+};
+
+/* Fused glass: faint fill, hairline edge, slightly lit top rim */
+const flat = ({ pressed, selected } = {}) => ({
+  backgroundColor: selected ? DARK.sel : pressed ? DARK.press : DARK.fill,
+  borderWidth: HAIR,
+  borderColor: selected ? DARK.selLine : DARK.line,
+  borderTopColor: selected ? DARK.selRim : DARK.rim,
+});
+
+/* Recessed area: soft inset in light, flat glass in dark */
+const well = (colors, dark, pressed) =>
+  dark ? flat({ pressed }) : { backgroundColor: pressed ? colors.hover : colors.inset };
+
+/* Selected day/date: accent in light, quiet raised glass in dark */
+const selected = (colors, dark) => (dark ? flat({ selected: true }) : { backgroundColor: colors.accent });
+
+/* Today marker ring when not selected */
+const todayRing = (colors, dark) => ({ borderWidth: dark ? 1 : 1.5, borderColor: dark ? DARK.today : colors.ring });
+
+const Divider = ({ dark, colors }) => (
+  <View style={{ height: HAIR, backgroundColor: dark ? DARK.line : colors.line }} />
+);
+
+const RoundButton = ({ label, disabled, onPress, children }) => {
+  const { dark } = useThemeTokens();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
+      style={({ pressed }) => [
+        dark ? flat({ pressed }) : glassSurface(dark, { pressed, shadow: !disabled }),
+        { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.35 : 1 },
+        pressed && { transform: [{ scale: 0.96 }] },
+      ]}
+    >
+      {children}
+    </Pressable>
+  );
+};
+
 const Notice = ({ tone, icon: Icon, children }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const t = tone === 'bad'
     ? { line: colors.badLine, bg: colors.badBg, fg: colors.badFg, icon: colors.badIcon }
     : { line: colors.warnLine, bg: colors.warnBg, fg: colors.warnInk, icon: colors.warnIcon };
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderRadius: 14, borderWidth: HAIR, borderColor: t.line, backgroundColor: t.bg, padding: 10 }}>
-      {Icon ? <Icon size={16} color={t.icon} style={{ marginTop: 1 }} /> : null}
-      <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color: t.fg }}>{children}</Text>
+    <View
+      style={[
+        { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderRadius: 14, padding: 10, overflow: 'hidden' },
+        dark ? flat() : { borderWidth: HAIR, borderColor: t.line, backgroundColor: t.bg },
+      ]}
+    >
+      {/* dark: colour shows only as a thin accent bar + icon */}
+      {dark ? <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, backgroundColor: t.icon, opacity: 1 }} /> : null}
+      {Icon ? <Icon size={16} color={t.icon} style={{ marginTop: 1, marginLeft: dark ? 2 : 0 }} /> : null}
+      <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color: dark ? colors.body : t.fg }}>{children}</Text>
     </View>
   );
 };
 
 const Empty = ({ title, sub, action }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   return (
-    <View style={{ borderRadius: 14, backgroundColor: colors.inset, padding: 16, alignItems: 'center', gap: 4 }}>
+    <View style={[well(colors, dark), { borderRadius: 14, padding: 16, alignItems: 'center', gap: 4 }]}>
       <Text style={{ fontSize: 14.5, fontWeight: '600', color: colors.ink }}>{title}</Text>
       <Text style={{ fontSize: 13, color: colors.muted, textAlign: 'center' }}>{sub}</Text>
       {action}
@@ -52,7 +116,7 @@ const DetailRow = ({ label, value }) => {
 };
 
 const DetailSheet = ({ c, date, canMark, onPick, onClose, advice }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const locked = c && (c.lock === 'outside_range' || c.lock === 'official_cancellation' || c.status === 'not_counted');
   const rows = c
     ? [
@@ -64,34 +128,43 @@ const DetailSheet = ({ c, date, canMark, onPick, onClose, advice }) => {
         ['Faculty', c.faculty || c.teacher || c.instructor],
         ['Status', statusText(c) + (c.lock === 'official_cancellation' ? ' by CR' : '')],
         ['Notes', c.note || c.notes],
-      ]
+      ].filter(([, v]) => v)
     : [];
   return (
     <Modal open={!!c} onClose={onClose} title={c ? c.name || c.code : ''}>
       {c ? (
         <View style={{ gap: 12 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: c.color }} />
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.color, opacity: 1 }} />
             <Text style={{ fontSize: 13, color: colors.muted }}>Subject details</Text>
           </View>
           {advice ? (
-            <View style={{ borderRadius: 12, backgroundColor: colors.inset, paddingHorizontal: 12, paddingVertical: 8 }}>
+            <View style={[well(colors, dark), { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }]}>
               <AdviceLine advice={advice} colors={colors} />
             </View>
           ) : null}
-          <View style={{ borderRadius: 14, backgroundColor: colors.inset, paddingHorizontal: 14 }}>
+          <View style={[well(colors, dark), { borderRadius: 14, paddingHorizontal: 14 }]}>
             {rows.map(([k, v], i) => (
-              <View key={k} style={{ borderTopWidth: i ? HAIR : 0, borderTopColor: colors.line }}>
+              <View key={k}>
+                {i ? <Divider dark={dark} colors={colors} /> : null}
                 <DetailRow label={k} value={v} />
               </View>
             ))}
           </View>
           {canMark && !locked ? (
-            <View style={{ flexDirection: 'row', height: 46, borderRadius: 14, overflow: 'hidden', borderWidth: HAIR, borderColor: colors.line, backgroundColor: colors.surface }}>
+            <View
+              style={[
+                dark ? flat() : glassSurface(dark, { shadow: false }),
+                { flexDirection: 'row', height: 46, borderRadius: 14, overflow: 'hidden' },
+              ]}
+            >
               {STATUSES.map(({ key: status, label: text, icon: Icon, colorKey }, i) => {
                 const on = c.status === status;
-                const activeBg = colors[colorKey];
-                const fg = on ? '#FFFFFF' : activeBg;
+                const tint = colors[colorKey];
+                /* light: solid fill when active; dark: quiet glass + coloured icon only */
+                const bg = on
+                  ? dark ? DARK.sel : tint
+                  : null;
                 return (
                   <Pressable
                     key={status}
@@ -106,12 +179,17 @@ const DetailSheet = ({ c, date, canMark, onPick, onClose, advice }) => {
                       justifyContent: 'center',
                       gap: 6,
                       borderLeftWidth: i ? HAIR : 0,
-                      borderLeftColor: colors.line,
-                      backgroundColor: on ? activeBg : pressed ? colors.line : 'transparent',
+                      borderLeftColor: dark ? DARK.line : colors.line,
+                      backgroundColor: bg || (pressed ? (dark ? DARK.press : colors.accentTint) : 'transparent'),
                     })}
                   >
-                    <Icon size={15} color={fg} strokeWidth={2.3} />
-                    <Text style={{ fontSize: 12.5, fontWeight: '600', color: on ? '#FFFFFF' : colors.ink }} numberOfLines={1}>{text}</Text>
+                    <Icon size={15} color={on && !dark ? colors.onAccent : tint} strokeWidth={2.2} />
+                    <Text
+                      numberOfLines={1}
+                      style={{ fontSize: 12.5, fontWeight: on ? '700' : '600', color: on && !dark ? colors.onAccent : colors.ink }}
+                    >
+                      {text}
+                    </Text>
                   </Pressable>
                 );
               })}
@@ -124,7 +202,7 @@ const DetailSheet = ({ c, date, canMark, onPick, onClose, advice }) => {
 };
 
 const CalendarSheet = ({ open, base, off, events, onPick, onClose }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const monthOf = () => {
     const d = addDays(base, off);
     return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -157,23 +235,24 @@ const CalendarSheet = ({ open, base, off, events, onPick, onClose }) => {
   }, [events, y, m, dim]);
 
   const cells = [...Array(lead).fill(null), ...Array.from({ length: dim }, (_, i) => i + 1)];
+  const selFg = dark ? colors.ink : colors.onAccent;
 
   return (
     <Modal open={open} onClose={onClose} title="Pick a date">
       <View style={{ gap: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <IconButton size={40} disabled={!canPrev} label="Previous month" onPress={() => setView(new Date(y, m - 1, 1))}>
+          <RoundButton disabled={!canPrev} label="Previous month" onPress={() => setView(new Date(y, m - 1, 1))}>
             <ChevronLeft size={18} color={colors.ink} />
-          </IconButton>
-          <Text style={{ fontSize: 16, fontWeight: '700', color: colors.ink }}>{`${MONTHS[m]} ${y}`}</Text>
-          <IconButton size={40} disabled={!canNext} label="Next month" onPress={() => setView(new Date(y, m + 1, 1))}>
+          </RoundButton>
+          <Text style={{ fontSize: 16, fontWeight: '700', letterSpacing: -0.3, color: colors.ink }}>{`${MONTHS[m]} ${y}`}</Text>
+          <RoundButton disabled={!canNext} label="Next month" onPress={() => setView(new Date(y, m + 1, 1))}>
             <ChevronRight size={18} color={colors.ink} />
-          </IconButton>
+          </RoundButton>
         </View>
 
         <View style={{ flexDirection: 'row' }}>
           {WEEKDAYS.map((w, i) => (
-            <Text key={i} style={{ flex: 1, textAlign: 'center', fontSize: 11, fontWeight: '700', color: colors.muted }}>{w}</Text>
+            <Text key={i} style={{ flex: 1, textAlign: 'center', fontSize: 11, fontWeight: '600', color: colors.muted }}>{w}</Text>
           ))}
         </View>
 
@@ -191,25 +270,21 @@ const CalendarSheet = ({ open, base, off, events, onPick, onClose }) => {
                   accessibilityRole="button"
                   accessibilityLabel={`${d} ${MONTHS[m]}`}
                   accessibilityState={{ selected: sel, disabled: !ok }}
-                  style={({ pressed }) => ({
-                    flex: 1,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    borderRadius: 12,
-                    borderWidth: o === 0 && !sel ? 1.5 : 0,
-                    borderColor: colors.brandRing,
-                    backgroundColor: sel ? colors.accent : pressed ? colors.inset : 'transparent',
-                    opacity: ok ? 1 : 0.3,
-                  })}
+                  style={({ pressed }) => [
+                    { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 12, opacity: ok ? 1 : 0.3 },
+                    sel ? selected(colors, dark) : pressed && well(colors, dark, true),
+                    o === 0 && !sel && todayRing(colors, dark),
+                  ]}
                 >
-                  <Text style={{ fontSize: 14, fontWeight: '600', color: sel ? '#FFFFFF' : colors.ink }}>{d}</Text>
+                  <Text style={{ fontSize: 14, fontWeight: sel ? '700' : '500', color: sel ? selFg : colors.ink }}>{d}</Text>
                   <View
                     style={{
                       width: 4,
                       height: 4,
                       borderRadius: 2,
                       marginTop: 2,
-                      backgroundColor: marked.has(d) && ok ? (sel ? '#FFFFFF' : colors.warnSolid) : 'transparent',
+                      opacity: 1,
+                      backgroundColor: marked.has(d) && ok ? (sel && !dark ? selFg : colors.warnSolid) : 'transparent',
                     }}
                   />
                 </Pressable>
@@ -220,7 +295,7 @@ const CalendarSheet = ({ open, base, off, events, onPick, onClose }) => {
 
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.warnSolid }} />
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.warnSolid, opacity: 1 }} />
             <Text style={{ fontSize: 12, color: colors.muted }}>Holiday, exam or quiz</Text>
           </View>
           <Button variant="glass" size="sm" disabled={off === 0} onPress={() => onPick(0)}>Jump to today</Button>
@@ -230,10 +305,13 @@ const CalendarSheet = ({ open, base, off, events, onPick, onClose }) => {
           to="/calendar"
           onPress={onClose}
           accessibilityRole="link"
-          style={{ height: 48, borderRadius: 14, backgroundColor: colors.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+          style={[
+            { height: 46, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+            dark ? flat({ selected: true }) : { backgroundColor: colors.accent },
+          ]}
         >
-          <CalendarRange size={16} color="#FFFFFF" />
-          <Text style={{ fontSize: 14.5, fontWeight: '600', color: '#FFFFFF' }}>Open full calendar</Text>
+          <CalendarRange size={16} color={dark ? colors.brandFg : colors.onAccent} />
+          <Text style={{ fontSize: 14, fontWeight: '700', color: dark ? colors.ink : colors.onAccent }}>Open full calendar</Text>
         </Link>
       </View>
     </Modal>
@@ -252,7 +330,7 @@ export default function ScheduleCard({
   target = 75,
   remaining,
 }) {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const [off, setOff] = useState(0);
   const [ask, setAsk] = useState(null);
   const [calOpen, setCalOpen] = useState(false);
@@ -361,161 +439,165 @@ export default function ScheduleCard({
   const loadProblem = !known && (status[iso] === 'failed' || status[iso] === 'done');
   const strip = Array.from({ length: 7 }, (_, k) => stripStart + k).filter((o) => o <= MAX_OFF);
   const showNotices = dayEvents.length > 0 || (isToday && (note || ask));
+  const onFg = dark ? colors.ink : colors.onAccent;
 
   return (
-    <Card style={{ padding: 14, gap: 12 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <View style={{ flex: 1 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text style={{ fontSize: 20, fontWeight: '800', letterSpacing: -0.5, color: colors.ink }}>{label}</Text>
-            {demo && isToday ? <Badge tone="brand">Sample</Badge> : null}
-          </View>
-          <Text numberOfLines={1} style={{ fontSize: 12, color: colors.muted, marginTop: 2 }}>
-            {fmtLong(iso)} · {countText}
-          </Text>
-        </View>
-        {!isToday && (
-          <Pressable
-            onPress={() => go(0)}
-            accessibilityRole="button"
-            accessibilityLabel="Back to today"
-            style={({ pressed }) => ({
-              height: 40,
-              paddingHorizontal: 12,
-              borderRadius: 12,
-              justifyContent: 'center',
-              backgroundColor: pressed ? colors.line : colors.brandBg,
-            })}
-          >
-            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.brandFg }}>Today</Text>
-          </Pressable>
-        )}
-        <IconButton size={40} disabled={off === 0} label="Previous day" onPress={() => go(off - 1)}>
-          <ChevronLeft size={18} color={colors.ink} />
-        </IconButton>
-        <IconButton size={40} disabled={off === MAX_OFF} label="Next day" onPress={() => go(off + 1)}>
-          <ChevronRight size={18} color={colors.ink} />
-        </IconButton>
-        <IconButton size={40} label="Open calendar" onPress={() => setCalOpen(true)}>
-          <CalendarDays size={18} color={colors.accentSoft} />
-        </IconButton>
-      </View>
-
-      <View style={{ flexDirection: 'row', gap: 4 }}>
-        {strip.map((o) => {
-          const d = dateAt(o);
-          const on = o === off;
-          return (
-            <Pressable
-              key={o}
-              onPress={() => go(o)}
-              accessibilityRole="button"
-              accessibilityLabel={fmtShort(toIso(d))}
-              accessibilityState={{ selected: on }}
-              style={({ pressed }) => ({
-                flex: 1,
-                minHeight: 48,
-                borderRadius: 12,
-                borderWidth: o === 0 && !on ? 1.5 : 0,
-                borderColor: colors.brandRing,
-                backgroundColor: on ? colors.accent : pressed ? colors.line : colors.inset,
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 1,
-              })}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '600', color: on ? 'rgba(255,255,255,0.85)' : colors.muted }}>
-                {dayName(toIso(d))}
-              </Text>
-              <Text style={{ fontSize: 16, fontWeight: '700', color: on ? '#FFFFFF' : colors.ink }}>{d.getDate()}</Text>
-              <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: countOf(o) ? (on ? '#FFFFFF' : colors.brandDot) : 'transparent' }} />
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {showNotices ? (
-        <View style={{ gap: 8 }}>
-          {dayEvents.map((e) => (
-            <Notice key={e.id} tone="warn" icon={BellRing}>
-              <Text style={{ fontWeight: '700' }}>{e.title}</Text>
-              {isToday ? (e.affectsClasses ? '. Affected classes are cancelled.' : '.') : e.type ? ` (${e.type}).` : '.'}
-            </Notice>
-          ))}
-
-          {isToday && note ? <Notice tone="bad">{note}</Notice> : null}
-
-          {isToday && ask ? (
-            <View style={{ borderRadius: 14, borderWidth: HAIR, borderColor: colors.brandLine, backgroundColor: colors.surface, padding: 14, gap: 12 }}>
-              <Text style={{ fontSize: 13.5, lineHeight: 19, color: colors.ink }}>
-                <Text style={{ fontWeight: '700' }}>{ask.c.name}</Text> was cancelled by a holiday or class cancel. Mark it {ask.s} anyway?
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Button size="sm" onPress={() => { onMark(ask.c, ask.s, true); setAsk(null); }}>Mark {ask.s}</Button>
-                <Button size="sm" variant="glass" onPress={() => setAsk(null)}>Keep cancelled</Button>
-              </View>
+    <GlassCard radius={22}>
+      <View style={{ borderRadius: 22, overflow: 'hidden', backgroundColor: dark ? DARK.tint : 'transparent', padding: 16, gap: 14 }}>
+        {/* Header */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={{ fontSize: 20, fontWeight: '700', letterSpacing: -0.5, color: colors.ink }}>{label}</Text>
+              {demo && isToday ? <Badge tone="brand">Sample</Badge> : null}
             </View>
-          ) : null}
+            <Text numberOfLines={1} style={{ fontSize: 12, color: colors.muted, marginTop: 2 }}>
+              {fmtLong(iso)} · {countText}
+            </Text>
+          </View>
+          {!isToday && (
+            <Pressable
+              onPress={() => go(0)}
+              accessibilityRole="button"
+              accessibilityLabel="Back to today"
+              style={({ pressed }) => [
+                dark ? flat({ pressed, selected: true }) : [glassSurface(dark, { strong: true, pressed, shadow: false }), { backgroundColor: colors.brandBg }],
+                { height: 38, paddingHorizontal: 12, borderRadius: 19, justifyContent: 'center' },
+              ]}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '600', color: dark ? colors.ink : colors.brandFg }}>Today</Text>
+            </Pressable>
+          )}
+          <RoundButton disabled={off === 0} label="Previous day" onPress={() => go(off - 1)}>
+            <ChevronLeft size={18} color={colors.ink} />
+          </RoundButton>
+          <RoundButton disabled={off === MAX_OFF} label="Next day" onPress={() => go(off + 1)}>
+            <ChevronRight size={18} color={colors.ink} />
+          </RoundButton>
+          <RoundButton label="Open calendar" onPress={() => setCalOpen(true)}>
+            <CalendarDays size={17} color={dark ? colors.body : colors.brandFg} />
+          </RoundButton>
         </View>
-      ) : null}
 
-      <View style={{ gap: 8 }}>
-        {!known ? (
-          loadProblem ? (
-            <Empty
-              title={`Couldn't load ${fmtShort(iso)}`}
-              sub={status[iso] === 'failed' ? 'Check your connection and try again.' : 'No classes came back for this day.'}
-              action={
-                <Button size="sm" variant="glass" onPress={retry}>
-                  <RefreshCw size={14} color={colors.ink} />
-                  Try again
-                </Button>
-              }
-            />
-          ) : (
-            [0, 1, 2].map((i) => (
-              <View key={i} style={{ height: 56, borderRadius: 14, backgroundColor: colors.inset, opacity: 1 - i * 0.25 }} />
+        {/* Week strip */}
+        <View style={{ flexDirection: 'row', gap: 4 }}>
+          {strip.map((o) => {
+            const d = dateAt(o);
+            const on = o === off;
+            return (
+              <Pressable
+                key={o}
+                onPress={() => go(o)}
+                accessibilityRole="button"
+                accessibilityLabel={fmtShort(toIso(d))}
+                accessibilityState={{ selected: on }}
+                style={({ pressed }) => [
+                  on ? selected(colors, dark) : well(colors, dark, pressed),
+                  { flex: 1, minHeight: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 1 },
+                  o === 0 && !on && todayRing(colors, dark),
+                ]}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '600', color: on ? onFg : colors.muted }}>{dayName(toIso(d))}</Text>
+                <Text style={{ fontSize: 16, fontWeight: on ? '700' : '600', color: on ? onFg : colors.ink }}>{d.getDate()}</Text>
+                <View
+                  style={{
+                    width: 4,
+                    height: 4,
+                    borderRadius: 2,
+                    opacity: 1,
+                    backgroundColor: countOf(o) ? (on && !dark ? onFg : colors.brandDot) : 'transparent',
+                  }}
+                />
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* Notices */}
+        {showNotices ? (
+          <View style={{ gap: 8 }}>
+            {dayEvents.map((e) => (
+              <Notice key={e.id} tone="warn" icon={BellRing}>
+                <Text style={{ fontWeight: '700' }}>{e.title}</Text>
+                {isToday ? (e.affectsClasses ? '. Affected classes are cancelled.' : '.') : e.type ? ` (${e.type}).` : '.'}
+              </Notice>
+            ))}
+
+            {isToday && note ? <Notice tone="bad">{note}</Notice> : null}
+
+            {isToday && ask ? (
+              <View style={[dark ? flat() : glassSurface(dark, { strong: true, shadow: false }), { borderRadius: 14, padding: 14, gap: 12 }]}>
+                <Text style={{ fontSize: 13.5, lineHeight: 19, color: colors.ink }}>
+                  <Text style={{ fontWeight: '700' }}>{ask.c.name}</Text> was cancelled by a holiday or class cancel. Mark it {ask.s} anyway?
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Button size="sm" onPress={() => { onMark(ask.c, ask.s, true); setAsk(null); }}>Mark {ask.s}</Button>
+                  <Button size="sm" variant="glass" onPress={() => setAsk(null)}>Keep cancelled</Button>
+                </View>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
+        {/* Classes */}
+        <View style={{ gap: 8 }}>
+          {!known ? (
+            loadProblem ? (
+              <Empty
+                title={`Couldn't load ${fmtShort(iso)}`}
+                sub={status[iso] === 'failed' ? 'Check your connection and try again.' : 'No classes came back for this day.'}
+                action={
+                  <Button size="sm" variant="glass" onPress={retry}>
+                    <RefreshCw size={14} color={colors.ink} />
+                    Try again
+                  </Button>
+                }
+              />
+            ) : (
+              [0, 1, 2].map((i) => (
+                <View key={i} style={[well(colors, dark), { height: 56, borderRadius: 14, opacity: 1 - i * 0.25 }]} />
+              ))
+            )
+          ) : classes.length ? (
+            classes.map((c) => (
+              <AttendanceClassRow
+                key={c.id}
+                c={c}
+                future={off > 0}
+                readOnly={!isToday}
+                next={c.id === nextId}
+                onMark={pick}
+                onOpen={(x) => setDetailId(x.id)}
+                colors={colors}
+                advice={adviceFor(c)}
+              />
             ))
-          )
-        ) : classes.length ? (
-          classes.map((c) => (
-            <AttendanceClassRow
-              key={c.id}
-              c={c}
-              future={off > 0}
-              readOnly={!isToday}
-              next={c.id === nextId}
-              onMark={pick}
-              onOpen={(x) => setDetailId(x.id)}
-              colors={colors}
-              advice={adviceFor(c)}
+          ) : (
+            <Empty
+              title={isToday ? 'No classes today' : `No classes ${off === 1 ? 'tomorrow' : 'on ' + dayName(iso, 'long')}`}
+              sub={isToday && today.nextDay ? `Next classes: ${fmtLong(today.nextDay.date)}, ${today.nextDay.classCount} scheduled.` : 'Enjoy the free day.'}
             />
-          ))
-        ) : (
-          <Empty
-            title={isToday ? 'No classes today' : `No classes ${off === 1 ? 'tomorrow' : 'on ' + dayName(iso, 'long')}`}
-            sub={isToday && today.nextDay ? `Next classes: ${fmtLong(today.nextDay.date)}, ${today.nextDay.classCount} scheduled.` : 'Enjoy the free day.'}
-          />
-        )}
+          )}
+        </View>
+
+        <Text style={{ fontSize: 12, color: colors.muted }}>
+          {isToday ? (demo ? 'Tap ✓, ✕ or shield to mark a class.' : 'Tap the same mark again to clear it.') : 'Marking opens on the day itself.'}
+        </Text>
+
+        <DetailSheet c={detail} date={fmtLong(iso)} canMark={isToday} onPick={popPick} onClose={() => setDetailId(null)} advice={detail ? adviceFor(detail) : null} />
+
+        <CalendarSheet
+          open={calOpen}
+          base={base}
+          off={off}
+          events={events}
+          onPick={(o) => {
+            go(o);
+            setCalOpen(false);
+          }}
+          onClose={() => setCalOpen(false)}
+        />
       </View>
-
-      <Text style={{ fontSize: 12, color: colors.muted }}>
-        {isToday ? (demo ? 'Tap ✓, ✕ or shield to mark a class.' : 'Tap the same mark again to clear it.') : 'Marking opens on the day itself.'}
-      </Text>
-
-      <DetailSheet c={detail} date={fmtLong(iso)} canMark={isToday} onPick={popPick} onClose={() => setDetailId(null)} advice={detail ? adviceFor(detail) : null} />
-
-      <CalendarSheet
-        open={calOpen}
-        base={base}
-        off={off}
-        events={events}
-        onPick={(o) => {
-          go(o);
-          setCalOpen(false);
-        }}
-        onClose={() => setCalOpen(false)}
-      />
-    </Card>
+    </GlassCard>
   );
 }

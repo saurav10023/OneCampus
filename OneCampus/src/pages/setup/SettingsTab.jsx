@@ -4,7 +4,7 @@ import { Check, ChevronDown, ChevronUp, Lock, Trash2, Undo2 } from 'lucide-react
 import { setupsApi, errMsg, pick, toDateInput } from '@/api/endpoints';
 import { useAuth } from '@/context/AuthContext';
 import { useNavigate } from '@/lib/router';
-import { Alert, Button, Card, Warnings } from '@/components/Ui';
+import { Alert, Warnings } from '@/components/Ui';
 import SetupForm from '@/components/SetupForm';
 import { FadeIn, Skeleton } from '@/components/Ux';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -28,22 +28,79 @@ const diff = (setup, body) => {
   return out;
 };
 
-const Btn = ({ label, icon: Icon, onPress, bg, fg, disabled, style }) => (
-  <Pressable
-    onPress={onPress}
-    disabled={disabled}
-    accessibilityRole="button"
-    style={({ pressed }) => [styles.btn, { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.7 : 1 }, style]}
-  >
-    {Icon ? <Icon size={15} color={fg} /> : null}
-    <Text style={[styles.btnText, { color: fg }]}>{label}</Text>
-  </Pressable>
-);
+/* ---------- glass helpers (same as Setups) ---------- */
+
+const HAIR = StyleSheet.hairlineWidth;
+const LINE = 'rgba(255,255,255,0.11)';
+const SOLID = '#F4F4F5';
+const ON_SOLID = '#111113';
+
+const surface = (colors, dark, pressed) => ({
+  borderWidth: HAIR,
+  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
+  borderColor: dark ? LINE : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+});
+
+const alpha = (c, a, fallback) => {
+  if (!/^#[0-9a-f]{6}$/i.test(c || '')) return fallback;
+  const n = parseInt(c.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+};
+
+const tinted = (color, dark) => ({
+  borderWidth: HAIR,
+  backgroundColor: alpha(color, dark ? 0.14 : 0.08, '#F1F5F9'),
+  borderColor: alpha(color, dark ? 0.38 : 0.24, 'rgba(15,23,42,0.08)'),
+});
+
+/* ---------- building blocks ---------- */
+
+// variant: 'glass' | 'primary' | 'danger'
+const Btn = ({ label, icon: Icon, onPress, variant = 'glass', disabled, busy, style }) => {
+  const { colors, dark } = useThemeTokens();
+  const fg = variant === 'primary' ? (dark ? ON_SOLID : '#FFFFFF') : variant === 'danger' ? '#FFFFFF' : colors.ink;
+  const look =
+    variant === 'primary'
+      ? { backgroundColor: dark ? SOLID : colors.accent }
+      : variant === 'danger'
+        ? { backgroundColor: colors.badSolid }
+        : null;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled || busy}
+      hitSlop={6}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.btn,
+        look ? [look, { opacity: pressed ? 0.88 : 1 }] : surface(colors, dark, pressed),
+        (disabled || busy) && { opacity: 0.5 },
+        style,
+      ]}
+    >
+      {Icon ? <Icon size={14} color={fg} /> : null}
+      <Text style={[styles.btnText, { color: fg }]}>{busy ? 'Working…' : label}</Text>
+    </Pressable>
+  );
+};
+
+const Note = ({ icon: Icon, color, textColor, children }) => {
+  const { dark } = useThemeTokens();
+  return (
+    <View style={[styles.note, tinted(color, dark)]}>
+      <Icon size={14} color={color} />
+      <Text style={[styles.sub, styles.flex, { color: textColor }]}>{children}</Text>
+    </View>
+  );
+};
+
+/* ---------- tab ---------- */
 
 const SettingsTab = ({ setup, onUpdated, readOnly }) => {
   const navigate = useNavigate();
   const { refreshUser } = useAuth();
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -55,7 +112,7 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
   const [alsoUnpublish, setAlsoUnpublish] = useState(null);
   const [dangerOpen, setDangerOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [countdown, setCountdown] = useState(null); // seconds left before deleting
+  const [countdown, setCountdown] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
@@ -152,54 +209,49 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
     ? Object.entries(impact)
         .filter(([, v]) => ['number', 'boolean'].includes(typeof v))
         .map(([k, v]) => `${pretty(k)}: ${typeof v === 'boolean' ? (v ? 'yes' : 'no') : v}`)
-        .join(', ')
+        .join(' · ')
     : '';
 
+  const DangerChevron = dangerOpen ? ChevronUp : ChevronDown;
+
   return (
-    <View style={{ gap: 12 }}>
+    <View style={styles.stack}>
       {setup.officialScheduleId && !readOnly ? (
-        <View style={[styles.note, { backgroundColor: colors.brandBg }]}>
-          <Lock size={14} color={colors.brandFg} />
-          <Text style={[styles.sub, styles.flex, { color: colors.brandFg }]}>
-            Following your CR's schedule. Changing branch, section, semester or year means leaving it.
-          </Text>
-        </View>
+        <Note icon={Lock} color={dark ? colors.ink : colors.accent} textColor={dark ? colors.body : colors.brandFg}>
+          Following your CR's schedule. Changing branch, section, semester or year means leaving it.
+        </Note>
       ) : null}
 
-      <SetupForm initial={setup} submitLabel="Save changes" loading={saving} disabled={readOnly} onSubmit={save} />
-
-      <Text style={[styles.sub, { color: colors.muted }]}>Changing the start or end date re-counts your classes.</Text>
+      <View style={[styles.card, styles.pad, surface(colors, dark)]}>
+        <SetupForm initial={setup} submitLabel="Save changes" loading={saving} disabled={readOnly} onSubmit={save} />
+        <Text style={[styles.meta, { color: colors.muted }]}>Changing the start or end date re-counts your classes.</Text>
+      </View>
 
       {/* Results sit beside the Save button so they are seen */}
       {error ? <Alert type="error">{error}</Alert> : null}
       {saved ? (
-        <View style={[styles.note, { backgroundColor: colors.okBg }]}>
-          <Check size={14} color={colors.okIcon} />
-          <Text style={[styles.title, { color: colors.ink }]}>Changes saved</Text>
-        </View>
+        <Note icon={Check} color={colors.okSolid} textColor={colors.ink}>
+          Changes saved
+        </Note>
       ) : null}
       <Warnings data={saved} />
 
       {pendingLeave ? (
-        <Alert type="warning">
-          <View style={{ gap: 8 }}>
-            <Text style={[styles.sub, { color: colors.warnFg }]}>
-              To change {Object.keys(pendingLeave).filter((k) => SCOPE.includes(k)).map(pretty).join(', ').toLowerCase()}, you must leave
-              the official schedule. Your subjects and classes are kept, but CR updates stop.
-            </Text>
-            <View style={styles.wrap}>
-              <Button size="sm" variant="danger" loading={saving} onPress={() => send(pendingLeave, true)}>
-                Leave and save
-              </Button>
-              <Button size="sm" variant="glass" disabled={saving} onPress={() => setPendingLeave(null)}>
-                Cancel
-              </Button>
-            </View>
+        <View style={[styles.card, styles.pad, tinted(colors.warnSolid, dark)]}>
+          <Text style={[styles.sub, { color: colors.warnFg }]}>
+            To change {Object.keys(pendingLeave).filter((k) => SCOPE.includes(k)).map(pretty).join(', ').toLowerCase()}, you must leave
+            the official schedule. Your subjects and classes are kept, but CR updates stop.
+          </Text>
+          <View style={styles.actions}>
+            <Btn variant="danger" label="Leave and save" busy={saving} onPress={() => send(pendingLeave, true)} />
+            <Btn label="Cancel" disabled={saving} onPress={() => setPendingLeave(null)} />
           </View>
-        </Alert>
+        </View>
       ) : null}
 
-      <Card style={[styles.danger, { borderColor: colors.badLine }]}>
+      {/* danger zone */}
+      <View style={[styles.card, surface(colors, dark)]}>
+        <View style={[styles.edge, { backgroundColor: colors.badSolid }]} />
         <Pressable
           onPress={() => {
             cancelDelete();
@@ -208,47 +260,57 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
           disabled={deleting}
           accessibilityRole="button"
           accessibilityState={{ expanded: dangerOpen }}
-          style={styles.dangerHead}
+          style={({ pressed }) => [styles.trigger, pressed && { opacity: 0.7 }]}
         >
-          <Trash2 size={17} color={colors.badFg} />
-          <Text style={[styles.title, styles.flex, { color: colors.ink }]}>Delete setup</Text>
-          {dangerOpen ? <ChevronUp size={16} color={colors.faint} /> : <ChevronDown size={16} color={colors.faint} />}
+          <View style={[styles.iconTile, { backgroundColor: alpha(colors.badSolid, dark ? 0.18 : 0.1, colors.inset) }]}>
+            <Trash2 size={15} color={colors.badFg} />
+          </View>
+          <View style={styles.flex}>
+            <Text style={[styles.itemName, { color: colors.ink }]}>Delete setup</Text>
+            <Text numberOfLines={1} style={[styles.meta, { color: colors.muted }]}>Permanent. Can't be undone.</Text>
+          </View>
+          <DangerChevron size={16} color={colors.muted} />
         </Pressable>
 
         {dangerOpen ? (
           <FadeIn>
-            <View style={styles.dangerBody}>
+            <View style={[styles.body, { borderTopColor: dark ? LINE : colors.line }]}>
               <Text style={[styles.sub, { color: colors.muted }]}>
                 Permanently removes this setup and everything in it. To only hide it, archive it from the Setups page.
               </Text>
               {impactError ? <Alert type="error">{impactError}</Alert> : null}
               {!impact && !impactError ? <Skeleton height={18} /> : null}
-              {impactText ? <Text style={[styles.sub, { color: colors.body }]}>{impactText}</Text> : null}
+              {impactText ? (
+                <View style={[styles.inset, tinted(colors.badSolid, dark)]}>
+                  <Text style={[styles.sub, { color: colors.body }]}>{impactText}</Text>
+                </View>
+              ) : null}
 
               {published ? (
                 <View style={{ gap: 6 }}>
-                  <Text style={[styles.sub, { color: colors.ink, fontWeight: '700' }]}>Your published listing</Text>
-                  <View style={styles.wrap}>
+                  <Text style={[styles.itemName, { color: colors.ink }]}>Your published listing</Text>
+                  <View style={[styles.segment, surface(colors, dark)]}>
                     {[
                       [true, 'Take it down'],
                       [false, 'Keep it listed'],
                     ].map(([value, label]) => {
                       const on = alsoUnpublish === value;
                       return (
-                        <Btn
+                        <Pressable
                           key={label}
-                          label={label}
-                          bg={on ? colors.accent : colors.inset}
-                          fg={on ? '#FFFFFF' : colors.body}
-                          disabled={countdown !== null || deleting}
                           onPress={() => setAlsoUnpublish(value)}
-                          style={styles.flex}
-                        />
+                          disabled={countdown !== null || deleting}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: on }}
+                          style={[styles.segBtn, on && { backgroundColor: dark ? SOLID : colors.accent }]}
+                        >
+                          <Text style={[styles.btnText, { color: on ? (dark ? ON_SOLID : '#FFFFFF') : colors.body }]}>{label}</Text>
+                        </Pressable>
                       );
                     })}
                   </View>
                   {alsoUnpublish !== null ? (
-                    <Text style={[styles.sub, { color: colors.muted }]}>
+                    <Text style={[styles.meta, { color: colors.muted }]}>
                       {alsoUnpublish ? 'Copies people already made keep working.' : 'The listing can no longer be refreshed.'}
                     </Text>
                   ) : null}
@@ -258,43 +320,52 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
               {deleteError ? <Alert type="error">{deleteError}</Alert> : null}
 
               {countdown !== null ? (
-                <View style={[styles.undoBar, { backgroundColor: colors.inset }]} accessibilityLiveRegion="polite">
+                <View style={[styles.undoBar, surface(colors, dark)]} accessibilityLiveRegion="polite">
                   <View style={styles.undoRow}>
-                    <Text style={[styles.title, styles.flex, { color: colors.ink }]}>Deleting in {countdown}s</Text>
-                    <Btn label="Undo" icon={Undo2} bg={colors.accent} fg="#FFFFFF" onPress={cancelDelete} />
+                    <Text style={[styles.itemName, styles.flex, { color: colors.ink }]}>Deleting in {countdown}s</Text>
+                    <Btn variant="primary" label="Undo" icon={Undo2} onPress={cancelDelete} />
                   </View>
-                  <View style={[styles.progress, { backgroundColor: colors.badFg, width: `${(countdown / UNDO_SECONDS) * 100}%` }]} />
+                  <View style={[styles.progress, { backgroundColor: colors.badSolid, width: `${(countdown / UNDO_SECONDS) * 100}%` }]} />
                 </View>
               ) : confirming ? (
-                <View style={styles.wrap}>
-                  <Btn label="Dismiss" bg={colors.inset} fg={colors.ink} onPress={cancelDelete} style={styles.flex} />
-                  <Btn label="Yes, delete" bg={colors.badFg} fg="#FFFFFF" disabled={needsChoice} onPress={() => setCountdown(UNDO_SECONDS)} style={styles.flex} />
+                <View style={styles.actions}>
+                  <Btn label="Dismiss" onPress={cancelDelete} style={styles.flex} />
+                  <Btn variant="danger" label="Yes, delete" disabled={needsChoice} onPress={() => setCountdown(UNDO_SECONDS)} style={styles.flex} />
                 </View>
               ) : (
-                <Button variant="danger" loading={deleting} disabled={needsChoice} onPress={() => setConfirming(true)}>
-                  Delete setup
-                </Button>
+                <View style={styles.actions}>
+                  <Btn variant="danger" icon={Trash2} label="Delete setup" busy={deleting} disabled={needsChoice}
+                    onPress={() => setConfirming(true)} style={styles.flex} />
+                </View>
               )}
             </View>
           </FadeIn>
         ) : null}
-      </Card>
+      </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  note: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, padding: 10 },
-  title: { fontSize: 14, fontWeight: '700' },
+  stack: { gap: 8 },
+  flex: { flex: 1, minWidth: 0 },
+  card: { borderRadius: 14, overflow: 'hidden' },
+  pad: { padding: 12, gap: 8 },
+  edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
+  trigger: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 13, paddingRight: 10, paddingVertical: 10 },
+  body: { borderTopWidth: HAIR, paddingHorizontal: 13, paddingTop: 10, paddingBottom: 12, gap: 10 },
+  iconTile: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  itemName: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
+  meta: { fontSize: 11.5, lineHeight: 16 },
   sub: { fontSize: 12.5, lineHeight: 18 },
-  danger: { padding: 0, borderRadius: 16, overflow: 'hidden' },
-  dangerHead: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14 },
-  dangerBody: { paddingHorizontal: 14, paddingBottom: 14, gap: 10 },
-  btn: { height: 40, paddingHorizontal: 14, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  btnText: { fontSize: 13, fontWeight: '700' },
-  undoBar: { borderRadius: 14, overflow: 'hidden' },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, padding: 10 },
+  inset: { borderRadius: 10, padding: 9 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  btn: { minHeight: 36, borderRadius: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  btnText: { fontSize: 12.5, fontWeight: '700' },
+  segment: { flexDirection: 'row', borderRadius: 12, padding: 3, gap: 3 },
+  segBtn: { flex: 1, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  undoBar: { borderRadius: 12, overflow: 'hidden' },
   undoRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, paddingLeft: 12 },
   progress: { height: 3 },
 });

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { History, Redo2, RotateCcw, Undo2 } from 'lucide-react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChevronDown, ChevronRight, History, Pencil, Redo2, RotateCcw, Undo2 } from 'lucide-react-native';
 import { officialSchedulesApi, errMsg } from '@/api/endpoints';
-import { Alert, Badge, Card, EmptyState, PageSpinner } from '@/components/Ui';
+import { Alert, PageSpinner } from '@/components/Ui';
 import { useNoteDialog } from '@/components/FormKit';
 import { useThemeTokens } from '@/styles/darkTheme';
 
@@ -30,26 +30,113 @@ const dayLabel = (dt) => {
     dt.getFullYear() !== now.getFullYear() ? ` ${dt.getFullYear()}` : ''
   }`;
 };
+const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 
-const opTone = { undo: 'amber', redo: 'brand', revert: 'red' };
+/* ---------- glass helpers (same look as the Setups screen) ---------- */
 
-const Chip = ({ icon: Icon, label, color, onPress, colors }) => (
-  <TouchableOpacity
-    onPress={onPress}
-    activeOpacity={0.75}
-    style={[styles.chip, { borderColor: colors.line, backgroundColor: colors.surface }]}
-  >
-    <Icon size={13} color={color} />
-    <Text style={[styles.chipText, { color }]}>{label}</Text>
-  </TouchableOpacity>
-);
+const HAIR = StyleSheet.hairlineWidth;
+const LINE = 'rgba(255,255,255,0.11)';
+
+const surface = (colors, dark, pressed) => ({
+  borderWidth: HAIR,
+  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
+  borderColor: dark ? LINE : colors.line,
+  borderTopColor: dark ? 'rgba(255,255,255,0.20)' : colors.line,
+});
+
+const alpha = (c, a, fallback) => {
+  if (!/^#[0-9a-f]{6}$/i.test(c || '')) return fallback;
+  const n = parseInt(c.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+};
+
+/** Icon and colour for each kind of change. */
+const kindOf = (a, colors) => {
+  if (a.op === 'undo') return { icon: Undo2, color: colors.warnSolid };
+  if (a.op === 'redo') return { icon: Redo2, color: colors.accent };
+  if (a.op === 'revert') return { icon: RotateCcw, color: colors.badSolid };
+  return { icon: Pencil, color: colors.okSolid };
+};
+
+const ActionBtn = ({ icon: Icon, label, danger, onPress }) => {
+  const { colors, dark } = useThemeTokens();
+  const fg = danger ? colors.badIcon : colors.ink;
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.btn, surface(colors, dark, pressed)]}
+    >
+      <Icon size={13} color={fg} />
+      <Text style={[styles.btnText, { color: fg }]}>{label}</Text>
+    </Pressable>
+  );
+};
+
+/** One compact row. Tap it to see details and actions. */
+const Entry = ({ a, open, onToggle, isAdmin, readOnly, onUndo, onRedo, onRevert }) => {
+  const { colors, dark } = useThemeTokens();
+  const { icon: Icon, color } = kindOf(a, colors);
+  const undone = Boolean(a.undoneBy);
+  const dt = toDate(a.createdAt);
+  const canUndo = !undone && a.op !== 'undo';
+  const canRedo = !undone && a.op === 'undo';
+  const hasActions = !readOnly && (canUndo || canRedo || isAdmin);
+  const reached = Number(a.affectedStudents);
+  const showReached = a.affectedStudents != null && Number.isFinite(reached);
+  const meta = [
+    a.op && cap(a.op),
+    a.actorRole && cap(a.actorRole),
+    showReached && `Reached ${reached} student${reached === 1 ? '' : 's'}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const Chevron = open ? ChevronDown : ChevronRight;
+
+  return (
+    <View style={[styles.entry, { borderTopColor: dark ? LINE : colors.line }]}>
+      <Pressable
+        onPress={onToggle}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        style={({ pressed }) => [styles.entryRow, pressed && { opacity: 0.6 }]}
+      >
+        <Icon size={13} color={undone ? colors.muted : color} />
+        <Text numberOfLines={open ? undefined : 1} style={[styles.summary, { color: undone ? colors.muted : colors.ink }]}>
+          {a.summary || 'Change'}
+        </Text>
+        {undone ? <Text style={[styles.meta, { color: colors.warnFg }]}>Undone</Text> : null}
+        {dt ? <Text style={[styles.meta, { color: colors.muted }]}>{timeOf(dt)}</Text> : null}
+        <Chevron size={14} color={colors.muted} />
+      </Pressable>
+
+      {open ? (
+        <View style={styles.details}>
+          {meta ? <Text style={[styles.meta, { color: colors.muted }]}>{meta}</Text> : null}
+          {a.note ? <Text style={[styles.noteText, { color: colors.body }]}>“{a.note}”</Text> : null}
+          {hasActions ? (
+            <View style={styles.actions}>
+              {canUndo ? <ActionBtn icon={Undo2} label="Undo" onPress={onUndo} /> : null}
+              {canRedo ? <ActionBtn icon={Redo2} label="Redo" onPress={onRedo} /> : null}
+              {isAdmin ? <ActionBtn icon={RotateCcw} label="Revert" danger onPress={onRevert} /> : null}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+};
 
 const HistoryPanel = ({ scheduleId, isAdmin, readOnly, version, onChanged }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [ask, noteDialog] = useNoteDialog();
+  const [openDays, setOpenDays] = useState({});
+  const [openId, setOpenId] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -92,139 +179,78 @@ const HistoryPanel = ({ scheduleId, isAdmin, readOnly, version, onChanged }) => 
 
   if (loading) return <PageSpinner />;
 
-  const dotColor = (a) => {
-    if (a.undoneBy) return colors.faint;
-    if (a.op === 'undo') return colors.warnSolid;
-    if (a.op === 'revert') return colors.badFg || '#DC2626';
-    if (a.op === 'redo') return colors.accent;
-    return colors.okSolid;
-  };
-
   return (
-    <View style={{ gap: 12 }}>
+    <View style={styles.page}>
       {error ? <Alert type="error">{error}</Alert> : null}
 
       {list.length === 0 ? (
-        <EmptyState
-          icon={History}
-          title="No changes yet"
-          text="Every edit you make is recorded here so you can undo mistakes."
-        />
+        // A failed load shows only the error, not "No changes yet".
+        error ? null : (
+          <View style={[styles.empty, surface(colors, dark)]}>
+            <History size={20} color={colors.muted} />
+            <Text style={[styles.dayText, styles.emptyTitle, { color: colors.ink }]}>No changes yet</Text>
+            <Text style={[styles.meta, styles.center, { color: colors.muted }]}>
+              Every edit you make is recorded here so you can undo mistakes.
+            </Text>
+          </View>
+        )
       ) : (
-        <>
-          <Text style={[styles.count, { color: colors.muted }]}>
-            {list.length} change{list.length === 1 ? '' : 's'}
-          </Text>
+        days.map((day, d) => {
+          // The newest day starts open; the rest start closed.
+          const dayOpen = openDays[day.key] ?? d === 0;
+          const Chevron = dayOpen ? ChevronDown : ChevronRight;
+          return (
+          <View key={`${day.key}-${d}`} style={[styles.card, surface(colors, dark)]}>
+            <Pressable
+              onPress={() => setOpenDays((o) => ({ ...o, [day.key]: !dayOpen }))}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: dayOpen }}
+              style={({ pressed }) => [styles.dayRow, pressed && { opacity: 0.6 }]}
+            >
+              <Chevron size={15} color={colors.muted} />
+              <Text style={[styles.dayText, { color: colors.ink }]}>{day.label}</Text>
+              <Text style={[styles.meta, { color: colors.muted }]}>
+                {day.rows.length} change{day.rows.length === 1 ? '' : 's'}
+              </Text>
+            </Pressable>
 
-          {days.map((day) => (
-            <View key={day.key} style={{ gap: 6 }}>
-              <Text style={[styles.dayLabel, { color: colors.muted }]}>{day.label}</Text>
-              <Card style={styles.card}>
-                {day.rows.map((a, i) => {
-                  const aid = idOf(a);
-                  const dt = toDate(a.createdAt);
-                  const canUndo = !a.undoneBy && a.op !== 'undo';
-                  const canRedo = a.op === 'undo' && !a.undoneBy;
-                  const reached = Number(a.affectedStudents);
-                  const hasActions = !readOnly && (canUndo || canRedo || isAdmin);
-                  const isLast = i === day.rows.length - 1;
-                  const meta = [
-                    dt && timeOf(dt),
-                    Number.isFinite(reached) &&
-                      a.affectedStudents != null &&
-                      `reached ${reached} student${reached === 1 ? '' : 's'}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ');
-
-                  return (
-                    <View key={aid} style={styles.entry}>
-                      <View style={styles.rail}>
-                        <View style={[styles.dot, { backgroundColor: dotColor(a) }]} />
-                        {!isLast ? (
-                          <View style={[styles.line, { backgroundColor: colors.lineSoft || colors.line }]} />
-                        ) : null}
-                      </View>
-
-                      <View style={[styles.body, !isLast && { paddingBottom: 16 }, a.undoneBy ? { opacity: 0.65 } : null]}>
-                        <Text style={[styles.summary, { color: colors.ink }]}>
-                          {a.summary || 'Change'}
-                        </Text>
-
-                        <View style={styles.tagsRow}>
-                          {a.op ? <Badge tone={opTone[a.op] || 'neutral'}>{a.op}</Badge> : null}
-                          {a.undoneBy ? <Badge tone="amber">Undone</Badge> : null}
-                          {a.actorRole ? <Badge>{a.actorRole}</Badge> : null}
-                          {meta ? (
-                            <Text style={[styles.meta, { color: colors.muted }]}>{meta}</Text>
-                          ) : null}
-                        </View>
-
-                        {a.note ? (
-                          <Text style={[styles.note, { color: colors.body }]}>“{a.note}”</Text>
-                        ) : null}
-
-                        {hasActions ? (
-                          <View style={styles.actions}>
-                            {canUndo ? (
-                              <Chip
-                                icon={Undo2}
-                                label="Undo"
-                                color={colors.ink}
-                                colors={colors}
-                                onPress={() =>
-                                  act(api.undo, a, {
-                                    title: 'Undo change',
-                                    message: 'This change will be reversed for joined students.',
-                                    confirmLabel: 'Undo',
-                                    tone: 'primary',
-                                  })
-                                }
-                              />
-                            ) : null}
-                            {canRedo ? (
-                              <Chip
-                                icon={Redo2}
-                                label="Redo"
-                                color={colors.ink}
-                                colors={colors}
-                                onPress={() =>
-                                  act(api.redo, a, {
-                                    title: 'Redo change',
-                                    message: 'The undone change will be applied again.',
-                                    confirmLabel: 'Redo',
-                                    tone: 'primary',
-                                  })
-                                }
-                              />
-                            ) : null}
-                            {isAdmin ? (
-                              <Chip
-                                icon={RotateCcw}
-                                label="Revert"
-                                color={colors.badFg || '#DC2626'}
-                                colors={colors}
-                                onPress={() =>
-                                  act(api.revert, a, {
-                                    title: 'Revert change (admin)',
-                                    message:
-                                      'This forces the schedule back to how it was before this change.',
-                                    confirmLabel: 'Revert',
-                                    tone: 'danger',
-                                  })
-                                }
-                              />
-                            ) : null}
-                          </View>
-                        ) : null}
-                      </View>
-                    </View>
-                  );
-                })}
-              </Card>
-            </View>
-          ))}
-        </>
+            {dayOpen && day.rows.map((a) => (
+              <Entry
+                key={idOf(a)}
+                a={a}
+                open={openId === idOf(a)}
+                onToggle={() => setOpenId((id) => (id === idOf(a) ? null : idOf(a)))}
+                isAdmin={isAdmin}
+                readOnly={readOnly}
+                onUndo={() =>
+                  act(api.undo, a, {
+                    title: 'Undo change',
+                    message: 'This change will be reversed for joined students.',
+                    confirmLabel: 'Undo',
+                    tone: 'primary',
+                  })
+                }
+                onRedo={() =>
+                  act(api.redo, a, {
+                    title: 'Redo change',
+                    message: 'The undone change will be applied again.',
+                    confirmLabel: 'Redo',
+                    tone: 'primary',
+                  })
+                }
+                onRevert={() =>
+                  act(api.revert, a, {
+                    title: 'Revert change (admin)',
+                    message: 'This forces the schedule back to how it was before this change.',
+                    confirmLabel: 'Revert',
+                    tone: 'danger',
+                  })
+                }
+              />
+            ))}
+          </View>
+          );
+        })
       )}
       {noteDialog}
     </View>
@@ -232,35 +258,24 @@ const HistoryPanel = ({ scheduleId, isAdmin, readOnly, version, onChanged }) => 
 };
 
 const styles = StyleSheet.create({
-  count: { fontSize: 13 },
-  dayLabel: { fontSize: 12.5, fontWeight: '600', paddingHorizontal: 4 },
-  card: { paddingHorizontal: 14, paddingTop: 14, paddingBottom: 14 },
-  entry: { flexDirection: 'row', gap: 12 },
-  rail: { width: 10, alignItems: 'center' },
-  dot: { width: 9, height: 9, borderRadius: 999, marginTop: 5 },
-  line: { width: 2, flex: 1, marginTop: 4, borderRadius: 2 },
-  body: { flex: 1, minWidth: 0 },
-  summary: { fontSize: 14.5, fontWeight: '600', lineHeight: 20 },
-  tagsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 5,
-  },
-  meta: { fontSize: 12.5 },
-  note: { fontSize: 13, fontStyle: 'italic', marginTop: 6, lineHeight: 18 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    height: 30,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  chipText: { fontSize: 12.5, fontWeight: '600' },
+  page: { gap: 6 },
+  center: { textAlign: 'center' },
+  card: { borderRadius: 12, paddingHorizontal: 10 },
+  empty: { borderRadius: 12, padding: 16, alignItems: 'center', gap: 6 },
+  dayRow: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  emptyTitle: { flex: 0 },
+  dayText: { flex: 1, fontSize: 13, fontWeight: '700', textAlign: 'left' },
+
+  entry: { borderTopWidth: HAIR },
+  entryRow: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
+  summary: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: '600' },
+  meta: { fontSize: 11, lineHeight: 15 },
+  details: { paddingLeft: 21, paddingBottom: 8, gap: 4 },
+  noteText: { fontSize: 12, lineHeight: 17 },
+
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 },
+  btn: { minHeight: 30, borderRadius: 9, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  btnText: { fontSize: 12, fontWeight: '700' },
 });
 
 export default HistoryPanel;

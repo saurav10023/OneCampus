@@ -37,16 +37,42 @@ const HAIR = StyleSheet.hairlineWidth;
 
 export const cx = (...a) => a.filter(Boolean);
 
+/* ---------- Glass tokens (derived from the existing theme tokens) ---------- */
+
+const useGlass = () => {
+  const { colors, dark } = useThemeTokens();
+  return {
+    colors,
+    dark,
+    // Surfaces
+    fill: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
+    fillField: dark ? 'rgba(255,255,255,0.05)' : colors.surface,
+    fillSoft: dark ? 'rgba(255,255,255,0.05)' : colors.inset,
+    fillPressed: dark ? 'rgba(255,255,255,0.13)' : colors.line,
+    // Lines
+    border: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+    // Top-edge light catch that gives the glass feel
+    edge: dark ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.95)',
+    edgeOnColor: 'rgba(255,255,255,0.28)',
+    shadow: dark ? '#000000' : '#1B1F3B',
+  };
+};
+
+const glassStyles = StyleSheet.create({
+  edge: { position: 'absolute', top: 0, left: 16, right: 16, height: HAIR },
+});
+
 /* ---------- Surfaces ---------- */
 
-// Flat card: surface fill + hairline border, no shadow (OneCampus elevation rules).
+// Glass card: translucent fill + hairline border + top edge highlight. No shadow (keeps it flat and fast).
 export const Card = ({ style, children, ...rest }) => {
-  const { colors } = useThemeTokens();
+  const g = useGlass();
   return (
     <View
-      style={[{ borderRadius: 18, backgroundColor: colors.surface, borderWidth: HAIR, borderColor: colors.line }, style]}
+      style={[{ borderRadius: 20, backgroundColor: g.fill, borderWidth: HAIR, borderColor: g.border }, style]}
       {...rest}
     >
+      <View pointerEvents="none" style={[glassStyles.edge, { backgroundColor: g.edge }]} />
       {children}
     </View>
   );
@@ -109,7 +135,7 @@ export const LoadingDots = ({ color, size = 6 }) => {
  * Softly pulsing rectangular bar for designed loading states.
  */
 export const ShimmerBar = ({ width = '100%', height = 12, radius = 8, delay = 0, style }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const pulse = useRef(new Animated.Value(0.45)).current;
 
   useEffect(() => {
@@ -133,7 +159,7 @@ export const ShimmerBar = ({ width = '100%', height = 12, radius = 8, delay = 0,
           width,
           height,
           borderRadius: radius,
-          backgroundColor: colors.lineSoft,
+          backgroundColor: dark ? 'rgba(255,255,255,0.10)' : colors.lineSoft,
           opacity: pulse,
         },
         style,
@@ -143,7 +169,101 @@ export const ShimmerBar = ({ width = '100%', height = 12, radius = 8, delay = 0,
 };
 
 /**
- * Designed animated page loader with sonar emblem, status copy, and optional preview skeletons.
+ * Emblem loader: brand logo inside a ring with a spinning accent arc and a soft sonar halo.
+ */
+const EmblemLoader = ({ size = 76 }) => {
+  const { colors, dark } = useThemeTokens();
+  const halo = useRef(new Animated.Value(0)).current;
+  const spin = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const haloLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(halo, { toValue: 1, duration: 1500, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(halo, { toValue: 0, duration: 0, useNativeDriver: true }),
+      ])
+    );
+    const spinLoop = Animated.loop(
+      Animated.timing(spin, { toValue: 1, duration: 1000, easing: Easing.linear, useNativeDriver: true })
+    );
+    haloLoop.start();
+    spinLoop.start();
+    return () => {
+      haloLoop.stop();
+      spinLoop.stop();
+    };
+  }, [halo, spin]);
+
+  const stroke = size >= 60 ? 3 : 2.5;
+  const inner = size - stroke * 2 - 12; // logo tile
+  const logo = Math.max(18, inner - 8);
+
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+    >
+      {/* Sonar halo */}
+      <Animated.View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: colors.brandBg,
+          opacity: halo.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0.8, 0.2, 0] }),
+          transform: [{ scale: halo.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.45] }) }],
+        }}
+      />
+      {/* Ring track */}
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          borderWidth: stroke,
+          borderColor: dark ? 'rgba(255,255,255,0.10)' : colors.line,
+        }}
+      />
+      {/* Spinning arc */}
+      <Animated.View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          borderWidth: stroke,
+          borderColor: 'transparent',
+          borderTopColor: colors.accent,
+          transform: [{ rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }],
+        }}
+      />
+      {/* Logo tile */}
+      <View
+        style={{
+          width: inner,
+          height: inner,
+          borderRadius: inner * 0.32,
+          borderWidth: HAIR,
+          borderColor: dark ? 'rgba(255,255,255,0.14)' : colors.line,
+          backgroundColor: dark ? 'rgba(255,255,255,0.07)' : colors.surface,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <BrandLogo size={logo} radius={Math.round(logo * 0.3)} border={false} />
+      </View>
+    </View>
+  );
+};
+
+/**
+ * Designed animated page loader: emblem, status copy, sweep line and optional preview skeletons.
  */
 export const PageSpinner = ({
   label = 'Loading BitAttend',
@@ -151,30 +271,33 @@ export const PageSpinner = ({
   compact = false,
   children,
 }) => {
-  const { colors } = useThemeTokens();
-  const halo = useRef(new Animated.Value(0)).current;
+  const { colors, dark } = useThemeTokens();
   const sweep = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const haloLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(halo, { toValue: 1, duration: 1350, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-        Animated.timing(halo, { toValue: 0, duration: 0, useNativeDriver: true }),
-      ])
-    );
     const sweepLoop = Animated.loop(
       Animated.sequence([
-        Animated.timing(sweep, { toValue: 1, duration: 1150, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(sweep, { toValue: 1, duration: 1250, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
         Animated.timing(sweep, { toValue: 0, duration: 0, useNativeDriver: true }),
       ])
     );
-    haloLoop.start();
     sweepLoop.start();
-    return () => {
-      haloLoop.stop();
-      sweepLoop.stop();
-    };
-  }, [halo, sweep]);
+    return () => sweepLoop.stop();
+  }, [sweep]);
+
+  const sweepBar = (
+    <View style={{ height: 3, width: '100%', backgroundColor: dark ? 'rgba(255,255,255,0.08)' : colors.inset, overflow: 'hidden' }}>
+      <Animated.View
+        style={{
+          height: '100%',
+          width: 120,
+          borderRadius: 999,
+          backgroundColor: colors.accent,
+          transform: [{ translateX: sweep.interpolate({ inputRange: [0, 1], outputRange: [-120, 460] }) }],
+        }}
+      />
+    </View>
+  );
 
   return (
     <View
@@ -186,61 +309,38 @@ export const PageSpinner = ({
         alignSelf: 'center',
         paddingHorizontal: compact ? 0 : 14,
         paddingVertical: compact ? 4 : 24,
-        gap: 12,
+        gap: 14,
       }}
     >
       <Card style={{ overflow: 'hidden' }}>
-        <View style={{ height: 3, width: '100%', backgroundColor: colors.inset, overflow: 'hidden' }}>
-          <Animated.View
-            style={{
-              height: '100%',
-              width: 110,
-              borderRadius: 999,
-              backgroundColor: colors.accent,
-              transform: [{ translateX: sweep.interpolate({ inputRange: [0, 1], outputRange: [-110, 420] }) }],
-            }}
-          />
-        </View>
-        <View style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <View style={{ width: 52, height: 52, alignItems: 'center', justifyContent: 'center' }}>
-            <Animated.View
-              pointerEvents="none"
-              style={{
-                position: 'absolute',
-                width: 48,
-                height: 48,
-                borderRadius: 16,
-                backgroundColor: colors.brandBg,
-                opacity: halo.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0.75, 0.2, 0] }),
-                transform: [{ scale: halo.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1.38] }) }],
-              }}
-            />
-            <View
-              style={{
-                width: 46,
-                height: 46,
-                borderRadius: 15,
-                borderWidth: 1.5,
-                borderColor: colors.brandLine || colors.line,
-                backgroundColor: colors.surface,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <BrandLogo size={42} radius={13} border={false} />
+        {sweepBar}
+        {compact ? (
+          <View style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+            <EmblemLoader size={48} />
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <Text style={{ fontSize: 15, fontWeight: '700', letterSpacing: -0.2, color: colors.ink }} numberOfLines={1}>
+                  {label}
+                </Text>
+                <LoadingDots color={colors.accent} size={5} />
+              </View>
+              <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{sub}</Text>
             </View>
           </View>
-          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <Text style={{ fontSize: 15.5, fontWeight: '700', color: colors.ink }} numberOfLines={1}>
-                {label}
-              </Text>
-              <LoadingDots color={colors.accent} size={5} />
+        ) : (
+          <View style={{ paddingHorizontal: 20, paddingTop: 26, paddingBottom: 24, alignItems: 'center', gap: 16 }}>
+            <EmblemLoader size={76} />
+            <View style={{ alignItems: 'center', gap: 6 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text style={{ fontSize: 17, fontWeight: '700', letterSpacing: -0.3, color: colors.ink }} numberOfLines={1}>
+                  {label}
+                </Text>
+                <LoadingDots color={colors.accent} size={5} />
+              </View>
+              <Text style={{ fontSize: 13.5, lineHeight: 19, color: colors.muted, textAlign: 'center', maxWidth: 300 }}>{sub}</Text>
             </View>
-            <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{sub}</Text>
           </View>
-          <ActivityIndicator size="small" color={colors.accent} />
-        </View>
+        )}
       </Card>
 
       {children ? (
@@ -254,15 +354,15 @@ export const PageSpinner = ({
             </View>
             <ShimmerBar width="78%" height={12} delay={180} />
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
-              <ShimmerBar width="31%" height={54} radius={12} delay={80} style={{ flex: 1 }} />
-              <ShimmerBar width="31%" height={54} radius={12} delay={180} style={{ flex: 1 }} />
-              <ShimmerBar width="31%" height={54} radius={12} delay={280} style={{ flex: 1 }} />
+              <ShimmerBar width="31%" height={54} radius={14} delay={80} style={{ flex: 1 }} />
+              <ShimmerBar width="31%" height={54} radius={14} delay={180} style={{ flex: 1 }} />
+              <ShimmerBar width="31%" height={54} radius={14} delay={280} style={{ flex: 1 }} />
             </View>
           </Card>
           <Card style={{ padding: 16, gap: 10 }}>
             <ShimmerBar width="38%" height={13} delay={100} />
-            <ShimmerBar width="92%" height={42} radius={12} delay={200} />
-            <ShimmerBar width="84%" height={42} radius={12} delay={300} />
+            <ShimmerBar width="92%" height={42} radius={14} delay={200} />
+            <ShimmerBar width="84%" height={42} radius={14} delay={300} />
           </Card>
         </View>
       ) : null}
@@ -284,14 +384,18 @@ export const Button = ({
   onClick,
   ...rest
 }) => {
-  const { colors } = useThemeTokens();
+  const g = useGlass();
+  const { colors } = g;
   const isDisabled = Boolean(loading || disabled);
   const handlePress = onPress || onClick;
 
   const fg = { primary: '#FFFFFF', danger: '#FFFFFF', glass: colors.ink, ghost: colors.body }[variant] || '#FFFFFF';
-  const base = { primary: colors.accent, danger: colors.badBtn, glass: colors.surface, ghost: 'transparent' }[variant] || colors.accent;
-  const pressedBg = { primary: colors.accent, danger: colors.badBtn, glass: colors.line, ghost: colors.inset }[variant] || colors.accent;
-  const border = { primary: colors.accent, danger: colors.badBtn, glass: colors.line, ghost: 'transparent' }[variant] || colors.line;
+  const base = { primary: colors.accent, danger: colors.badBtn, glass: g.fill, ghost: 'transparent' }[variant] || colors.accent;
+  const pressedBg =
+    { primary: colors.accent, danger: colors.badBtn, glass: g.fillPressed, ghost: g.dark ? 'rgba(255,255,255,0.08)' : colors.inset }[variant] ||
+    colors.accent;
+  const border = { primary: colors.accent, danger: colors.badBtn, glass: g.border, ghost: 'transparent' }[variant] || g.border;
+  const solid = variant === 'primary' || variant === 'danger';
 
   return (
     <Pressable
@@ -305,19 +409,26 @@ export const Button = ({
           alignItems: 'center',
           justifyContent: 'center',
           gap: 8,
-          borderRadius: 14,
+          borderRadius: 16,
           borderWidth: variant === 'ghost' ? 0 : HAIR,
           borderColor: border,
           backgroundColor: pressed && !isDisabled ? pressedBg : base,
-          minHeight: size === 'sm' ? 40 : 46,
+          minHeight: size === 'sm' ? 42 : 48,
           paddingHorizontal: size === 'sm' ? 14 : 18,
           paddingVertical: 8,
-          opacity: isDisabled ? 0.5 : pressed && (variant === 'primary' || variant === 'danger') ? 0.9 : 1,
+          opacity: isDisabled ? 0.5 : pressed && solid ? 0.9 : 1,
+          transform: [{ scale: pressed && !isDisabled ? 0.985 : 1 }],
         },
         style,
       ]}
       {...rest}
     >
+      {variant !== 'ghost' ? (
+        <View
+          pointerEvents="none"
+          style={[glassStyles.edge, { left: 14, right: 14, backgroundColor: solid ? g.edgeOnColor : g.edge }]}
+        />
+      ) : null}
       {loading && <ActivityIndicator size="small" color={fg} />}
       {React.Children.map(children, (child) =>
         typeof child === 'string' || typeof child === 'number' ? (
@@ -335,7 +446,8 @@ export const Button = ({
 /* ---------- Bottom sheet modal ---------- */
 
 export const Modal = ({ open, onClose, title, children, footer }) => {
-  const { colors } = useThemeTokens();
+  const g = useGlass();
+  const { colors } = g;
   const insets = useSafeAreaInsets();
 
   return (
@@ -354,16 +466,17 @@ export const Modal = ({ open, onClose, title, children, footer }) => {
             alignSelf: 'center',
             maxHeight: '90%',
             backgroundColor: colors.surface,
-            borderTopLeftRadius: 20,
-            borderTopRightRadius: 20,
+            borderTopLeftRadius: 28,
+            borderTopRightRadius: 28,
             borderWidth: HAIR,
-            borderColor: colors.line,
+            borderColor: g.border,
             overflow: 'hidden',
           }}
         >
-          <View style={{ alignSelf: 'center', marginTop: 8, width: 36, height: 4, borderRadius: 2, backgroundColor: colors.grabber }} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 }}>
-            <Text numberOfLines={1} style={{ flex: 1, fontSize: 18, fontWeight: '700', letterSpacing: -0.3, color: colors.ink }}>
+          <View pointerEvents="none" style={[glassStyles.edge, { left: 28, right: 28, backgroundColor: g.edge }]} />
+          <View style={{ alignSelf: 'center', marginTop: 9, width: 40, height: 5, borderRadius: 3, backgroundColor: colors.grabber }} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingTop: 10, paddingBottom: 8 }}>
+            <Text numberOfLines={1} style={{ flex: 1, fontSize: 19, fontWeight: '700', letterSpacing: -0.4, color: colors.ink }}>
               {title}
             </Text>
             <Pressable
@@ -374,16 +487,16 @@ export const Modal = ({ open, onClose, title, children, footer }) => {
               style={({ pressed }) => ({
                 width: 40,
                 height: 40,
-                borderRadius: 12,
+                borderRadius: 20,
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: pressed ? colors.line : colors.inset,
+                backgroundColor: pressed ? g.fillPressed : g.fillSoft,
               })}
             >
               <X size={19} color={colors.muted} />
             </Pressable>
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 18 }}>
             {children}
           </ScrollView>
           {footer ? (
@@ -392,7 +505,7 @@ export const Modal = ({ open, onClose, title, children, footer }) => {
                 borderTopWidth: HAIR,
                 borderTopColor: colors.lineSoft,
                 backgroundColor: colors.surface,
-                paddingHorizontal: 16,
+                paddingHorizontal: 18,
                 paddingTop: 12,
                 paddingBottom: Math.max(12, insets.bottom),
               }}
@@ -416,7 +529,7 @@ const pad2 = (n) => String(n).padStart(2, '0');
 const ymdStr = (y, m, d) => `${y}-${pad2(m + 1)}-${pad2(d)}`;
 
 const NavBtn = ({ label, onPress, children }) => {
-  const { colors } = useThemeTokens();
+  const g = useGlass();
   return (
     <Pressable
       onPress={onPress}
@@ -426,8 +539,8 @@ const NavBtn = ({ label, onPress, children }) => {
       style={({ pressed }) => ({
         width: 40,
         height: 40,
-        borderRadius: 12,
-        backgroundColor: pressed ? colors.line : colors.inset,
+        borderRadius: 20,
+        backgroundColor: pressed ? g.fillPressed : g.fillSoft,
         alignItems: 'center',
         justifyContent: 'center',
       })}
@@ -480,7 +593,7 @@ const DatePickerModal = ({ open, value, min, max, onSelect, onClose }) => {
           <NavBtn label="Previous month" onPress={() => stepMonth(-1)}>
             <ChevronLeft size={18} color={colors.ink} />
           </NavBtn>
-          <Text style={{ fontSize: 16, fontWeight: '700', color: colors.ink }}>{MONTHS[view.m]} {view.y}</Text>
+          <Text style={{ fontSize: 16, fontWeight: '700', letterSpacing: -0.2, color: colors.ink }}>{MONTHS[view.m]} {view.y}</Text>
           <NavBtn label="Next month" onPress={() => stepMonth(1)}>
             <ChevronRight size={18} color={colors.ink} />
           </NavBtn>
@@ -513,7 +626,7 @@ const DatePickerModal = ({ open, value, min, max, onSelect, onClose }) => {
                     flex: 1,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    borderRadius: 12,
+                    borderRadius: 14,
                     borderWidth: iso === todayIso && !selected ? 1.5 : 0,
                     borderColor: colors.brandRing,
                     backgroundColor: selected ? colors.accent : pressed ? colors.inset : 'transparent',
@@ -547,7 +660,8 @@ const DatePickerModal = ({ open, value, min, max, onSelect, onClose }) => {
 };
 
 const Chip = ({ on, label, width, onPress, a11y }) => {
-  const { colors } = useThemeTokens();
+  const g = useGlass();
+  const { colors } = g;
   return (
     <Pressable
       onPress={onPress}
@@ -557,12 +671,12 @@ const Chip = ({ on, label, width, onPress, a11y }) => {
       style={({ pressed }) => ({
         width,
         height: 40,
-        borderRadius: 12,
+        borderRadius: 14,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: on ? colors.accent : pressed ? colors.line : colors.inset,
+        backgroundColor: on ? colors.accent : pressed ? g.fillPressed : g.fillSoft,
         borderWidth: on ? 0 : HAIR,
-        borderColor: colors.line,
+        borderColor: g.border,
       })}
     >
       <Text style={{ fontSize: 13.5, fontWeight: '600', color: on ? '#FFFFFF' : colors.ink }}>{label}</Text>
@@ -673,7 +787,8 @@ export const Field = ({
   children,
   ...props
 }) => {
-  const { colors } = useThemeTokens();
+  const g = useGlass();
+  const { colors } = g;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const [reveal, setReveal] = useState(false);
@@ -684,9 +799,9 @@ export const Field = ({
   };
 
   const isDisabled = Boolean(disabled || readOnly);
-  const borderColor = error ? colors.badLine : focused ? colors.accent : colors.line;
+  const borderColor = error ? colors.badLine : focused ? colors.accent : g.border;
   const borderWidth = error || focused ? 1.5 : HAIR;
-  const bgColor = isDisabled ? colors.inset : colors.surface;
+  const bgColor = isDisabled ? g.fillSoft : g.fillField;
 
   const selectOptions = useMemo(() => (as === 'select' ? extractSelectOptions(children) : []), [as, children]);
   const selectedLabel = useMemo(() => {
@@ -699,11 +814,13 @@ export const Field = ({
   const isTextarea = as === 'textarea';
   const isPassword = type === 'password';
   const isPicker = as === 'select' || type === 'date' || type === 'time';
-  const shell = { minHeight: 46, paddingHorizontal: 14, borderRadius: 14, borderWidth, borderColor, backgroundColor: bgColor };
+  const shell = { minHeight: 48, paddingHorizontal: 14, borderRadius: 16, borderWidth, borderColor, backgroundColor: bgColor };
 
   return (
     <View style={[{ minWidth: 0 }, containerStyle]}>
-      {label ? <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.body, marginBottom: 6 }}>{label}</Text> : null}
+      {label ? (
+        <Text style={{ fontSize: 12.5, fontWeight: '600', letterSpacing: 0.1, color: colors.body, marginBottom: 6 }}>{label}</Text>
+      ) : null}
 
       {isPicker ? (
         <>
@@ -720,7 +837,7 @@ export const Field = ({
                 justifyContent: 'space-between',
                 gap: 8,
                 opacity: isDisabled ? 0.6 : 1,
-                backgroundColor: pressed && !isDisabled ? colors.inset : bgColor,
+                backgroundColor: pressed && !isDisabled ? g.fillSoft : bgColor,
               },
               style,
             ]}
@@ -750,10 +867,10 @@ export const Field = ({
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        minHeight: 48,
+                        minHeight: 50,
                         paddingHorizontal: 14,
-                        borderRadius: 14,
-                        backgroundColor: on ? colors.brandBg : pressed ? colors.line : colors.inset,
+                        borderRadius: 16,
+                        backgroundColor: on ? colors.brandBg : pressed ? g.fillPressed : g.fillSoft,
                         borderWidth: on ? HAIR : 0,
                         borderColor: colors.brandLine,
                         opacity: opt.disabled ? 0.45 : 1,
@@ -803,7 +920,7 @@ export const Field = ({
             style={[
               shell,
               {
-                minHeight: isTextarea ? (rows ? rows * 24 + 24 : 96) : 46,
+                minHeight: isTextarea ? (rows ? rows * 24 + 24 : 96) : 48,
                 paddingVertical: isTextarea ? 12 : 10,
                 paddingRight: isPassword ? 48 : 14,
                 color: colors.ink,
@@ -819,7 +936,7 @@ export const Field = ({
               hitSlop={4}
               accessibilityRole="button"
               accessibilityLabel={reveal ? 'Hide password' : 'Show password'}
-              style={{ position: 'absolute', right: 3, top: 3, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}
+              style={{ position: 'absolute', right: 4, top: 4, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}
             >
               {reveal ? <EyeOff size={18} color={colors.muted} /> : <Eye size={18} color={colors.muted} />}
             </Pressable>
@@ -854,11 +971,11 @@ export const Alert = ({ type = 'info', children, style }) => {
     <View
       accessibilityRole="alert"
       style={[
-        { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderRadius: 14, borderWidth: HAIR, borderColor: s.bd, backgroundColor: s.bg, padding: 12 },
+        { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderRadius: 16, borderWidth: HAIR, borderColor: s.bd, backgroundColor: s.bg, padding: 13 },
         style,
       ]}
     >
-      <s.Icon size={16} color={s.icon} style={{ marginTop: 2 }} />
+      <s.Icon size={17} color={s.icon} style={{ marginTop: 1.5 }} />
       <View style={{ flex: 1 }}>
         {typeof children === 'string' ? <Text style={{ fontSize: 13.5, lineHeight: 19, color: s.fg }}>{children}</Text> : children}
       </View>
@@ -884,9 +1001,9 @@ export const Warnings = ({ data }) => {
 };
 
 export const Badge = ({ tone = 'neutral', children, style }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const tones = {
-    neutral: { bg: colors.inset, fg: colors.body, bd: colors.line },
+    neutral: { bg: dark ? 'rgba(255,255,255,0.07)' : colors.inset, fg: colors.body, bd: dark ? 'rgba(255,255,255,0.11)' : colors.line },
     brand: { bg: colors.brandBg, fg: colors.brandFg, bd: colors.brandLine },
     green: { bg: colors.okBg, fg: colors.okFg, bd: colors.okLine },
     amber: { bg: colors.warnBg, fg: colors.warnFg, bd: colors.warnLine },
@@ -913,7 +1030,11 @@ export const Badge = ({ tone = 'neutral', children, style }) => {
       ]}
     >
       {React.Children.map(children, (c) =>
-        typeof c === 'string' || typeof c === 'number' ? <Text style={{ fontSize: 11.5, fontWeight: '600', color: t.fg }}>{c}</Text> : c
+        typeof c === 'string' || typeof c === 'number' ? (
+          <Text style={{ fontSize: 11.5, fontWeight: '600', letterSpacing: 0.1, color: t.fg }}>{c}</Text>
+        ) : (
+          c
+        )
       )}
     </View>
   );
@@ -926,7 +1047,7 @@ export const PageHeader = ({ title, subtitle, action }) => {
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginBottom: 18 }}>
       <View style={{ flex: 1, minWidth: 200 }}>
-        <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: '800', letterSpacing: -0.6, color: colors.ink }}>{title}</Text>
+        <Text accessibilityRole="header" style={{ fontSize: 27, fontWeight: '800', letterSpacing: -0.7, color: colors.ink }}>{title}</Text>
         {subtitle ? <Text style={{ fontSize: 14, lineHeight: 20, color: colors.muted, marginTop: 4 }}>{subtitle}</Text> : null}
       </View>
       {action}
@@ -937,13 +1058,25 @@ export const PageHeader = ({ title, subtitle, action }) => {
 export const EmptyState = ({ icon: Icon, title, text, action }) => {
   const { colors } = useThemeTokens();
   return (
-    <Card style={{ padding: 24, alignItems: 'center' }}>
+    <Card style={{ padding: 26, alignItems: 'center' }}>
       {Icon && (
-        <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: colors.brandBg, alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
-          <Icon size={22} color={colors.accentSoft} />
+        <View
+          style={{
+            width: 52,
+            height: 52,
+            borderRadius: 18,
+            borderWidth: HAIR,
+            borderColor: colors.brandLine,
+            backgroundColor: colors.brandBg,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: 14,
+          }}
+        >
+          <Icon size={23} color={colors.accentSoft} />
         </View>
       )}
-      <Text style={{ fontSize: 16, fontWeight: '700', color: colors.ink, textAlign: 'center' }}>{title}</Text>
+      <Text style={{ fontSize: 16.5, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, textAlign: 'center' }}>{title}</Text>
       {text ? <Text style={{ fontSize: 13.5, lineHeight: 20, color: colors.muted, marginTop: 4, textAlign: 'center' }}>{text}</Text> : null}
       {action ? <View style={{ marginTop: 16 }}>{action}</View> : null}
     </Card>
@@ -969,7 +1102,7 @@ export const ProgressBar = ({ value = 0, target }) => {
     <View
       accessibilityRole="progressbar"
       accessibilityValue={{ min: 0, max: 100, now: Math.round(v) }}
-      style={{ height: 6, borderRadius: 999, backgroundColor: colors.track, justifyContent: 'center' }}
+      style={{ height: 8, borderRadius: 999, backgroundColor: colors.track, justifyContent: 'center' }}
     >
       <View style={{ height: '100%', width: `${v}%`, borderRadius: 999, backgroundColor: ok ? colors.okSolid : colors.warnSolid }} />
       {target != null && (
@@ -990,7 +1123,8 @@ const itemLabel = (it) => it?.name || it?.title || it?.label || it?.subjectName 
 const MAX_CHIPS = 12;
 
 export const Summary = ({ data }) => {
-  const { colors } = useThemeTokens();
+  const g = useGlass();
+  const { colors } = g;
   if (!data || typeof data !== 'object') return null;
   const rows = [];
   Object.entries(data).forEach(([k, v]) => {
@@ -1010,7 +1144,17 @@ export const Summary = ({ data }) => {
   return (
     <View style={{ gap: 8 }}>
       {rows.map((r, i) => (
-        <View key={i} style={{ borderRadius: 14, backgroundColor: colors.inset, paddingHorizontal: 14, paddingVertical: 10 }}>
+        <View
+          key={i}
+          style={{
+            borderRadius: 16,
+            backgroundColor: g.fillSoft,
+            borderWidth: HAIR,
+            borderColor: g.border,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+          }}
+        >
           <Text style={{ fontSize: 12, color: colors.muted }}>{r.k}</Text>
           <Text style={{ fontSize: 14.5, fontWeight: '600', color: colors.ink, marginTop: 2 }}>{r.v}</Text>
           {r.chips?.length > 0 && (
@@ -1030,7 +1174,8 @@ export const Summary = ({ data }) => {
 /* ---------- Controls ---------- */
 
 export const Checkbox = ({ checked, onChange, label, disabled }) => {
-  const { colors } = useThemeTokens();
+  const g = useGlass();
+  const { colors } = g;
   return (
     <Pressable
       disabled={disabled}
@@ -1044,24 +1189,24 @@ export const Checkbox = ({ checked, onChange, label, disabled }) => {
         gap: 12,
         minHeight: 40,
         paddingHorizontal: 4,
-        borderRadius: 10,
-        backgroundColor: pressed ? colors.inset : 'transparent',
+        borderRadius: 12,
+        backgroundColor: pressed ? g.fillSoft : 'transparent',
         opacity: disabled ? 0.5 : 1,
       })}
     >
       <View
         style={{
-          width: 20,
-          height: 20,
-          borderRadius: 6,
+          width: 22,
+          height: 22,
+          borderRadius: 7,
           borderWidth: 1.5,
           borderColor: checked ? colors.accent : colors.lineStrong,
-          backgroundColor: checked ? colors.accent : colors.surface,
+          backgroundColor: checked ? colors.accent : g.fillField,
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        {checked && <Check size={13} color="#FFFFFF" strokeWidth={3} />}
+        {checked && <Check size={14} color="#FFFFFF" strokeWidth={3} />}
       </View>
       {label ? <Text style={{ flex: 1, fontSize: 14, color: colors.ink }}>{label}</Text> : null}
     </Pressable>
@@ -1069,7 +1214,7 @@ export const Checkbox = ({ checked, onChange, label, disabled }) => {
 };
 
 export const RangeSlider = ({ min = 0, max = 10, step = 1, value = 0, onChange, disabled }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const trackWidth = useRef(0);
   const clamped = Math.max(min, Math.min(max, value));
   const ratio = max > min ? (clamped - min) / (max - min) : 0;
@@ -1115,7 +1260,7 @@ export const RangeSlider = ({ min = 0, max = 10, step = 1, value = 0, onChange, 
       }}
       style={{ height: 40, justifyContent: 'center', opacity: disabled ? 0.45 : 1 }}
     >
-      <View style={{ height: 6, borderRadius: 999, backgroundColor: colors.track }}>
+      <View style={{ height: 8, borderRadius: 999, backgroundColor: colors.track }}>
         <View style={{ height: '100%', width: `${ratio * 100}%`, borderRadius: 999, backgroundColor: colors.accent }} />
       </View>
       <View
@@ -1123,18 +1268,18 @@ export const RangeSlider = ({ min = 0, max = 10, step = 1, value = 0, onChange, 
         style={{
           position: 'absolute',
           left: `${ratio * 100}%`,
-          marginLeft: -12,
-          width: 24,
-          height: 24,
-          borderRadius: 12,
+          marginLeft: -13,
+          width: 26,
+          height: 26,
+          borderRadius: 13,
           backgroundColor: colors.surface,
           borderWidth: 2.5,
           borderColor: colors.accent,
-          shadowColor: colors.dark ? '#000' : '#1B1F33',
-          shadowOpacity: 0.18,
-          shadowRadius: 3,
-          shadowOffset: { width: 0, height: 1 },
-          elevation: 2,
+          shadowColor: dark ? '#000000' : '#1B1F33',
+          shadowOpacity: 0.2,
+          shadowRadius: 4,
+          shadowOffset: { width: 0, height: 2 },
+          elevation: 3,
         }}
       />
     </View>
