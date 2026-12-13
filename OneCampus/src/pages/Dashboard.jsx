@@ -29,6 +29,7 @@ import { useRemainingClasses } from '@/lib/useRemainingClasses';
 import { Alert, Modal, PageHeader, PageSpinner, ProgressBar } from '@/components/Ui';
 import { SkeletonCards } from '@/components/Ux';
 import AttendanceClassRow, { AdviceLine, EVENT_KIND, KINDS, MarkButtons } from '@/components/AttendanceClassRow';
+import OfficialConnectPrompt from '@/components/OfficialConnectPrompt';
 import { FadeIn } from '@/components/AuthKit';
 import Ring from '@/components/Ring';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -699,7 +700,7 @@ const DayChip = ({ date, info, selected, isToday, onSelect, colors }) => {
 /* -------------------------------- Dashboard -------------------------------- */
 
 const Dashboard = () => {
-  const { setup } = useOutletContext();
+  const { setup, reload: reloadSetup } = useOutletContext();
   const { colors, dark } = useThemeTokens();
   const navigate = useNavigate();
   const setupId = setup._id;
@@ -905,6 +906,14 @@ const Dashboard = () => {
       {error ? <Alert type="error">{error}</Alert> : null}
 
       <View style={styles.stack}>
+        <OfficialConnectPrompt
+          setup={setup}
+          onConnected={async () => {
+            await reloadSetup?.();
+            await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall()]);
+          }}
+        />
+
         {/* Overall */}
         <FadeIn delay={40}>
           <Panel style={styles.overallCard}>

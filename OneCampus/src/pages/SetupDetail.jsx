@@ -15,6 +15,7 @@ import ClassesTab from './setup/ClassesTab';
 import CalendarTab from './setup/CalendarTab';
 import SettingsTab from './setup/SettingsTab';
 import OfficialJoin from '@/components/OfficialJoin';
+import OfficialConnectPrompt from '@/components/OfficialConnectPrompt';
 import ImportToSetup from '@/components/ImportToSetup';
 import { BetaBadge } from '@/components/ImportBetaWarning';
 import { FadeIn, Flash, SemesterBar, Skeleton, useFlash } from '@/components/Ux';
@@ -405,6 +406,17 @@ const SetupDetail = () => {
           <Alert type="warning">
             This setup is archived and read-only. You can look around, but changes are turned off.
           </Alert>
+        ) : null}
+
+        {!readOnly ? (
+          <OfficialConnectPrompt
+            setup={setup}
+            onConnected={async () => {
+              await Promise.all([loadSetup(), refreshUser?.()]);
+              setImportKey((k) => k + 1);
+              flash('Connected to official schedule');
+            }}
+          />
         ) : null}
 
         <SectionTabs value={tab} onChange={setTab} />

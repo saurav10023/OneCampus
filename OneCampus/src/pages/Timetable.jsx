@@ -22,6 +22,7 @@ import { addDays, dayLabel } from '@/lib/dates';
 import { dayNum } from '@/lib/dateui';
 import { Alert, Modal, PageHeader, PageSpinner } from '@/components/Ui';
 import { FadeIn, Skeleton } from '@/components/Ux';
+import OfficialConnectPrompt from '@/components/OfficialConnectPrompt';
 import RulesPanel from './timetable/RulesPanel';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { toneFor } from '@/styles/tones';
@@ -737,7 +738,7 @@ const ClassSheet = ({ pick, onClose, onOpenDay, onManage }) => {
 
 /* ═════════ Screen ═════════ */
 const Timetable = () => {
-  const { setup } = useOutletContext();
+  const { setup, reload: reloadSetup } = useOutletContext();
   const { colors, dark } = useThemeTokens();
   const [params, setParams] = useSearchParams();
   const now = useClock();
@@ -909,6 +910,15 @@ const Timetable = () => {
   return (
     <View style={styles.page}>
       <PageHeader title="Timetable" subtitle={setup.name} />
+      <OfficialConnectPrompt
+        setup={setup}
+        onConnected={async () => {
+          await reloadSetup?.();
+          setWeek(null);
+          setLoading(true);
+          setVersion((v) => v + 1);
+        }}
+      />
       <ViewTabs value={view} onChange={setView} />
 
       {view === 'rules' ? (

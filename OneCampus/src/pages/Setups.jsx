@@ -10,6 +10,7 @@ import { usePullToRefresh } from '@/ScrollToTop';
 import { setupsApi, errMsg } from '@/api/endpoints';
 import { getTonePalette } from '@/lib/attendance';
 import { Alert, PageHeader, PageSpinner, fmtDate } from '@/components/Ui';
+import OfficialConnectPrompt from '@/components/OfficialConnectPrompt';
 import { ConfirmDialog, FadeIn, Flash, SemesterBar, SkeletonCards, useFlash } from '@/components/Ux';
 import { useThemeTokens } from '@/styles/darkTheme';
 
@@ -349,6 +350,16 @@ const Setups = () => {
         <Onboarding onCreate={create} />
       ) : (
         <View style={styles.stack}>
+          {current ? (
+            <OfficialConnectPrompt
+              setup={current}
+              onConnected={async () => {
+                await Promise.all([load(), refreshUser?.()]);
+                flash('Connected to official schedule');
+              }}
+            />
+          ) : null}
+
           {showHero ? (
             <FadeIn>
               <CurrentSetup
