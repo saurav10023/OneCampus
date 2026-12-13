@@ -155,15 +155,16 @@ const DetailSheet = ({ c, date, canMark, onPick, onClose, advice }) => {
             <View
               style={[
                 dark ? flat() : glassSurface(dark, { shadow: false }),
-                { flexDirection: 'row', height: 46, borderRadius: 14, overflow: 'hidden' },
+                { flexDirection: 'row', flexWrap: 'wrap', minHeight: 46, borderRadius: 14, overflow: 'hidden' },
               ]}
             >
               {STATUSES.map(({ key: status, label: text, icon: Icon, colorKey }, i) => {
                 const on = c.status === status;
+                const activeBg = status === 'present' ? colors.okFg : status === 'absent' ? colors.badFg : colors.infoFg;
                 const tint = colors[colorKey];
-                /* light: solid fill when active; dark: quiet glass + coloured icon only */
+                /* light: readable dark-accent solid fill when active; dark: quiet glass + coloured icon */
                 const bg = on
-                  ? dark ? DARK.sel : tint
+                  ? dark ? DARK.sel : (activeBg || tint)
                   : null;
                 return (
                   <Pressable
@@ -174,10 +175,13 @@ const DetailSheet = ({ c, date, canMark, onPick, onClose, advice }) => {
                     accessibilityState={{ selected: on }}
                     style={({ pressed }) => ({
                       flex: 1,
+                      minWidth: 90,
+                      minHeight: 46,
+                      paddingHorizontal: 8,
                       flexDirection: 'row',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      gap: 6,
+                      gap: 5,
                       borderLeftWidth: i ? HAIR : 0,
                       borderLeftColor: dark ? DARK.line : colors.line,
                       backgroundColor: bg || (pressed ? (dark ? DARK.press : colors.accentTint) : 'transparent'),
@@ -293,10 +297,10 @@ const CalendarSheet = ({ open, base, off, events, onPick, onClose }) => {
           })}
         </View>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.warnSolid, opacity: 1 }} />
-            <Text style={{ fontSize: 12, color: colors.muted }}>Holiday, exam or quiz</Text>
+            <Text style={{ flexShrink: 1, fontSize: 12, color: colors.muted }}>Holiday, exam or quiz</Text>
           </View>
           <Button variant="glass" size="sm" disabled={off === 0} onPress={() => onPick(0)}>Jump to today</Button>
         </View>
@@ -443,12 +447,12 @@ export default function ScheduleCard({
 
   return (
     <GlassCard radius={22}>
-      <View style={{ borderRadius: 22, overflow: 'hidden', backgroundColor: dark ? DARK.tint : 'transparent', padding: 16, gap: 14 }}>
+      <View style={{ borderRadius: 22, overflow: 'hidden', padding: 16, gap: 14 }}>
         {/* Header */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <View style={{ flex: 1 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <View style={{ flex: 1, minWidth: 110 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={{ fontSize: 20, fontWeight: '700', letterSpacing: -0.5, color: colors.ink }}>{label}</Text>
+              <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 20, fontWeight: '700', letterSpacing: -0.5, color: colors.ink }}>{label}</Text>
               {demo && isToday ? <Badge tone="brand">Sample</Badge> : null}
             </View>
             <Text numberOfLines={1} style={{ fontSize: 12, color: colors.muted, marginTop: 2 }}>
@@ -530,7 +534,7 @@ export default function ScheduleCard({
                 <Text style={{ fontSize: 13.5, lineHeight: 19, color: colors.ink }}>
                   <Text style={{ fontWeight: '700' }}>{ask.c.name}</Text> was cancelled by a holiday or class cancel. Mark it {ask.s} anyway?
                 </Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   <Button size="sm" onPress={() => { onMark(ask.c, ask.s, true); setAsk(null); }}>Mark {ask.s}</Button>
                   <Button size="sm" variant="glass" onPress={() => setAsk(null)}>Keep cancelled</Button>
                 </View>

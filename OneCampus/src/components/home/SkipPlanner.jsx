@@ -56,16 +56,15 @@ const inARow = (a, h, goal) => {
 
 /* Dark mode: flat, fused glass (same as AttendanceCard / ScheduleCard) — no glow, no blur */
 const DARK = {
-  fill: 'rgba(255,255,255,0.03)',
-  press: 'rgba(255,255,255,0.055)',
-  sel: 'rgba(255,255,255,0.08)',
-  line: 'rgba(255,255,255,0.06)',
-  selLine: 'rgba(255,255,255,0.12)',
-  rim: 'rgba(255,255,255,0.11)',
-  selRim: 'rgba(255,255,255,0.18)',
-  track: 'rgba(255,255,255,0.06)',
+  fill: 'rgba(255,255,255,0.065)',
+  press: 'rgba(255,255,255,0.10)',
+  sel: 'rgba(255,255,255,0.13)',
+  line: 'rgba(255,255,255,0.11)',
+  selLine: 'rgba(255,255,255,0.20)',
+  rim: 'rgba(255,255,255,0.20)',
+  selRim: 'rgba(255,255,255,0.28)',
+  track: 'rgba(255,255,255,0.08)',
   tick: 'rgba(255,255,255,0.35)',
-  tint: 'rgba(0,0,0,0.32)',
 };
 const HAIR = StyleSheet.hairlineWidth;
 const flat = ({ pressed, selected } = {}) => ({
@@ -118,7 +117,7 @@ const Tile = ({ label, value, sub, tone }) => {
   return (
     <View style={[s.tile, { backgroundColor: tone.bg, borderColor: tone.line }, dark && { borderTopColor: DARK.rim }]}>
       <Text numberOfLines={1} style={[s.tileLabel, { color: tone.fg }]}>{label}</Text>
-      <Text numberOfLines={1} adjustsFontSizeToFit style={[s.tileValue, { color: tone.fg === colors.muted ? colors.ink : tone.fg }]}>
+      <Text numberOfLines={1} style={[s.tileValue, { color: tone.fg === colors.muted ? colors.ink : tone.fg }]}>
         {value}
       </Text>
       <Text numberOfLines={1} style={[s.tileSub, { color: colors.muted }]}>{sub}</Text>
@@ -130,8 +129,8 @@ const Mini = ({ label, value, color }) => {
   const { colors, dark } = useThemeTokens();
   return (
     <View style={[s.mini, dark ? flat() : { backgroundColor: colors.inset }]}>
-      <Text numberOfLines={1} adjustsFontSizeToFit style={[s.miniVal, { color: color || colors.ink }]}>{value}</Text>
-      <Text numberOfLines={1} style={[s.tiny, { color: colors.muted }]}>{label}</Text>
+      <Text numberOfLines={1} style={[s.miniVal, { color: color || colors.ink }]}>{value}</Text>
+      <Text numberOfLines={2} style={[s.tiny, { color: colors.muted, textAlign: 'center' }]}>{label}</Text>
     </View>
   );
 };
@@ -282,7 +281,7 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
 
   return (
     <GlassCard radius={22}>
-      <View style={[s.card, { backgroundColor: dark ? DARK.tint : 'transparent' }]}>
+      <View style={s.card}>
       {/* Header */}
       <Pressable
         onPress={() => {
@@ -357,12 +356,12 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
           {/* 2 ─ Compact info strip */}
           <View style={[s.info, well]}>
             <View style={s.infoCell}>
-              <Text style={[s.tiny, { color: colors.muted }]}>NOW</Text>
-              <Text style={[s.infoVal, { color: now == null ? colors.muted : now >= goal - EPS ? T.ok.fg : T.bad.fg }]}>{fmt(now)}</Text>
+              <Text numberOfLines={1} style={[s.tiny, { color: colors.muted }]}>NOW</Text>
+              <Text numberOfLines={1} style={[s.infoVal, { color: now == null ? colors.muted : now >= goal - EPS ? T.ok.fg : T.bad.fg }]}>{fmt(now)}</Text>
             </View>
             <View style={[s.infoCell, s.divider, { borderLeftColor: hair }]}>
-              <Text style={[s.tiny, { color: colors.muted }]}>ATTENDED</Text>
-              <Text style={[s.infoVal, { color: colors.ink }]}>
+              <Text numberOfLines={1} style={[s.tiny, { color: colors.muted }]}>ATTENDED</Text>
+              <Text numberOfLines={1} style={[s.infoVal, { color: colors.ink }]}>
                 {a}
                 <Text style={[s.infoOf, { color: colors.muted }]}>/{h}</Text>
               </Text>
@@ -377,9 +376,9 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
               accessibilityState={{ expanded: ui.target }}
               style={[s.infoCell, s.divider, { borderLeftColor: hair }]}
             >
-              <Text style={[s.tiny, { color: colors.muted }]}>TARGET {custom != null ? '•' : ''}</Text>
+              <Text numberOfLines={1} style={[s.tiny, { color: colors.muted }]}>TARGET {custom != null ? '•' : ''}</Text>
               <View style={s.row}>
-                <Text style={[s.infoVal, { color: colors.brandFg }]}>{goal}%</Text>
+                <Text numberOfLines={1} style={[s.infoVal, { color: colors.brandFg }]}>{goal}%</Text>
                 <ChevronDown size={13} color={colors.brandFg} style={{ transform: [{ rotate: ui.target ? '180deg' : '0deg' }] }} />
               </View>
             </Pressable>
@@ -582,14 +581,14 @@ const s = StyleSheet.create({
   card: { borderRadius: 22, overflow: 'hidden' },
   flex1: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
-  tiny: { fontSize: 10.5, fontWeight: '600', letterSpacing: 0.3 },
+  tiny: { fontSize: 11.5, fontWeight: '600', letterSpacing: 0.2 },
   dot: { width: 9, height: 9, borderRadius: 5, flexShrink: 0 },
 
   /* header */
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
   headIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   headTitle: { fontSize: 15.5, fontWeight: '700', letterSpacing: -0.2 },
-  headSub: { flex: 1, textAlign: 'right', fontSize: 12, fontWeight: '700' },
+  headSub: { flex: 1, textAlign: 'right', fontSize: 12.5, fontWeight: '700' },
   body: { paddingHorizontal: 12, paddingBottom: 12, gap: 8 },
 
   /* collapsible block */
@@ -602,45 +601,45 @@ const s = StyleSheet.create({
   pickPct: { fontSize: 13, fontWeight: '800', minWidth: 36, textAlign: 'right' },
 
   /* info strip */
-  info: { flexDirection: 'row', borderRadius: 12, paddingVertical: 7 },
-  infoCell: { flex: 1, minWidth: 0, paddingHorizontal: 11 },
+  info: { flexDirection: 'row', flexWrap: 'wrap', borderRadius: 12, paddingVertical: 8, rowGap: 8 },
+  infoCell: { flex: 1, minWidth: 88, paddingHorizontal: 10 },
   divider: { borderLeftWidth: StyleSheet.hairlineWidth },
-  infoVal: { fontSize: 15, fontWeight: '800', letterSpacing: -0.3, marginTop: 1 },
-  infoOf: { fontSize: 12, fontWeight: '600' },
+  infoVal: { fontSize: 15.5, fontWeight: '800', letterSpacing: -0.3, marginTop: 2 },
+  infoOf: { fontSize: 12.5, fontWeight: '600' },
   chips: { gap: 6 },
-  chip: { height: 30, minWidth: 30, paddingHorizontal: 10, borderRadius: 15, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
-  chipText: { fontSize: 12, fontWeight: '700' },
+  chip: { minHeight: 32, minWidth: 32, paddingHorizontal: 11, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  chipText: { fontSize: 12.5, fontWeight: '700' },
 
   /* tiles */
-  tiles: { flexDirection: 'row', gap: 6 },
-  tile: { flex: 1, minWidth: 0, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingVertical: 7 },
-  tileLabel: { fontSize: 9, fontWeight: '800', letterSpacing: 0.6 },
-  tileValue: { fontSize: 22, fontWeight: '800', letterSpacing: -0.6, lineHeight: 26 },
-  tileSub: { fontSize: 10, marginTop: -1 },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tile: { flex: 1, minWidth: 92, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingVertical: 8 },
+  tileLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.3 },
+  tileValue: { fontSize: 22, fontWeight: '800', letterSpacing: -0.6, lineHeight: 27, marginTop: 1 },
+  tileSub: { fontSize: 11.5, marginTop: 1 },
   split: { height: 5, borderRadius: 999, overflow: 'hidden', flexDirection: 'row', gap: 2 },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 },
-  statusText: { flex: 1, fontSize: 12, fontWeight: '600', lineHeight: 16 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 },
+  statusText: { flex: 1, fontSize: 12.5, fontWeight: '600', lineHeight: 17 },
 
   /* what-if */
   seg: { flexDirection: 'row', borderRadius: 14, padding: 3 },
-  segBtn: { flex: 1, height: 34, borderRadius: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  segText: { fontSize: 12, fontWeight: '600' },
-  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  segBtn: { flex: 1, minWidth: 0, minHeight: 38, paddingHorizontal: 8, borderRadius: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  segText: { fontSize: 13, fontWeight: '600' },
+  stepRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   stepper: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, padding: 2 },
   stepBtn: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   stepNum: { minWidth: 28, textAlign: 'center', fontSize: 15, fontWeight: '800' },
-  quickRow: { flex: 1, minWidth: 0, flexDirection: 'row', justifyContent: 'flex-end', gap: 5, flexWrap: 'nowrap' },
+  quickRow: { flex: 1, minWidth: 150, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 5 },
 
   result: { borderRadius: 12, borderWidth: 1, padding: 10 },
   resTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   resNow: { fontSize: 15, fontWeight: '700' },
   resAfter: { fontSize: 21, fontWeight: '800', letterSpacing: -0.5 },
-  delta: { marginLeft: 'auto', paddingHorizontal: 7, height: 20, borderRadius: 10, justifyContent: 'center' },
-  deltaText: { fontSize: 11, fontWeight: '800' },
+  delta: { marginLeft: 'auto', paddingHorizontal: 8, minHeight: 22, borderRadius: 11, justifyContent: 'center' },
+  deltaText: { fontSize: 12, fontWeight: '800' },
   meter: { height: 6, borderRadius: 999, justifyContent: 'center' },
   tick: { position: 'absolute', top: -3, bottom: -3, width: 2, marginLeft: -1, borderRadius: 1 },
-  minis: { flexDirection: 'row', gap: 6, marginTop: 10 },
-  mini: { flex: 1, minWidth: 0, borderRadius: 9, paddingVertical: 6, alignItems: 'center' },
-  miniVal: { fontSize: 15, fontWeight: '800' },
-  verdict: { fontSize: 12, lineHeight: 17, marginTop: 8 },
+  minis: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  mini: { flex: 1, minWidth: 88, borderRadius: 9, paddingVertical: 7, paddingHorizontal: 6, alignItems: 'center' },
+  miniVal: { fontSize: 15.5, fontWeight: '800' },
+  verdict: { fontSize: 12.5, lineHeight: 18, marginTop: 8 },
 });

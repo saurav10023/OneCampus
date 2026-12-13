@@ -4,8 +4,8 @@ import { Moon, Sun } from 'lucide-react-native';
 import { useThemeTokens } from '@/styles/darkTheme';
 
 export function useTheme() {
-  const { dark, toggle } = useThemeTokens();
-  return { dark, toggle };
+  const { dark, mode, toggle, setDark, setMode } = useThemeTokens();
+  return { dark, mode, toggle, setDark, setMode };
 }
 
 export default function ThemeToggle() {

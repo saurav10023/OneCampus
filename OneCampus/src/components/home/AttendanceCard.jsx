@@ -106,17 +106,16 @@ const Header = ({ colors, dark, right }) => (
     <IconChip dark={dark}>
       <CalendarCheck2 size={15} color={colors.body} strokeWidth={2} />
     </IconChip>
-    <Text style={{ flex: 1, fontSize: 16, fontWeight: '700', letterSpacing: -0.3, color: colors.ink }}>Attendance</Text>
+    <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: 16, fontWeight: '700', letterSpacing: -0.3, color: colors.ink }}>Attendance</Text>
     {right}
   </View>
 );
 
 /* Dark mode: smoked tint inside the glass so the card reads deeper */
 const Shell = ({ children }) => {
-  const { dark } = useThemeTokens();
   return (
     <GlassCard radius={22}>
-      <View style={{ borderRadius: 22, overflow: 'hidden', backgroundColor: surface(dark).tint, padding: 16, gap: 14 }}>
+      <View style={{ borderRadius: 22, overflow: 'hidden', padding: 16, gap: 14 }}>
         {children}
       </View>
     </GlassCard>
@@ -152,21 +151,21 @@ export default function AttendanceCard({ att, target, demo }) {
       <Header colors={colors} dark={dark} right={!demo ? <SeeAll to={ROUTES.attendance}>Details</SeeAll> : null} />
 
       {/* Summary */}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <Ring pct={att.pct} target={target} />
-        <View style={{ flex: 1, gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
           <View style={{ alignSelf: 'flex-start' }}>
             <Pill dot={tone.dot} bg={tone.bg} fg={tone.fg}>{tone.text}</Pill>
           </View>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {[
               ['Attended', att.att],
               ['Held', att.held],
               ['Target', `${target}%`],
             ].map(([k, v]) => (
-              <Tile key={k} dark={dark} radius={12} style={{ flex: 1, paddingVertical: 6, paddingHorizontal: 9 }}>
-                <Text style={{ fontSize: 14, fontWeight: '700', color: colors.ink }}>{v}</Text>
-                <Text numberOfLines={1} style={{ fontSize: 10.5, color: colors.muted, marginTop: 1 }}>{k}</Text>
+              <Tile key={k} dark={dark} radius={12} style={{ flex: 1, minWidth: 66, paddingVertical: 7, paddingHorizontal: 8 }}>
+                <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: '700', color: colors.ink }}>{v}</Text>
+                <Text numberOfLines={1} style={{ fontSize: 11.5, color: colors.muted, marginTop: 1 }}>{k}</Text>
               </Tile>
             ))}
           </View>
@@ -185,9 +184,9 @@ export default function AttendanceCard({ att, target, demo }) {
             dark={dark}
             radius={16}
             active={pressed || (open && !dark)}
-            style={{ height: 54, paddingLeft: 14, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+            style={{ minHeight: 54, paddingLeft: 14, paddingRight: 8, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}
           >
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={{ fontSize: 14.5, fontWeight: '600', color: colors.ink }}>Subject-wise</Text>
               <Text numberOfLines={1} style={{ fontSize: 12, color: colors.muted, marginTop: 1 }}>
                 {att.subjects.length} subjects{lowest ? ` · lowest ${lowest.code || lowest.name} ${Math.round(lowest.pct)}%` : ''}
@@ -221,7 +220,7 @@ export default function AttendanceCard({ att, target, demo }) {
                 <View style={{ paddingVertical: 11, gap: 8 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                     <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: s.color, opacity: 1 }} />
-                    <Text numberOfLines={1} style={{ flex: 1, fontSize: 13.5, fontWeight: '600', color: colors.ink }}>
+                    <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: '600', color: colors.ink }}>
                       {s.name}
                     </Text>
                     <Text style={{ fontSize: 12, color: colors.muted }}>{s.att}/{s.held}</Text>

@@ -3,6 +3,7 @@ import { Platform, StyleSheet, useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const THEME_KEY = 'oc-theme';
+const MODE_KEY = 'bitattend.themeMode';
 
 /**
  * BitAttend design system v1.1
@@ -37,11 +38,12 @@ export const LIGHT = {
   ink: '#1E293B',
   body: '#334155',
   muted: '#64748B',
-  faint: '#94A3B8',
+  faint: '#6B7280',
   dim: 'rgba(30, 41, 59, 0.25)',
   dim2: 'rgba(30, 41, 59, 0.40)',
 
   accent: '#4F46E5',
+  accentInk: '#4338CA',
   accentHover: '#4338CA',
   accentPress: '#4338CA',
   accentSoft: '#6366F1',
@@ -52,36 +54,38 @@ export const LIGHT = {
   brandBand: '#C7CCFB',
   brandLine: '#C7CCFB',
   brandRing: '#A5ABFA',
-  brandFg: '#4F46E5',
+  brandFg: '#4338CA',
   brandDot: '#6366F1',
   activeDate: '#4F46E5',
 
   // ---- status (immutable) ----
   okBg: '#DCFCE7',
   okLine: '#A7F3D0',
-  okFg: '#10B981',
+  okFg: '#047857',
   okInk: '#065F46',
-  okIcon: '#10B981',
+  okIcon: '#059669',
   okSolid: '#10B981',
   okBtn: '#10B981',
 
   warnBg: '#FEF3C7',
   warnLine: '#FDE68A',
-  warnFg: '#D97706',
+  warnFg: '#B45309',
   warnInk: '#78350F',
-  warnIcon: '#F59E0B',
+  warnIcon: '#B45309',
   warnSolid: '#F59E0B',
 
   badBg: '#FEE2E2',
   badLine: '#FCCACA',
-  badFg: '#EF4444',
-  badIcon: '#EF4444',
+  badFg: '#B91C1C',
+  badInk: '#991B1B',
+  badIcon: '#DC2626',
   badSolid: '#EF4444',
   badBtn: '#EF4444',
 
   infoBg: '#EEF6FF',
   infoLine: '#BAE0FD',
   infoFg: '#0369A1',
+  infoInk: '#075985',
   infoIcon: '#0284C7',
   infoSolid: '#38BDF8',
   infoBtn: '#0EA5E9',
@@ -125,14 +129,15 @@ export const DARK = {
   ink: '#FFFFFF',
   body: '#E5E7EB',
   muted: '#9CA3AF',
-  faint: '#6B7280',
+  faint: '#8B93A1',
   dim: 'rgba(255, 255, 255, 0.22)',
   dim2: 'rgba(255, 255, 255, 0.38)',
 
-  // Solid buttons stay blue; tints/text that were blue are now white glass.
-  accent: '#1D4ED8',
-  accentHover: '#2563EB',
-  accentPress: '#1E40AF',
+  // Solid buttons stay blue; tints/text that were blue are now white glass or lifted blue.
+  accent: '#2563EB',
+  accentInk: '#60A5FA',
+  accentHover: '#3B82F6',
+  accentPress: '#1D4ED8',
   accentSoft: '#FFFFFF', // active dots / soft accents
   accentTint: 'rgba(255, 255, 255, 0.10)',
   onAccent: '#FFFFFF',
@@ -148,22 +153,23 @@ export const DARK = {
   // ---- status (immutable) ----
   okBg: 'rgba(16, 185, 129, 0.15)',
   okLine: 'rgba(16, 185, 129, 0.32)',
-  okFg: '#10B981',
+  okFg: '#34D399',
   okInk: '#6EE7B7',
-  okIcon: '#10B981',
+  okIcon: '#34D399',
   okSolid: '#10B981',
   okBtn: '#10B981',
 
   warnBg: 'rgba(245, 158, 11, 0.15)',
   warnLine: 'rgba(245, 158, 11, 0.32)',
-  warnFg: '#F59E0B',
+  warnFg: '#FBBF24',
   warnInk: '#FCD34D',
-  warnIcon: '#F59E0B',
+  warnIcon: '#FBBF24',
   warnSolid: '#F59E0B',
 
   badBg: 'rgba(239, 68, 68, 0.18)',
   badLine: 'rgba(248, 113, 113, 0.34)',
   badFg: '#F87171',
+  badInk: '#FCA5A5',
   badIcon: '#F87171',
   badSolid: '#EF4444',
   badBtn: '#EF4444',
@@ -171,6 +177,7 @@ export const DARK = {
   infoBg: 'rgba(56, 189, 248, 0.11)',
   infoLine: 'rgba(56, 189, 248, 0.28)',
   infoFg: '#7DD3FC',
+  infoInk: '#BAE6FD',
   infoIcon: '#7DD3FC',
   infoSolid: '#38BDF8',
   infoBtn: '#0EA5E9',
@@ -223,36 +230,52 @@ export const cardStyle = (c, level = 1) => {
 
 const ThemeContext = createContext({
   dark: false,
+  mode: 'system',
   colors: LIGHT,
   toggle: () => {},
   setDark: () => {},
+  setMode: () => {},
   card: (level) => cardStyle(LIGHT, level),
 });
 
 export const ThemeProvider = ({ children }) => {
   const systemDark = useColorScheme() === 'dark';
-  const [preference, setPreference] = useState(null);
+  const [mode, setModeState] = useState('system');
 
   useEffect(() => {
     let mounted = true;
-    AsyncStorage.getItem(THEME_KEY)
-      .then((val) => {
-        if (!mounted) return;
-        if (val === 'dark') setPreference(true);
-        else if (val === 'light') setPreference(false);
-      })
-      .catch(() => {});
+    Promise.all([
+      AsyncStorage.getItem(MODE_KEY).catch(() => null),
+      AsyncStorage.getItem(THEME_KEY).catch(() => null),
+    ]).then(([savedMode, legacyTheme]) => {
+      if (!mounted) return;
+      if (savedMode === 'light' || savedMode === 'dark' || savedMode === 'system') {
+        setModeState(savedMode);
+      } else if (legacyTheme === 'dark' || legacyTheme === 'light') {
+        setModeState(legacyTheme);
+      }
+    });
     return () => {
       mounted = false;
     };
   }, []);
 
-  const dark = preference !== null ? preference : systemDark;
+  const dark = mode === 'system' ? systemDark : mode === 'dark';
+
+  const setMode = useCallback((next) => {
+    const valid = next === 'light' || next === 'dark' ? next : 'system';
+    setModeState(valid);
+    AsyncStorage.setItem(MODE_KEY, valid).catch(() => {});
+    if (valid === 'system') {
+      AsyncStorage.removeItem(THEME_KEY).catch(() => {});
+    } else {
+      AsyncStorage.setItem(THEME_KEY, valid).catch(() => {});
+    }
+  }, []);
 
   const setDark = useCallback((next) => {
-    setPreference(next);
-    AsyncStorage.setItem(THEME_KEY, next ? 'dark' : 'light').catch(() => {});
-  }, []);
+    setMode(next ? 'dark' : 'light');
+  }, [setMode]);
 
   const toggle = useCallback(() => {
     setDark(!dark);
@@ -260,8 +283,8 @@ export const ThemeProvider = ({ children }) => {
 
   const value = useMemo(() => {
     const colors = dark ? DARK : LIGHT;
-    return { dark, colors, toggle, setDark, card: (level) => cardStyle(colors, level) };
-  }, [dark, toggle, setDark]);
+    return { dark, mode, colors, toggle, setDark, setMode, card: (level) => cardStyle(colors, level) };
+  }, [dark, mode, toggle, setDark, setMode]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 };

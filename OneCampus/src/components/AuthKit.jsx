@@ -47,7 +47,7 @@ export const useShake = () => {
 
 /** Log in / Create account switcher. */
 export const AuthTabs = ({ active }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const navigate = useNavigate();
   const items = [
     { key: 'login', label: 'Log in', to: '/login' },
@@ -69,11 +69,17 @@ export const AuthTabs = ({ active }) => {
             style={({ pressed }) => [
               styles.tab,
               on
-                ? { backgroundColor: colors.surface, borderColor: colors.line }
+                ? {
+                    backgroundColor: dark ? colors.raised : colors.surface,
+                    borderColor: dark ? 'rgba(255,255,255,0.22)' : colors.line,
+                  }
                 : { backgroundColor: pressed ? colors.line : 'transparent', borderColor: 'transparent' },
             ]}
           >
-            <Text style={[styles.tabText, { color: on ? colors.ink : colors.muted, fontWeight: on ? '700' : '600' }]}>
+            <Text
+              numberOfLines={1}
+              style={[styles.tabText, { color: on ? colors.ink : colors.muted, fontWeight: on ? '700' : '600' }]}
+            >
               {it.label}
             </Text>
           </Pressable>
@@ -131,7 +137,7 @@ export const AuthInput = forwardRef(function AuthInput(
       >
         {Icon ? (
           <View style={[styles.iconTile, { backgroundColor: focused ? colors.brandBg : colors.inset }]}>
-            <Icon size={16} color={focused ? colors.accent : colors.muted} />
+            <Icon size={16} color={focused ? (colors.accentInk || colors.accent) : colors.muted} />
           </View>
         ) : null}
         <TextInput
@@ -169,24 +175,27 @@ const styles = StyleSheet.create({
   },
   tab: {
     flex: 1,
-    height: 42,
+    minWidth: 0,
+    minHeight: 42,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tabText: { fontSize: 14 },
+  tabText: { fontSize: 14, flexShrink: 1 },
 
   hero: {
-    borderRadius: 24,
+    borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 18,
     overflow: 'hidden',
   },
   ring: { position: 'absolute', borderWidth: 1.5, borderRadius: 999 },
-  ringA: { width: 190, height: 190, top: -70, right: -60, opacity: 0.7 },
-  ringB: { width: 120, height: 120, top: -35, right: -25, opacity: 0.5 },
-  ringC: { width: 90, height: 90, bottom: -40, right: 70, opacity: 0.4 },
+  ringA: { width: 190, height: 190, top: -70, right: -60, opacity: 0.36 },
+  ringB: { width: 120, height: 120, top: -35, right: -25, opacity: 0.24 },
+  ringC: { width: 90, height: 90, bottom: -40, right: 70, opacity: 0.20 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 18 },
   brand: { fontSize: 18, fontWeight: '700', letterSpacing: -0.4 },
   eyebrow: {
@@ -200,11 +209,11 @@ const styles = StyleSheet.create({
   heroSub: { fontSize: 14.5, lineHeight: 21, marginTop: 6 },
 
   fieldWrap: { gap: 6 },
-  labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-  label: { fontSize: 13, fontWeight: '600' },
+  labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
+  label: { flexShrink: 1, fontSize: 13, fontWeight: '600' },
   optional: { fontSize: 12 },
   inputBox: {
-    height: 50,
+    minHeight: 50,
     borderRadius: 14,
     flexDirection: 'row',
     alignItems: 'center',
@@ -218,7 +227,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  input: { flex: 1, height: '100%', paddingHorizontal: 10, fontSize: 15 },
+  input: { flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 10, paddingVertical: 8, fontSize: 15 },
   inputTrailing: { paddingRight: 48 },
   hintText: { fontSize: 12, marginTop: 2 },
   errHint: { fontSize: 12, marginTop: 2 },

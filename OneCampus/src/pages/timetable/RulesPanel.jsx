@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert as RNAlert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert as RNAlert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CalendarPlus, Pencil, Power, RefreshCw, Trash2 } from 'lucide-react-native';
 import { rulesApi, subjectsApi, errMsg, toDateInput } from '@/api/endpoints';
 import { WEEKDAYS } from '@/lib/dates';
@@ -243,15 +243,18 @@ const RulesPanel = ({ setup, onChanged }) => {
           {rules.length} weekly class{rules.length === 1 ? '' : 'es'}
         </Text>
         {!readOnly ? (
-          <TouchableOpacity
+          <Pressable
             onPress={() => openForm(null)}
             disabled={subjects.length === 0}
             accessibilityRole="button"
-            style={[styles.addBtn, { backgroundColor: solidOf(colors, dark), opacity: subjects.length === 0 ? 0.5 : 1 }]}
+            style={({ pressed }) => [
+              styles.addBtn,
+              { backgroundColor: solidOf(colors, dark), opacity: subjects.length === 0 ? 0.5 : pressed ? 0.85 : 1 },
+            ]}
           >
             <CalendarPlus size={15} color={onSolidOf(dark)} />
             <Text style={[styles.addBtnText, { color: onSolidOf(dark) }]}>Add weekly class</Text>
-          </TouchableOpacity>
+          </Pressable>
         ) : null}
       </View>
 
@@ -282,7 +285,7 @@ const RulesPanel = ({ setup, onChanged }) => {
           <View key={d} style={{ gap: 6 }}>
             <Text style={[styles.dayHeading, { color: colors.muted }]}>{String(WEEKDAYS[d]).toUpperCase()}</Text>
             {byDay[d].map((r) => {
-              const hue = r.subjectId?.color || colors.accent;
+              const hue = r.subjectId?.color || (colors.accentInk || colors.accent);
               const meta = [r.room, r.professor].filter(Boolean).join(' · ');
               return (
                 <View key={r._id} style={[styles.ruleRow, tint(hue, dark), r.isActive === false && { opacity: 0.6 }]}>
@@ -291,37 +294,42 @@ const RulesPanel = ({ setup, onChanged }) => {
                     <Text style={[styles.timeStart, { color: colors.ink }]}>{r.startTime}</Text>
                     <Text style={[styles.timeEnd, { color: colors.muted }]}>{r.endTime}</Text>
                   </View>
-                  <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                  <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                     <Text style={[styles.ruleTitle, { color: colors.ink }]}>{r.subjectId?.name || 'Subject'}</Text>
                     {meta ? <Text style={[styles.ruleMeta, { color: colors.body }]}>{meta}</Text> : null}
                     <View style={styles.bottomRow}>
-                    <View style={[styles.badges, { flex: 1, minWidth: 0 }]}>
-                      {r.classType ? <Badge>{r.classType}</Badge> : null}
-                      {r.group ? <Badge tone="brand">{r.group}</Badge> : null}
-                      {r.origin === 'official' ? <Badge tone="green">Official</Badge> : null}
-                      {r.isActive === false ? <Badge tone="amber">Off</Badge> : null}
-                    </View>
-                  {!readOnly ? (
-                    <View style={styles.actions}>
-                      {[
-                        { label: r.isActive === false ? 'Turn on' : 'Turn off', icon: Power, onPress: () => toggleActive(r), color: colors.body, busy: true },
-                        { label: 'Edit', icon: Pencil, onPress: () => openForm(r), color: colors.body },
-                        { label: 'Delete', icon: Trash2, onPress: () => remove(r), color: colors.badFg, busy: true },
-                      ].map(({ label, icon: Icon, onPress, color, busy }) => (
-                        <TouchableOpacity
-                          key={label}
-                          onPress={onPress}
-                          disabled={busy && busyId === r._id}
-                          accessibilityRole="button"
-                          accessibilityLabel={label}
-                          hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
-                          style={[styles.iconBtn, tile(colors, dark), busy && busyId === r._id && { opacity: 0.4 }]}
-                        >
-                          <Icon size={16} color={color} />
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  ) : null}
+                      <View style={styles.badges}>
+                        {r.classType ? <Badge>{`${r.classType.charAt(0).toUpperCase()}${r.classType.slice(1)}`}</Badge> : null}
+                        {r.group ? <Badge tone="brand">{r.group}</Badge> : null}
+                        {r.origin === 'official' ? <Badge tone="green">Official</Badge> : null}
+                        {r.isActive === false ? <Badge tone="amber">Off</Badge> : null}
+                      </View>
+                      {!readOnly ? (
+                        <View style={styles.actions}>
+                          {[
+                            { label: r.isActive === false ? 'Turn on' : 'Turn off', icon: Power, onPress: () => toggleActive(r), color: colors.body, busy: true },
+                            { label: 'Edit', icon: Pencil, onPress: () => openForm(r), color: colors.body },
+                            { label: 'Delete', icon: Trash2, onPress: () => remove(r), color: colors.badFg, busy: true },
+                          ].map(({ label, icon: Icon, onPress, color, busy }) => (
+                            <Pressable
+                              key={label}
+                              onPress={onPress}
+                              disabled={busy && busyId === r._id}
+                              accessibilityRole="button"
+                              accessibilityLabel={label}
+                              hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+                              style={({ pressed }) => [
+                                styles.iconBtn,
+                                tile(colors, dark),
+                                pressed && { opacity: 0.72 },
+                                busy && busyId === r._id && { opacity: 0.4 },
+                              ]}
+                            >
+                              <Icon size={16} color={color} />
+                            </Pressable>
+                          ))}
+                        </View>
+                      ) : null}
                     </View>
                   </View>
                 </View>
@@ -362,25 +370,25 @@ const RulesPanel = ({ setup, onChanged }) => {
           </Field>
 
           <View style={styles.row2}>
-            <View style={{ flex: 1 }}>
+            <View style={styles.col}>
               <Field label="Start" type="time" value={form.startTime} onChangeText={set('startTime')} required />
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={styles.col}>
               <Field label="End" type="time" value={form.endTime} onChangeText={set('endTime')} required />
             </View>
           </View>
 
           <View style={styles.row2}>
-            <View style={{ flex: 1 }}>
+            <View style={styles.col}>
               <Field as="select" label="Type" value={form.classType} onChangeText={set('classType')}>
                 {CLASS_TYPES.map((t) => (
                   <option key={t} value={t}>
-                    {t}
+                    {`${t.charAt(0).toUpperCase()}${t.slice(1)}`}
                   </option>
                 ))}
               </Field>
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={styles.col}>
               <Field
                 label="Units"
                 type="number"
@@ -392,10 +400,10 @@ const RulesPanel = ({ setup, onChanged }) => {
           </View>
 
           <View style={styles.row2}>
-            <View style={{ flex: 1 }}>
+            <View style={styles.col}>
               <Field label="Room" value={form.room} onChangeText={set('room')} placeholder="LH-201" />
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={styles.col}>
               <Field label="Professor" value={form.professor} onChangeText={set('professor')} placeholder="Dr. Sharma" />
             </View>
           </View>
@@ -408,7 +416,7 @@ const RulesPanel = ({ setup, onChanged }) => {
           />
 
           <View style={styles.row2}>
-            <View style={{ flex: 1 }}>
+            <View style={styles.col}>
               <Field
                 label="Runs from"
                 type="date"
@@ -417,7 +425,7 @@ const RulesPanel = ({ setup, onChanged }) => {
                 required
               />
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={styles.col}>
               <Field
                 label="Runs until"
                 type="date"
@@ -444,7 +452,7 @@ const RulesPanel = ({ setup, onChanged }) => {
             <Alert type="warning">
               <View style={{ gap: 8 }}>
                 {overlap.map((w, i) => (
-                  <Text key={i} style={{ color: colors.warnFg, fontSize: 13 }}>
+                  <Text key={i} style={{ color: colors.warnInk || colors.warnFg, fontSize: 13 }}>
                     {w}
                   </Text>
                 ))}
@@ -468,23 +476,26 @@ const styles = StyleSheet.create({
   topRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   countText: { fontSize: 15, fontWeight: '800', letterSpacing: -0.3 },
   dayHeading: { fontSize: 12, fontWeight: '800', letterSpacing: 0.7, paddingHorizontal: 4, marginTop: 4 },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  badges: { flex: 1, minWidth: 110, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
   ruleTitle: { fontSize: 14, fontWeight: '700' },
   ruleMeta: { fontSize: 12.5 },
-  actions: { flexDirection: 'row', gap: 4 },
-  iconBtn: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  actions: { flexDirection: 'row', gap: 5, flexShrink: 0 },
+  iconBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   addBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 36, paddingHorizontal: 12, borderRadius: 10 },
   addBtnText: { fontSize: 13, fontWeight: '700' },
-  ruleRow: { borderRadius: 12, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 8, paddingLeft: 10, paddingRight: 8 },
+  actionText: { fontSize: 14, fontWeight: '600' },
+  ruleRow: { borderRadius: 12, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 8, paddingLeft: 12, paddingRight: 8 },
   ruleEdge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
-  timeBox: { width: 42, alignItems: 'flex-end' },
+  timeBox: { minWidth: 46, alignItems: 'flex-end' },
   timeStart: { fontSize: 13, fontWeight: '800' },
   timeEnd: { fontSize: 12 },
-  bottomRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  bottomRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 2 },
   row2: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
   },
+  col: { flex: 1, minWidth: 130 },
 });
 
 export default RulesPanel;

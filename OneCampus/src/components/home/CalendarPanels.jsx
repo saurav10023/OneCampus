@@ -106,11 +106,12 @@ export function WeekCard({ week, demo }) {
             return (
               <View key={c.id} style={[row, { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, overflow: 'hidden', paddingRight: 12 }]}>
                 <View style={{ width: 3, alignSelf: 'stretch', backgroundColor: c.color }} />
-                <Text style={{ width: 42, fontSize: 13, fontWeight: '700', color: colors.ink, paddingVertical: 11 }}>{c.start}</Text>
+                <Text style={{ minWidth: 46, fontSize: 13, fontWeight: '700', color: colors.ink, paddingVertical: 11 }}>{c.start}</Text>
                 <Text
                   numberOfLines={1}
                   style={{
                     flex: 1,
+                    minWidth: 0,
                     fontSize: 13.5,
                     fontWeight: '600',
                     color: colors.ink,
@@ -161,13 +162,15 @@ export function EventsCard({ events, today, demo }) {
                   <Text style={{ fontSize: 14, fontWeight: '700', lineHeight: 16, color: colors.ink }}>{d.getDate()}</Text>
                   <Text style={{ fontSize: 11, lineHeight: 12, color: colors.muted }}>{SHORT_MONTHS[d.getMonth()]}</Text>
                 </View>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: '600', color: colors.ink }}>{e.title}</Text>
                   <Text numberOfLines={1} style={{ fontSize: 12, color: colors.muted }}>
                     {e.endDate !== e.startDate ? `${fmtShort(e.startDate)} to ${fmtShort(e.endDate)}` : fmtShort(e.startDate)}
                   </Text>
                 </View>
-                <Badge tone={tone[e.type] || 'amber'}>{e.type}</Badge>
+                <Badge tone={tone[e.type] || 'amber'}>
+                  {e.type ? `${e.type.charAt(0).toUpperCase()}${e.type.slice(1)}` : 'Event'}
+                </Badge>
               </View>
             );
           })}
@@ -187,7 +190,7 @@ export function OfficialCard({ official, onReadAll, demo }) {
     <Card style={{ padding: 14, gap: 10 }}>
       <Title
         right={
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
             {hasUnread ? (
               <Pressable
                 onPress={onReadAll}
@@ -198,17 +201,17 @@ export function OfficialCard({ official, onReadAll, demo }) {
                   {
                     flexDirection: 'row',
                     alignItems: 'center',
-                    gap: 6,
-                    height: 40,
-                    paddingHorizontal: 12,
-                    borderRadius: 12,
+                    gap: 5,
+                    height: 34,
+                    paddingHorizontal: 10,
+                    borderRadius: 10,
                   },
                   row,
                   pressed && { backgroundColor: dark ? g.fillPress : colors.line, transform: [{ scale: 0.96 }] },
                 ]}
               >
                 <CheckCheck size={14} color={colors.ink} />
-                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.ink }}>Mark read</Text>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.ink }}>Mark read</Text>
               </Pressable>
             ) : null}
             {!demo && official.joined ? <TitleLink to={ROUTES.official}>Review all</TitleLink> : null}

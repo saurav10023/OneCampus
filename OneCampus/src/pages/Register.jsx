@@ -56,14 +56,8 @@ const well = (colors, dark, pressed) =>
     ? flat({ pressed })
     : { backgroundColor: pressed ? colors.line : colors.inset, borderWidth: HAIR, borderColor: colors.lineSoft };
 
-/* The theme accent is too dim for small text on dark glass, so lift it there. */
-const accentText = (colors, dark) => {
-  const m = dark && /^#([0-9a-f]{6})$/i.exec(colors.accent || '');
-  if (!m) return colors.accent;
-  const n = parseInt(m[1], 16);
-  const up = (v) => Math.round(v + (255 - v) * 0.5);
-  return `rgb(${up((n >> 16) & 255)},${up((n >> 8) & 255)},${up(n & 255)})`;
-};
+/* Use the readable theme accentInk token on dark/light surfaces. */
+const accentText = (colors) => colors.accentInk || colors.accent;
 
 const Panel = ({ style, children }) => {
   const { colors, dark } = useThemeTokens();
@@ -323,7 +317,7 @@ const Register = () => {
       hitSlop={4}
       accessibilityRole="button"
       accessibilityLabel={showPassword ? 'Hide passwords' : 'Show passwords'}
-      style={({ pressed }) => [styles.eyeBtn, pressed && { backgroundColor: colors.inset }]}
+      style={({ pressed }) => [styles.eyeBtn, pressed && { backgroundColor: dark ? DARK.press : colors.inset }]}
     >
       {showPassword ? <EyeOff size={18} color={colors.muted} /> : <Eye size={18} color={colors.muted} />}
     </Pressable>
@@ -476,6 +470,7 @@ const Register = () => {
                       autoCorrect={false}
                       returnKeyType="go"
                       onSubmitEditing={submit}
+                      trailing={eye}
                       error={confirm !== '' && password !== confirm ? "These passwords don't match yet." : undefined}
                     />
 
@@ -536,7 +531,7 @@ const styles = StyleSheet.create({
   progressWrap: { gap: 4 },
   progressTrack: { height: 3, borderRadius: 999, overflow: 'hidden' },
   progressFill: { height: 3, borderRadius: 999 },
-  stepLabels: { flexDirection: 'row', justifyContent: 'space-between' },
+  stepLabels: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6 },
   hintText: { fontSize: 12 },
 
   sectionLabel: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },

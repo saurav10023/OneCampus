@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import {
-  ArrowLeft, ArrowRight, Bell, BookOpen, Check, Clock, ImagePlus, Link2, PencilLine, TrendingUp,
-} from 'lucide-react-native';
+import { ArrowRight, BookOpen, ImagePlus, Link2, PencilLine } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
-import { Link, useNavigate } from '@/lib/router';
+import { useNavigate } from '@/lib/router';
 import { setupsApi, errMsg, pick } from '@/api/endpoints';
 import { Alert, Button } from '@/components/Ui';
 import { FadeIn } from '@/components/Ux';
@@ -29,42 +27,24 @@ const surface = (colors, dark, pressed) => ({
   borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
   ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
 });
-const tint = (c, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: rgba(c, (dark ? 0.14 : 0.08) + (pressed ? 0.07 : 0), '#F1F5F9'),
-  borderColor: rgba(c, dark ? 0.38 : 0.24, '#CBD5E1'),
-  ...(dark ? { borderTopColor: rgba(c, 0.55, '#CBD5E1') } : {}),
-});
 const GlassCard = GlassModule.default || GlassModule.GlassCard;
 const Panel = ({ style, children }) => {
   const { colors, dark } = useThemeTokens();
   const body = (
-    <View style={[!GlassCard && surface(colors, dark), style, { borderRadius: 18, overflow: 'hidden' },
-      GlassCard && { backgroundColor: dark ? 'rgba(0,0,0,0.38)' : rgba(colors.accent, 0.025, 'transparent') }]}>
+    <View style={[!GlassCard && surface(colors, dark), { borderRadius: 18, overflow: 'hidden' }, style]}>
       {children}
     </View>
   );
   return GlassCard ? <GlassCard radius={18}>{body}</GlassCard> : body;
 };
 
-/* ───── constants ───── */
-const STEPS = ['Semester details', 'Add classes'];
-const CHIPS = [
-  { icon: Clock, label: 'Timetable' },
-  { icon: TrendingUp, label: 'Attendance' },
-  { icon: Bell, label: 'CR updates' },
-];
-const greeting = () => {
-  const h = new Date().getHours();
-  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-};
-
 /* ───── pieces ───── */
 const CardLabel = ({ icon: Icon, label, hint }) => {
   const { colors } = useThemeTokens();
+  const accentColor = colors.accentInk || colors.accent;
   return (
     <View style={st.row}>
-      <Icon size={14} color={colors.accent} />
+      <Icon size={14} color={accentColor} />
       <Text style={[st.head, st.flex, { color: colors.ink }]}>{label}</Text>
       <Text style={[st.small, { color: colors.muted }]}>{hint}</Text>
     </View>
@@ -73,15 +53,16 @@ const CardLabel = ({ icon: Icon, label, hint }) => {
 
 const OptionTile = ({ icon: Icon, title, text, tag, onPress }) => {
   const { colors, dark } = useThemeTokens();
+  const accentColor = colors.accentInk || colors.accent;
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={tag ? `${title}, ${tag}` : title}
       style={({ pressed }) => [st.tile, surface(colors, dark, pressed)]}>
       <View style={st.row}>
-        <View style={[st.tileIcon, { backgroundColor: rgba(colors.accent, dark ? 0.22 : 0.14, colors.brandBg) }]}>
-          <Icon size={15} color={colors.accent} />
+        <View style={[st.tileIcon, { backgroundColor: rgba(accentColor, dark ? 0.18 : 0.14, colors.brandBg) }]}>
+          <Icon size={15} color={accentColor} />
         </View>
         <View style={st.flex} />
-        {tag ? <Text style={[st.tag, { color: colors.accent }]}>{tag}</Text> : null}
+        {tag ? <Text style={[st.tag, { color: accentColor }]}>{tag}</Text> : null}
       </View>
       <Text style={[st.tileTitle, { color: colors.ink }]}>{title}</Text>
       <Text style={[st.meta, { color: colors.muted }]}>{text}</Text>
@@ -93,7 +74,7 @@ const OptionTile = ({ icon: Icon, title, text, tag, onPress }) => {
 const Onboarding = () => {
   const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
-  const { colors, dark } = useThemeTokens();
+  const { colors } = useThemeTokens();
   const { scrollToTop } = useScroll();
 
   const [returning] = useState(() => Boolean(user?.activeSetupId));
@@ -145,7 +126,6 @@ const Onboarding = () => {
   const title = created
     ? created.name ? `${created.name} is ready` : 'Your setup is ready'
     : returning ? 'New semester' : 'Set up your semester';
-  const ink = { color: colors.ink };
   const muted = { color: colors.muted };
 
   return (
@@ -224,14 +204,8 @@ const st = StyleSheet.create({
   link: { fontSize: 12, fontWeight: '700' },
   center: { textAlign: 'center' },
   btnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
-  iconBtn: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
-  chip: { height: 24, flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: 8 },
-  segment: { flexDirection: 'row', gap: 3, padding: 3, borderRadius: 14 },
-  segItem: { flex: 1, height: 30, borderRadius: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
-  segText: { fontSize: 12, fontWeight: '700' },
-  tiles: { flexDirection: 'row', gap: 8 },
-  tile: { flex: 1, minWidth: 0, borderRadius: 14, padding: 10, gap: 4 },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  tile: { flex: 1, minWidth: 140, borderRadius: 14, padding: 10, gap: 4 },
   tileIcon: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   tileTitle: { fontSize: 13, fontWeight: '700' },
   tag: { fontSize: 9.5, fontWeight: '800' },

@@ -73,14 +73,8 @@ const well = (colors, dark, pressed) =>
     ? flat({ pressed })
     : { backgroundColor: pressed ? colors.line : colors.inset, borderWidth: HAIR, borderColor: colors.lineSoft };
 
-/* The theme accent is too dim for small text on dark glass, so lift it there. */
-const accentText = (colors, dark) => {
-  const m = dark && /^#([0-9a-f]{6})$/i.exec(colors.accent || '');
-  if (!m) return colors.accent;
-  const n = parseInt(m[1], 16);
-  const up = (v) => Math.round(v + (255 - v) * 0.5);
-  return `rgb(${up((n >> 16) & 255)},${up((n >> 8) & 255)},${up(n & 255)})`;
-};
+/* Use the readable theme accentInk token on dark/light surfaces. */
+const accentText = (colors) => colors.accentInk || colors.accent;
 
 const Panel = ({ style, children }) => {
   const { colors, dark } = useThemeTokens();
@@ -381,7 +375,7 @@ const Login = () => {
                             ]}
                           >
                             {confirmRemove === acc.identifier ? (
-                              <Text style={[styles.confirmText, { color: colors.badFg }]}>Remove?</Text>
+                              <Text numberOfLines={1} style={[styles.confirmText, { color: colors.badFg }]}>Remove?</Text>
                             ) : (
                               <Trash2 size={16} color={colors.badIcon} />
                             )}
@@ -431,7 +425,7 @@ const Login = () => {
                       hitSlop={4}
                       accessibilityRole="button"
                       accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
-                      style={({ pressed }) => [styles.eyeBtn, pressed && { backgroundColor: colors.inset }]}
+                      style={({ pressed }) => [styles.eyeBtn, pressed && { backgroundColor: dark ? DARK.press : colors.inset }]}
                     >
                       {showPassword ? (
                         <EyeOff size={18} color={colors.muted} />
@@ -555,9 +549,9 @@ const styles = StyleSheet.create({
   card: { padding: 12, gap: 10 },
   group: { gap: 8 },
 
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  sectionLabel: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
-  sectionHint: { fontSize: 12, marginLeft: 'auto' },
+  sectionHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, rowGap: 2 },
+  sectionLabel: { flexShrink: 1, fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
+  sectionHint: { flexShrink: 1, fontSize: 12, marginLeft: 'auto' },
 
   eyeBtn: { position: 'absolute', right: 4, width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   submitBtn: { marginTop: 2 },
@@ -593,7 +587,7 @@ const styles = StyleSheet.create({
   presetChip: { minHeight: 34, justifyContent: 'center', borderRadius: 999, paddingHorizontal: 12 },
   presetChipText: { fontSize: 12.5, fontWeight: '700' },
   customRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  customInput: { flex: 1, minWidth: 0, height: 42, borderRadius: 10, paddingHorizontal: 12, fontSize: 13 },
+  customInput: { flex: 1, minWidth: 0, minHeight: 42, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 13 },
   applyBtn: { minHeight: 42, paddingHorizontal: 18 },
 });
 

@@ -71,9 +71,9 @@ const AlertRow = ({ a }) => {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 10, borderRadius: 14, borderWidth: HAIR, borderColor: t.line, backgroundColor: t.bg }}>
       <Icon size={16} color={t.icon} style={{ marginTop: 1 }} />
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ fontSize: 13.5, fontWeight: '600', lineHeight: 18, color: t.fg }}>{a.title}</Text>
-        {a.sub ? <Text style={{ fontSize: 12, lineHeight: 17, color: t.fg, opacity: 0.8, marginTop: 1 }}>{a.sub}</Text> : null}
+        {a.sub ? <Text style={{ fontSize: 12, lineHeight: 17, color: colors.body, marginTop: 1 }}>{a.sub}</Text> : null}
       </View>
     </View>
   );
@@ -107,8 +107,9 @@ const NextUpBar = ({ vm, note, onReadAll }) => {
           flexDirection: 'row',
           alignItems: 'center',
           gap: 10,
-          height: 44,
+          minHeight: 44,
           paddingHorizontal: 12,
+          paddingVertical: 8,
           borderRadius: 14,
           borderWidth: HAIR,
           borderColor: colors.brandLine,
@@ -116,7 +117,7 @@ const NextUpBar = ({ vm, note, onReadAll }) => {
         })}
       >
         <BellRing size={16} color={colors.brandFg} />
-        <Text numberOfLines={1} style={{ flex: 1, fontSize: 13.5, color: colors.brandFg }}>
+        <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: colors.brandFg }}>
           {full ? (
             <>
               <Text style={{ fontWeight: '700' }}>Up next: {name}</Text>
@@ -141,7 +142,7 @@ const NextUpBar = ({ vm, note, onReadAll }) => {
               <Label>Up next</Label>
               <View style={{ flexDirection: 'row', borderRadius: 14, overflow: 'hidden', backgroundColor: colors.inset }}>
                 <View style={{ width: 3, backgroundColor: full.color || colors.accent }} />
-                <View style={{ flex: 1, padding: 12, gap: 2 }}>
+                <View style={{ flex: 1, minWidth: 0, padding: 12, gap: 2 }}>
                   <Text style={{ fontSize: 15, fontWeight: '700', color: colors.ink }}>{name}</Text>
                   <Text style={{ fontSize: 13, color: colors.muted, textTransform: 'capitalize' }}>
                     {[full.start && full.end ? `${full.start} to ${full.end}` : full.start, full.type, full.room].filter(Boolean).join(' · ')}
@@ -155,11 +156,11 @@ const NextUpBar = ({ vm, note, onReadAll }) => {
             <View style={{ gap: 8 }}>
               <Label>Attendance</Label>
               <View style={{ borderRadius: 14, backgroundColor: colors.inset, padding: 12, gap: 8 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 6 }}>
                   <Text style={{ fontSize: 22, fontWeight: '800', letterSpacing: -0.5, color: att.held === 0 ? colors.muted : attOk ? colors.okFg : colors.warnFg }}>
                     {att.pct == null ? '–' : `${Math.round(att.pct)}%`}
                   </Text>
-                  <Text style={{ fontSize: 12.5, color: colors.muted }}>
+                  <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 12.5, color: colors.muted }}>
                     {att.att} of {att.held} attended · target {vm.target}%
                   </Text>
                 </View>

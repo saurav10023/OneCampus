@@ -431,12 +431,16 @@ const DayBlock = ({
   const classes = day?.classes || [];
   const active = classes.filter((c) => c.status !== 'cancelled' && c.status !== 'not_counted');
   const marked = active.filter((c) => c.status !== 'pending').length;
-  const critical = adviceFor
+  const criticalItems = adviceFor
     ? active.filter((c) => {
         const a = adviceFor(c);
         return a?.pending && a.toneKey === 'bad';
-      }).length
-    : 0;
+      })
+    : [];
+  const critical = criticalItems.length;
+  const criticalNames = [...new Set(
+    criticalItems.map((c) => c.subject?.code || c.subject?.name || c.name || c.code).filter(Boolean)
+  )];
   const allOff = classes.length > 0 && active.length === 0;
   const banners = buildBanners(day);
   const next = variant === 'today' ? day?.nextClass : null;
@@ -457,29 +461,32 @@ const DayBlock = ({
             </Text>
           </View>
         ) : (
-          <View style={styles.titleRow}>
-            <Text numberOfLines={1} style={[styles.otherTitle, { color: colors.ink }]}>
+          <View style={styles.otherTitleCol}>
+            <Text style={[styles.otherTitle, { color: colors.ink }]}>
               {heading}
             </Text>
-            <Text numberOfLines={1} style={[styles.dayDate, { color: colors.muted }]}>
-              {longDate(shown)}
-            </Text>
+            {longDate(shown) ? (
+              <Text numberOfLines={1} style={[styles.dayDate, { color: colors.muted }]}>
+                {longDate(shown)}
+              </Text>
+            ) : null}
           </View>
         )}
       </View>
 
-      {!isToday && day && active.length > 0 ? (
-        <View style={[styles.summaryPill, surface(colors, dark)]}>
-          <Text numberOfLines={1} style={[styles.daySummary, { color: colors.body }]}>
-            {plural(active.length, 'class')}
-            {firstTime ? ` · ${firstTime}` : ''}
-            {critical > 0 ? <Text style={{ color: colors.badFg, fontWeight: '700' }}>{` · ${critical} critical`}</Text> : null}
-          </Text>
-        </View>
-      ) : null}
-      {collapsible ? (
-        open ? <ChevronUp size={16} color={colors.muted} /> : <ChevronDown size={16} color={colors.muted} />
-      ) : null}
+      <View style={styles.dayRight}>
+        {!isToday && day && active.length > 0 ? (
+          <View style={[styles.summaryPill, surface(colors, dark)]}>
+            <Text numberOfLines={1} style={[styles.daySummary, { color: colors.body }]}>
+              {plural(active.length, 'class')}
+              {firstTime ? ` · ${firstTime}` : ''}
+            </Text>
+          </View>
+        ) : null}
+        {collapsible ? (
+          open ? <ChevronUp size={16} color={colors.muted} /> : <ChevronDown size={16} color={colors.muted} />
+        ) : null}
+      </View>
     </>
   );
 
@@ -499,6 +506,15 @@ const DayBlock = ({
         ) : (
           <View style={styles.dayHdrTop}>{titleBlock}</View>
         )}
+
+        {!isToday && critical > 0 ? (
+          <View style={[styles.dayCriticalPill, { backgroundColor: colors.badBg, borderColor: colors.badLine }]}>
+            <AlertTriangle size={12} color={colors.badIcon} />
+            <Text numberOfLines={2} style={[styles.dayCriticalText, { color: colors.badFg }]}>
+              {`${critical} critical${criticalNames.length ? `: ${criticalNames.join(', ')}` : ''}`}
+            </Text>
+          </View>
+        ) : null}
 
         {showBody && next && day?.now ? (
           <View style={[styles.nextPill, surface(colors, dark)]}>
@@ -1270,20 +1286,35 @@ const styles = StyleSheet.create({
   dayHdr: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 6 },
   dayHdrTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, minHeight: 28 },
   titleRow: { flexDirection: 'row', alignItems: 'center', columnGap: 8, minWidth: 0 },
+  otherTitleCol: { gap: 1, minWidth: 0 },
+  dayRight: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
   todayTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.4, flexShrink: 1 },
-  otherTitle: { fontSize: 15, fontWeight: '800', letterSpacing: -0.3, flexShrink: 1 },
-  dayDate: { fontSize: 11.5, marginTop: 1, flexShrink: 1 },
+  otherTitle: { fontSize: 16, fontWeight: '800', letterSpacing: -0.3 },
+  dayDate: { fontSize: 12 },
   summaryPill: {
-    height: 22,
+    minHeight: 24,
     paddingHorizontal: 9,
+    paddingVertical: 3,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
-    flexShrink: 1,
-    maxWidth: '58%',
+    flexShrink: 0,
   },
   daySummary: { fontSize: 11.5, fontWeight: '600' },
+  dayCriticalPill: {
+    marginTop: 7,
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  dayCriticalText: { flexShrink: 1, fontSize: 12, fontWeight: '700' },
 
   nextPill: {
     marginTop: 8,

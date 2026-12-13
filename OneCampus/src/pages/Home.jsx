@@ -101,7 +101,7 @@ const LiveHome = ({ user }) => {
             color={brand}
           />
           {vm && (vm.cr || user.role === 'admin') ? (
-            <ActionLink to={ROUTES.crStudio} icon={Megaphone} label="CR Studio" color="#8B5CF6" />
+            <ActionLink to={ROUTES.crStudio} icon={Megaphone} label="CR Studio" color={colors.violetIcon} />
           ) : null}
         </View>
       </View>
@@ -110,7 +110,7 @@ const LiveHome = ({ user }) => {
 
       {live.error ? (
         <GlassCard radius={14}>
-          <View style={[s.errorBox, dark ? surface(colors, dark) : { backgroundColor: colors.badBg }]}>
+          <View style={[s.errorBox, !dark && { backgroundColor: colors.badBg }]}>
             <View style={[s.errorEdge, { backgroundColor: colors.badSolid || colors.badIcon }]} />
             <View style={s.errorRow}>
               <AlertTriangle size={18} color={colors.badIcon || colors.badFg} />
@@ -165,9 +165,9 @@ const s = StyleSheet.create({
   target: { fontSize: 12, fontWeight: '800' },
   dot: { width: 6, height: 6, borderRadius: 3 },
   actions: { flexDirection: 'row', gap: 8 },
-  action: { flex: 1, height: 46, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 },
+  action: { flex: 1, minWidth: 0, minHeight: 46, paddingHorizontal: 10, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   actionIcon: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  actionText: { fontSize: 13, fontWeight: '700' },
+  actionText: { flexShrink: 1, fontSize: 13, fontWeight: '700' },
   errorBox: { padding: 12, gap: 10, borderRadius: 14, overflow: 'hidden' },
   errorEdge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3 },
   errorRow: { flexDirection: 'row', gap: 9 },

@@ -335,18 +335,21 @@ export const shiftCounts = (row, dAtt, dHeld) => {
 export const getTonePalette = (c) => ({
   text: {
     ink: c.ink,
-    green: c.okFg,
-    amber: c.warnFg,
-    red: c.badFg,
+    brand: c.brandFg,
+    green: c.okInk || c.okFg,
+    amber: c.warnInk || c.warnFg,
+    red: c.badInk || c.badFg,
     neutral: c.muted,
   },
   box: {
-    green: { backgroundColor: c.okBg, borderColor: c.okLine, color: c.okFg },
-    amber: { backgroundColor: c.warnBg, borderColor: c.warnLine, color: c.warnFg },
-    red: { backgroundColor: c.badBg, borderColor: c.badLine, color: c.badFg },
+    brand: { backgroundColor: c.brandBg, borderColor: c.brandLine, color: c.brandFg },
+    green: { backgroundColor: c.okBg, borderColor: c.okLine, color: c.okInk || c.okFg },
+    amber: { backgroundColor: c.warnBg, borderColor: c.warnLine, color: c.warnInk || c.warnFg },
+    red: { backgroundColor: c.badBg, borderColor: c.badLine, color: c.badInk || c.badFg },
     neutral: { backgroundColor: c.inset, borderColor: c.line, color: c.body },
   },
   dot: {
+    brand: c.brandDot || c.accent,
     green: c.okSolid,
     amber: c.warnSolid,
     red: c.badSolid,

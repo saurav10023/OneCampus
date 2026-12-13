@@ -31,7 +31,6 @@ const FAQS = [
 ];
 
 const HAIR = StyleSheet.hairlineWidth;
-const GREEN = '#15803D';
 
 /* Same neutral glass as the home, onboarding and form screens */
 const surface = (colors, dark, pressed) => ({
@@ -62,14 +61,14 @@ const ActionCard = ({ icon, title, subtitle, onPress, primary }) => {
       style={({ pressed }) => [
         s.action,
         surface(colors, dark, pressed),
-        solid && { backgroundColor: GREEN, borderColor: GREEN, opacity: pressed ? 0.9 : 1 },
-        primary && dark && { borderColor: 'rgba(34,197,94,0.40)', borderTopColor: 'rgba(34,197,94,0.60)' },
+        solid && { backgroundColor: colors.okFg, borderColor: colors.okFg, opacity: pressed ? 0.9 : 1 },
+        primary && dark && { borderColor: colors.okLine, borderTopColor: colors.okFg },
       ]}
     >
       <IconTile
         icon={icon}
-        color={solid ? '#FFFFFF' : primary ? '#4ADE80' : undefined}
-        background={solid ? 'rgba(255,255,255,0.2)' : primary ? 'rgba(34,197,94,0.18)' : undefined}
+        color={solid ? '#FFFFFF' : primary ? colors.okFg : undefined}
+        background={solid ? 'rgba(255,255,255,0.2)' : primary ? colors.okBg : undefined}
       />
       <View style={s.flex}>
         <Text style={[s.title, { color: fg }]}>{title}</Text>
@@ -95,9 +94,9 @@ const FaqItem = ({ item, isOpen, onToggle }) => {
         <Chevron size={16} color={colors.muted} />
       </Pressable>
       {isOpen && (
-        <Text style={[s.answer, { color: colors.body, borderTopColor: dark ? 'rgba(255,255,255,0.11)' : colors.line }]}>
-          {item.a}
-        </Text>
+        <View style={[s.answerWrap, { borderTopColor: dark ? 'rgba(255,255,255,0.11)' : colors.line }]}>
+          <Text style={[s.answer, { color: colors.body }]}>{item.a}</Text>
+        </View>
       )}
     </View>
   );
@@ -173,7 +172,8 @@ const s = StyleSheet.create({
   meta: { fontSize: 11.5, lineHeight: 16, marginTop: 1 },
   faq: { borderRadius: 14, overflow: 'hidden' },
   faqHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingHorizontal: 12, paddingVertical: 10 },
-  answer: { fontSize: 12.5, lineHeight: 19, padding: 12, borderTopWidth: HAIR },
+  answerWrap: { padding: 12, borderTopWidth: HAIR },
+  answer: { fontSize: 12.5, lineHeight: 19 },
 });
 
 export default Support;

@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   BarChart3, CalendarDays, CalendarRange, ChevronRight, Home, Layers, LayoutDashboard,
@@ -31,59 +30,11 @@ const MODES = [
   { key: 'system', label: 'Auto', icon: Smartphone },
 ];
 
-const MODE_KEY = 'bitattend.themeMode';
 const WIDTH = 304;
 
-/* -------- Theme mode: one shared store for every mounted Navbar -------- */
-let storeMode = null;
-let loadStarted = false;
-let pendingDark = null;
-const listeners = new Set();
-
-const setStoreMode = (next) => {
-  storeMode = next;
-  listeners.forEach((l) => l());
-};
-
-const subscribe = (listener) => {
-  listeners.add(listener);
-  if (!loadStarted) {
-    loadStarted = true;
-    AsyncStorage.getItem(MODE_KEY)
-      .then((saved) => setStoreMode(saved || 'system'))
-      .catch(() => setStoreMode('system'));
-  }
-  return () => listeners.delete(listener);
-};
-
-const getMode = () => storeMode;
-
 const useThemeMode = () => {
-  const system = useColorScheme();
-  const { dark, toggle, setDark } = useTheme();
-  const mode = useSyncExternalStore(subscribe, getMode, getMode);
-  const isDark = !!dark;
-
-  useEffect(() => {
-    if (!mode) return;
-    const want = mode === 'system' ? system === 'dark' : mode === 'dark';
-    if (want === isDark) {
-      pendingDark = null;
-      return;
-    }
-    if (pendingDark === want) return;
-    pendingDark = want;
-    if (typeof setDark === 'function') setDark(want);
-    else toggle();
-  }, [mode, system, isDark]);
-
-  const choose = useCallback((next) => {
-    pendingDark = null;
-    setStoreMode(next);
-    AsyncStorage.setItem(MODE_KEY, next).catch(() => {});
-  }, []);
-
-  return { mode, choose, dark: isDark };
+  const { dark, mode, setMode } = useTheme();
+  return { mode: mode || 'system', choose: setMode, dark: !!dark };
 };
 
 /* ------------------------------- Pieces -------------------------------- */

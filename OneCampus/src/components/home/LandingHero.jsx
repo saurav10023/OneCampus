@@ -86,11 +86,11 @@ export const AttentionTab = ({ subjects = DEMO_SUBJECTS, defaultOpen = false }) 
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <View style={{ width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: head.solid }}>
-            <HeadIcon size={17} color="#FFFFFF" />
+            <HeadIcon size={17} color={head === red ? '#FFFFFF' : '#111113'} />
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ fontSize: 14.5, fontWeight: '800', letterSpacing: -0.2, color: head.fg }}>{title}</Text>
-            <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '600', color: head.fg, opacity: 0.8 }}>{sub}</Text>
+            <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '600', color: head.fg }}>{sub}</Text>
           </View>
           <ChevronDown size={18} color={head.fg} style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }} />
         </View>
@@ -108,18 +108,19 @@ export const AttentionTab = ({ subjects = DEMO_SUBJECTS, defaultOpen = false }) 
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 6,
-                    height: 30,
+                    minHeight: 30,
                     paddingLeft: 8,
                     paddingRight: 10,
+                    paddingVertical: 4,
                     borderRadius: 15,
-                    borderWidth: isRed ? 0 : 1,
-                    borderColor: t.solid,
-                    backgroundColor: isRed ? t.solid : colors.surface,
+                    borderWidth: 1,
+                    borderColor: isRed ? colors.badLine : t.solid,
+                    backgroundColor: isRed ? colors.badBg : colors.surface,
                   }}
                 >
-                  {isRed ? <XCircle size={14} color="#FFFFFF" /> : <AlertTriangle size={14} color={t.solid} />}
-                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: isRed ? '#FFFFFF' : t.fg }}>{s.code}</Text>
-                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: isRed ? '#FFFFFF' : t.fg, opacity: 0.9 }}>{Math.round(s.pct)}%</Text>
+                  {isRed ? <XCircle size={14} color={colors.badIcon} /> : <AlertTriangle size={14} color={colors.warnIcon} />}
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: t.fg }}>{s.code}</Text>
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: t.fg }}>{Math.round(s.pct)}%</Text>
                 </View>
               );
             })}
@@ -153,17 +154,17 @@ export const AttentionTab = ({ subjects = DEMO_SUBJECTS, defaultOpen = false }) 
                     </View>
                     <Text style={{ fontSize: 18, fontWeight: '800', letterSpacing: -0.4, color: t.fg }}>{Math.round(s.pct)}%</Text>
                   </View>
-                  <View style={{ height: 5, borderRadius: 999, justifyContent: 'center', backgroundColor: colors.track || colors.line }}>
+                  <View style={{ height: 5, borderRadius: 999, overflow: 'hidden', justifyContent: 'center', backgroundColor: colors.track || colors.line }}>
                     <View style={{ width: `${Math.min(100, s.pct)}%`, height: '100%', borderRadius: 999, backgroundColor: t.solid }} />
-                    <View style={{ position: 'absolute', left: `${s.t}%`, top: -3, bottom: -3, width: 2, marginLeft: -1, borderRadius: 1, backgroundColor: colors.tickStrong || colors.ink }} />
+                    <View style={{ position: 'absolute', left: `${Math.max(0, Math.min(100, s.t))}%`, top: -3, bottom: -3, width: 2, marginLeft: -1, borderRadius: 1, backgroundColor: colors.tickStrong || colors.ink }} />
                   </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <View style={{ paddingHorizontal: 7, height: 18, borderRadius: 9, justifyContent: 'center', backgroundColor: t.bg }}>
+                    <View style={{ paddingHorizontal: 7, minHeight: 18, borderRadius: 9, justifyContent: 'center', backgroundColor: t.bg }}>
                       <Text style={{ fontSize: 9.5, fontWeight: '800', letterSpacing: 0.5, color: t.fg }}>
                         {s.level === 'critical' ? 'CRITICAL' : s.level === 'risk' ? 'AT RISK' : 'ON TRACK'}
                       </Text>
                     </View>
-                    <Text numberOfLines={1} style={{ flex: 1, fontSize: 12, fontWeight: '600', color: colors.body }}>{s.tip}</Text>
+                    <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: '600', color: colors.body }}>{s.tip}</Text>
                   </View>
                 </View>
               </View>
@@ -174,7 +175,7 @@ export const AttentionTab = ({ subjects = DEMO_SUBJECTS, defaultOpen = false }) 
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 2 }}>
               <Text style={{ fontSize: 10, fontWeight: '800', letterSpacing: 0.6, color: colors.muted }}>ON TRACK</Text>
               {ok.map((s) => (
-                <View key={s.code} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 24, paddingHorizontal: 8, borderRadius: 12, backgroundColor: colors.surface }}>
+                <View key={s.code} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 24, paddingHorizontal: 8, borderRadius: 12, backgroundColor: colors.surface }}>
                   <Check size={11} color={green.solid} />
                   <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.body }}>{s.code}</Text>
                   <Text style={{ fontSize: 11.5, fontWeight: '800', color: green.fg }}>{Math.round(s.pct)}%</Text>
@@ -190,33 +191,34 @@ export const AttentionTab = ({ subjects = DEMO_SUBJECTS, defaultOpen = false }) 
 
 // Same layout as a class row on the Today card, so the preview reads as the real thing.
 const Preview = () => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const [mark, setMark] = useState('present');
   return (
     <Card style={{ padding: 14, gap: 10 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <Text style={{ fontSize: 17, fontWeight: '800', letterSpacing: -0.3, color: colors.ink }}>Today</Text>
         <Pill dot={colors.accent} bg={colors.brandBg} fg={colors.brandFg}>Starts in 12 min</Pill>
       </View>
 
       <View style={{ flexDirection: 'row', borderRadius: 14, overflow: 'hidden', backgroundColor: colors.inset }}>
         <View style={{ width: 3, backgroundColor: colors.accent }} />
-        <View style={{ flex: 1, padding: 12, gap: 10 }}>
+        <View style={{ flex: 1, minWidth: 0, padding: 12, gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <View style={{ width: 44 }}>
+            <View style={{ minWidth: 46 }}>
               <Text style={{ fontSize: 14, fontWeight: '700', color: colors.ink }}>09:00</Text>
               <Text style={{ fontSize: 12, color: colors.muted }}>10:00</Text>
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={{ fontSize: 14.5, fontWeight: '600', color: colors.ink }}>Operating Systems</Text>
               <Text numberOfLines={1} style={{ fontSize: 12, color: colors.muted, marginTop: 1 }}>Lecture, LH-201</Text>
             </View>
           </View>
 
-          <View style={{ flexDirection: 'row', gap: 6 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {MARKS.map(([key, text, Icon, tint]) => {
               const on = mark === key;
-              const fg = on ? '#FFFFFF' : colors.body;
+              const activeBg = key === 'present' ? colors.okFg : key === 'absent' ? colors.badFg : colors.infoFg;
+              const fg = on ? (dark ? '#111113' : '#FFFFFF') : colors.body;
               return (
                 <Pressable
                   key={key}
@@ -226,19 +228,24 @@ const Preview = () => {
                   accessibilityState={{ selected: on }}
                   style={({ pressed }) => ({
                     flex: 1,
-                    height: 40,
+                    minWidth: 84,
+                    minHeight: 40,
+                    paddingHorizontal: 8,
+                    paddingVertical: 6,
                     borderRadius: 12,
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: 6,
+                    gap: 5,
                     borderWidth: on ? 0 : HAIR,
                     borderColor: colors.line,
-                    backgroundColor: on ? colors[tint] : pressed ? colors.line : colors.surface,
+                    backgroundColor: on ? (activeBg || colors[tint]) : pressed ? colors.line : colors.surface,
                   })}
                 >
                   <Icon size={15} color={fg} />
-                  <Text style={{ fontSize: 12.5, fontWeight: '600', color: fg }}>{text}</Text>
+                  <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: '600', color: fg }}>
+                    {text}
+                  </Text>
                 </Pressable>
               );
             })}

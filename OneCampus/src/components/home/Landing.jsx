@@ -57,7 +57,7 @@ const Faq = ({ faqs }) => {
                 backgroundColor: pressed ? colors.inset : 'transparent',
               })}
             >
-              <Text style={{ flex: 1, fontSize: 14.5, fontWeight: '600', color: colors.ink }}>{f.q}</Text>
+              <Text style={{ flex: 1, minWidth: 0, fontSize: 14.5, fontWeight: '600', color: colors.ink }}>{f.q}</Text>
               <ChevronDown size={18} color={on ? colors.ink : colors.faint} style={{ transform: [{ rotate: on ? '180deg' : '0deg' }] }} />
             </Pressable>
             {on ? (
@@ -114,7 +114,7 @@ export default function Landing() {
               <View style={{ width: 38, height: 38, borderRadius: 11, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon size={19} color={fg} />
               </View>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ fontSize: 15, fontWeight: '600', color: colors.ink }}>{title}</Text>
                 <Text numberOfLines={2} style={{ fontSize: 13, lineHeight: 18, color: colors.muted, marginTop: 1 }}>{text}</Text>
               </View>
@@ -130,7 +130,7 @@ export default function Landing() {
               <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ fontSize: 13.5, fontWeight: '700', color: '#FFFFFF' }}>{i + 1}</Text>
               </View>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ fontSize: 15, fontWeight: '600', color: colors.ink }}>{t}</Text>
                 <Text numberOfLines={2} style={{ fontSize: 13, lineHeight: 18, color: colors.muted, marginTop: 1 }}>{d}</Text>
               </View>
@@ -153,7 +153,7 @@ export default function Landing() {
           {CR_POINTS.map((t) => (
             <View key={t} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <CheckCircle2 size={17} color={colors.okIcon} />
-              <Text style={{ flex: 1, fontSize: 13.5, fontWeight: '500', color: colors.ink }}>{t}</Text>
+              <Text style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: '500', color: colors.ink }}>{t}</Text>
             </View>
           ))}
         </View>

@@ -960,9 +960,9 @@ export const Alert = ({ type = 'info', children, style }) => {
   if (!children) return null;
 
   const map = {
-    error: { bg: colors.badBg, bd: colors.badLine, fg: colors.badFg, icon: colors.badIcon, Icon: AlertCircle },
-    success: { bg: colors.okBg, bd: colors.okLine, fg: colors.okFg, icon: colors.okIcon, Icon: CheckCircle2 },
-    warning: { bg: colors.warnBg, bd: colors.warnLine, fg: colors.warnFg, icon: colors.warnIcon, Icon: AlertTriangle },
+    error: { bg: colors.badBg, bd: colors.badLine, fg: colors.badInk || colors.badFg, icon: colors.badIcon, Icon: AlertCircle },
+    success: { bg: colors.okBg, bd: colors.okLine, fg: colors.okInk || colors.okFg, icon: colors.okIcon, Icon: CheckCircle2 },
+    warning: { bg: colors.warnBg, bd: colors.warnLine, fg: colors.warnInk || colors.warnFg, icon: colors.warnIcon, Icon: AlertTriangle },
     info: { bg: colors.brandBg, bd: colors.brandLine, fg: colors.brandFg, icon: colors.brandFg, Icon: Info },
   };
   const s = map[type] || map.info;
@@ -991,7 +991,7 @@ export const Warnings = ({ data }) => {
     <Alert type="warning">
       <View style={{ gap: 4 }}>
         {list.map((w, i) => (
-          <Text key={i} style={{ fontSize: 13.5, lineHeight: 19, color: colors.warnFg }}>
+          <Text key={i} style={{ fontSize: 13.5, lineHeight: 19, color: colors.warnInk || colors.warnFg }}>
             {typeof w === 'string' ? w : w.message || JSON.stringify(w)}
           </Text>
         ))}
@@ -1005,9 +1005,9 @@ export const Badge = ({ tone = 'neutral', children, style }) => {
   const tones = {
     neutral: { bg: dark ? 'rgba(255,255,255,0.07)' : colors.inset, fg: colors.body, bd: dark ? 'rgba(255,255,255,0.11)' : colors.line },
     brand: { bg: colors.brandBg, fg: colors.brandFg, bd: colors.brandLine },
-    green: { bg: colors.okBg, fg: colors.okFg, bd: colors.okLine },
-    amber: { bg: colors.warnBg, fg: colors.warnFg, bd: colors.warnLine },
-    red: { bg: colors.badBg, fg: colors.badFg, bd: colors.badLine },
+    green: { bg: colors.okBg, fg: colors.okInk || colors.okFg, bd: colors.okLine },
+    amber: { bg: colors.warnBg, fg: colors.warnInk || colors.warnFg, bd: colors.warnLine },
+    red: { bg: colors.badBg, fg: colors.badInk || colors.badFg, bd: colors.badLine },
   };
   const t = tones[tone] || tones.neutral;
 

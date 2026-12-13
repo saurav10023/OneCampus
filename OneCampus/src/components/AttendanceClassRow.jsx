@@ -125,15 +125,16 @@ export const MarkButtons = ({ c, future = false, busy = false, onMark, colors, s
         const saving = busy && tapped === s.key;
         const pct = fmtPct(preview?.[s.key]);
         const Icon = locked ? Lock : s.icon;
-        const onFill = colors.onAccent || '#FFFFFF';
         const solid = colors[s.colorKey];
-        const fg = active ? onFill : colors[s.txKey] || colors.ink;
+        const activeBg = dark ? solid : (colors[s.txKey] || solid);
+        const activeFg = dark ? '#111113' : '#FFFFFF';
+        const fg = active ? activeFg : colors[s.txKey] || colors.ink;
 
         return (
           <Pressable
             key={s.key}
             disabled={disabled}
-            hitSlop={{ top: 7, bottom: 7 }}
+            hitSlop={{ top: 6, bottom: 6 }}
             onPress={() => {
               setTapped(s.key);
               onMark(c, s.key);
@@ -145,7 +146,7 @@ export const MarkButtons = ({ c, future = false, busy = false, onMark, colors, s
             style={({ pressed }) => [
               styles.segBtn,
               active
-                ? { backgroundColor: solid, borderColor: solid }
+                ? { backgroundColor: activeBg, borderColor: activeBg }
                 : {
                     backgroundColor: alpha(solid, pressed ? (dark ? 0.3 : 0.22) : dark ? 0.16 : 0.11, colors.inset),
                     borderColor: alpha(solid, dark ? 0.45 : 0.32, colors.line),
@@ -158,13 +159,17 @@ export const MarkButtons = ({ c, future = false, busy = false, onMark, colors, s
               {saving ? (
                 <ActivityIndicator size="small" color={fg} style={styles.spinner} />
               ) : (
-                <Icon size={11} color={fg} strokeWidth={2.8} />
+                <Icon size={12} color={fg} strokeWidth={2.6} />
               )}
-              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.markText, { color: fg }]}>
+              <Text numberOfLines={1} style={[styles.markText, { color: fg }]}>
                 {s.key === 'excused' ? 'Exclude' : s.label}
-                {pct ? <Text style={styles.markPct}>{`  ${pct}`}</Text> : null}
               </Text>
             </View>
+            {pct ? (
+              <Text numberOfLines={1} style={[styles.markPct, { color: fg, opacity: active ? 0.92 : 0.85 }]}>
+                {pct}
+              </Text>
+            ) : null}
           </Pressable>
         );
       })}
@@ -337,28 +342,28 @@ export const AttendanceClassRow = ({
 
 const tabular = ['tabular-nums'];
 const styles = StyleSheet.create({
-  card: { borderRadius: 12, paddingVertical: 7, paddingHorizontal: 9, gap: 5, overflow: 'hidden' },
+  card: { borderRadius: 12, paddingVertical: 8, paddingLeft: 12, paddingRight: 10, gap: 6, overflow: 'hidden' },
   edge: { position: 'absolute', left: 0, top: 8, bottom: 8, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   info: { flex: 1, minWidth: 0 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  name: { flexShrink: 1, fontSize: 13.5, lineHeight: 18, fontWeight: '800', letterSpacing: -0.3 },
+  nameRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  name: { flexShrink: 1, fontSize: 14, lineHeight: 19, fontWeight: '800', letterSpacing: -0.3 },
   struck: { textDecorationLine: 'line-through' },
-  meta: { fontSize: 11, lineHeight: 15, fontVariant: tabular },
+  meta: { fontSize: 11.5, lineHeight: 15.5, fontVariant: tabular },
   score: { alignItems: 'flex-end' },
   scorePct: { fontSize: 15, lineHeight: 18, fontWeight: '800', letterSpacing: -0.5, fontVariant: tabular },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 18, paddingHorizontal: 7, borderRadius: 999 },
-  chipText: { fontSize: 10.5, fontWeight: '700' },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 20, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  chipText: { fontSize: 11, fontWeight: '700' },
   adviceRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  advice: { flex: 1, fontSize: 11, lineHeight: 15, fontWeight: '700' },
+  advice: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, fontWeight: '700' },
   adviceDetail: { fontWeight: '500' },
-  segment: { flexDirection: 'row', gap: 5, marginTop: 1 },
-  segBtn: { flex: 1, height: 30, borderRadius: 8, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  markLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: '100%' },
-  spinner: { width: 11, height: 11, transform: [{ scale: 0.65 }] },
-  markText: { flexShrink: 1, fontSize: 11, lineHeight: 14, fontWeight: '800' },
-  markPct: { fontSize: 10, fontWeight: '600', fontVariant: tabular },
+  segment: { flexDirection: 'row', gap: 6, marginTop: 2 },
+  segBtn: { flex: 1, minWidth: 0, minHeight: 36, borderRadius: 9, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, paddingVertical: 5, gap: 1 },
+  markLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, maxWidth: '100%' },
+  spinner: { width: 12, height: 12, transform: [{ scale: 0.7 }] },
+  markText: { fontSize: 12, lineHeight: 15, fontWeight: '800' },
+  markPct: { fontSize: 11, lineHeight: 13, fontWeight: '700', fontVariant: tabular },
 });
 
 export default AttendanceClassRow;

@@ -27,7 +27,7 @@ export const Title = ({ children, sub, right }) => {
   const { colors } = useThemeTokens();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14 }}>
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ fontSize: 16.5, fontWeight: '700', letterSpacing: -0.2, color: colors.ink }}>{children}</Text>
         {sub ? <Text style={{ fontSize: 12.5, color: colors.muted, marginTop: 2 }}>{sub}</Text> : null}
       </View>
@@ -39,7 +39,7 @@ export const Title = ({ children, sub, right }) => {
 export const Eyebrow = ({ children }) => {
   const { colors } = useThemeTokens();
   return (
-    <Text style={{ fontSize: 12, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.accentSoft }}>
+    <Text style={{ fontSize: 12, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.accentInk || colors.accentSoft }}>
       {children}
     </Text>
   );
@@ -55,10 +55,12 @@ export const Pill = ({ icon: Icon, iconColor, dot, bg, fg, children, style }) =>
       style={[
         {
           alignSelf: 'flex-start',
+          maxWidth: '100%',
           flexDirection: 'row',
           alignItems: 'center',
           gap: 6,
-          height: 28,
+          minHeight: 28,
+          paddingVertical: 4,
           paddingHorizontal: 10,
           borderRadius: 14,
           backgroundColor: bg || colors.inset,
@@ -68,7 +70,7 @@ export const Pill = ({ icon: Icon, iconColor, dot, bg, fg, children, style }) =>
     >
       {dot ? <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: dot }} /> : null}
       {Icon ? <Icon size={13} color={iconColor || color} /> : null}
-      <Text style={{ fontSize: 12.5, fontWeight: '600', color }}>{children}</Text>
+      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 12.5, fontWeight: '600', color }}>{children}</Text>
     </View>
   );
 };
@@ -102,10 +104,11 @@ export const IconButton = ({ onPress, label, disabled, children, size = 38, styl
 
 export const SeeAll = ({ to, children }) => {
   const { colors } = useThemeTokens();
+  const fg = colors.accentInk || colors.accentSoft;
   return (
     <Link to={to} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-      <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accentSoft }}>{children}</Text>
-      <ChevronRight size={14} color={colors.accentSoft} />
+      <Text style={{ fontSize: 13, fontWeight: '600', color: fg }}>{children}</Text>
+      <ChevronRight size={14} color={fg} />
     </Link>
   );
 };
@@ -119,7 +122,8 @@ export const CtaLink = ({ to, primary, onPress, icon: Icon, children, style }) =
       onPress={onPress}
       style={[
         {
-          height: 48,
+          minHeight: 48,
+          paddingHorizontal: 14,
           borderRadius: 14,
           flexDirection: 'row',
           alignItems: 'center',
@@ -132,7 +136,7 @@ export const CtaLink = ({ to, primary, onPress, icon: Icon, children, style }) =
         style,
       ]}
     >
-      <Text style={{ fontSize: 14.5, fontWeight: '600', color: fg }}>{children}</Text>
+      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 14.5, fontWeight: '600', color: fg }}>{children}</Text>
       {Icon ? <Icon size={16} color={fg} /> : null}
     </Link>
   );
@@ -143,22 +147,23 @@ export const CtaLink = ({ to, primary, onPress, icon: Icon, children, style }) =
 export const StatRow = ({ items }) => {
   const { colors } = useThemeTokens();
   return (
-    <View style={{ flexDirection: 'row', borderRadius: 16, backgroundColor: colors.inset, paddingVertical: 12 }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', borderRadius: 16, backgroundColor: colors.inset, paddingVertical: 12, rowGap: 10 }}>
       {items.map((it, i) => (
         <View
           key={it.k}
           style={{
             flex: 1,
+            minWidth: 92,
             alignItems: 'center',
-            paddingHorizontal: 6,
+            paddingHorizontal: 8,
             borderLeftWidth: i ? StyleSheet.hairlineWidth : 0,
             borderLeftColor: colors.line,
           }}
         >
-          <Text style={{ fontSize: 20, fontWeight: '700', letterSpacing: -0.3, color: it.color || colors.ink }}>{it.v}</Text>
-          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.body, marginTop: 3 }}>{it.k}</Text>
+          <Text numberOfLines={1} style={{ fontSize: 20, fontWeight: '700', letterSpacing: -0.3, color: it.color || colors.ink }}>{it.v}</Text>
+          <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '600', color: colors.body, marginTop: 3 }}>{it.k}</Text>
           {it.s ? (
-            <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted, marginTop: 1 }}>
+            <Text numberOfLines={1} style={{ fontSize: 11.5, color: colors.muted, marginTop: 1 }}>
               {it.s}
             </Text>
           ) : null}

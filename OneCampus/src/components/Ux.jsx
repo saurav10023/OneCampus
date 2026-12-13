@@ -243,22 +243,23 @@ export const Flash = ({ message }) => {
         }}
       >
         <CheckCircle2 size={17} color={colors.okIcon} />
-        <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 19, fontWeight: '500', color: colors.okFg }}>{message}</Text>
+        <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 19, fontWeight: '500', color: colors.okInk || colors.okFg }}>{message}</Text>
       </View>
     </FadeIn>
   );
 };
 
-export const SemesterBar = ({ start, end, dark = false }) => {
-  const { colors } = useThemeTokens();
+export const SemesterBar = ({ start, end, dark }) => {
+  const { colors, dark: themeDark } = useThemeTokens();
+  const isDark = dark ?? themeDark;
   const p = semesterProgress(start, end);
   if (p.state === 'unknown') return null;
   return (
     <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(p.pct) }}>
-      <View style={{ height: 8, borderRadius: 999, overflow: 'hidden', backgroundColor: dark ? 'rgba(255,255,255,0.25)' : colors.track }}>
-        <View style={{ height: '100%', width: `${p.pct}%`, borderRadius: 999, backgroundColor: dark ? '#FFFFFF' : colors.accent }} />
+      <View style={{ height: 8, borderRadius: 999, overflow: 'hidden', backgroundColor: isDark ? 'rgba(255,255,255,0.25)' : colors.track }}>
+        <View style={{ height: '100%', width: `${p.pct}%`, borderRadius: 999, backgroundColor: isDark ? '#FFFFFF' : colors.accent }} />
       </View>
-      <Text style={{ fontSize: 12, marginTop: 6, color: dark ? 'rgba(255,255,255,0.8)' : colors.muted }}>{p.label}</Text>
+      <Text style={{ fontSize: 12, marginTop: 6, color: isDark ? 'rgba(255,255,255,0.8)' : colors.muted }}>{p.label}</Text>
     </View>
   );
 };

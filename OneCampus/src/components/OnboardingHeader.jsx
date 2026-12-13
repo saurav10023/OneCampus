@@ -58,8 +58,10 @@ const OnboardingHeader = ({ title, created, showBack }) => {
           const fg = on ? onSolid : colors.muted;
           return (
             <View key={label} style={[st.segItem, on && { backgroundColor: dark ? '#F4F4F5' : colors.accent }]}>
-              {i < step ? <Check size={14} color={iconColor} /> : <Text style={[st.segText, { color: fg }]}>{i + 1}</Text>}
-              <Text style={[st.segText, { color: fg }]}>{label}</Text>
+              {i < step ? <Check size={14} color={iconColor} /> : <Text style={[st.segNum, { color: fg }]}>{i + 1}</Text>}
+              <Text numberOfLines={1} style={[st.segText, { color: fg }]}>
+                {label}
+              </Text>
             </View>
           );
         })}
@@ -79,8 +81,9 @@ const st = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: { height: 28, flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 10, paddingHorizontal: 10 },
   segment: { flexDirection: 'row', gap: 3, padding: 3, borderRadius: 12 },
-  segItem: { flex: 1, height: 35, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  segText: { fontSize: 12.5, fontWeight: '700' },
+  segItem: { flex: 1, minWidth: 0, minHeight: 36, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  segNum: { fontSize: 12.5, fontWeight: '700' },
+  segText: { flexShrink: 1, fontSize: 12.5, fontWeight: '700' },
 });
 
 export default OnboardingHeader;
