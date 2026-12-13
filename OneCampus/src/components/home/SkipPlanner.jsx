@@ -112,15 +112,17 @@ const Chip = ({ on, onPress, disabled, children }) => {
   );
 };
 
-const Tile = ({ label, value, sub, tone }) => {
+/* one cell of the compact "can skip · left · must go" row */
+const Stat = ({ value, label, color, divider }) => {
   const { colors, dark } = useThemeTokens();
   return (
-    <View style={[s.tile, { backgroundColor: tone.bg, borderColor: tone.line }, dark && { borderTopColor: DARK.rim }]}>
-      <Text numberOfLines={1} style={[s.tileLabel, { color: tone.fg }]}>{label}</Text>
-      <Text numberOfLines={1} style={[s.tileValue, { color: tone.fg === colors.muted ? colors.ink : tone.fg }]}>
-        {value}
-      </Text>
-      <Text numberOfLines={1} style={[s.tileSub, { color: colors.muted }]}>{sub}</Text>
+    <View
+      accessible
+      accessibilityLabel={`${label}: ${value}`}
+      style={[s.stat, divider && [s.divider, { borderLeftColor: dark ? DARK.line : colors.line }]]}
+    >
+      <Text numberOfLines={1} style={[s.statVal, { color: color || colors.ink }]}>{value}</Text>
+      <Text numberOfLines={1} style={[s.statLabel, { color: colors.muted }]}>{label}</Text>
     </View>
   );
 };
@@ -247,6 +249,18 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
   else st = { t: 'ok', icon: CheckCircle2, msg: `Attend ${p.need} of ${left} and you're safe.` };
   const StIcon = st.icon;
 
+  /* collapsed-card hook */
+  const scope = cur.id === 'all' ? 'overall' : `in ${cur.name}`;
+  let hook;
+  if (!h) hook = 'Mark a few classes to unlock your skip count';
+  else if (!ready) hook = status === 'error' ? "Couldn't load upcoming classes" : 'Counting your upcoming classes…';
+  else if (left === 0) hook = 'No classes left. See where you finished';
+  else if (!p.canReach) hook = `${goal}% is out of reach ${scope}. See your best finish`;
+  else if (!p.canSkip) hook = `No skips left ${scope}. Check before missing one`;
+  else hook = `You can skip ${plural(p.canSkip, 'class')} ${scope}`;
+  const hookTone = T[st.t];
+  const title = !open && canSim ? 'Thinking of bunking?' : 'Skip planner';
+
   /* what-if math */
   const skipping = mode === 'skip';
   const after = skipping ? pctOf(a, h + n) : pctOf(a + n, h + n);
@@ -279,299 +293,317 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
   const quick = [1, 2, 3, 5].filter((q) => q <= left);
   const goals = GOALS.includes(goal) ? GOALS : [...GOALS, goal].sort((x, y) => x - y);
 
+  /* share of remaining classes: must go vs can skip */
+  const splitBar =
+    canSim && p.canReach ? (
+      <View style={[s.split, { backgroundColor: dark ? DARK.track : colors.track || colors.line }]}>
+        {p.need > 0 ? <View style={{ flex: p.need, backgroundColor: colors.accentSoft, borderRadius: 999, opacity: dark ? 0.75 : 1 }} /> : null}
+        {p.canSkip > 0 ? <View style={{ flex: p.canSkip, backgroundColor: T.ok.solid, borderRadius: 999, opacity: dark ? 0.75 : 1 }} /> : null}
+      </View>
+    ) : null;
+
   return (
     <GlassCard radius={22}>
       <View style={s.card}>
-      {/* Header */}
-      <Pressable
-        onPress={() => {
-          animate();
-          setOpen((v) => !v);
-        }}
-        accessibilityRole="button"
-        accessibilityLabel="Skip planner"
-        accessibilityState={{ expanded: open }}
-        style={s.header}
-      >
-        <View style={[s.headIcon, dark ? flat() : { backgroundColor: colors.brandBg }]}>
-          <CalendarClock size={16} color={dark ? colors.body || colors.ink : colors.brandFg} />
-        </View>
-        <Text style={[s.headTitle, { color: colors.ink }]}>Skip planner</Text>
-        {!open && live && p.canReach ? (
-          <Text numberOfLines={1} style={[s.headSub, { color: T.ok.fg }]}>{p.canSkip} skips left</Text>
-        ) : (
-          <View style={s.flex1} />
-        )}
-        <ChevronDown size={19} color={colors.muted} style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }} />
-      </Pressable>
-
-      {open && (
-        <View style={s.body}>
-          {/* 1 ─ Subject selector */}
-          <Block
-            open={ui.subject}
-            onToggle={() => flip('subject')}
-            label={`Subject: ${cur.name}. Change`}
-            title={
-              <View style={s.row}>
-                <View style={[s.dot, { backgroundColor: cur.color || colors.accentSoft }]} />
-                <Text numberOfLines={1} style={[s.blockTitle, { color: colors.ink, flexShrink: 1 }]}>{cur.name}</Text>
-              </View>
-            }
-            right={<Text style={[s.tiny, { color: colors.muted }]}>{options.length - 1} subjects</Text>}
-          >
-            <ScrollView nestedScrollEnabled style={{ maxHeight: 240 }} showsVerticalScrollIndicator={false}>
-              {options.map((o) => {
-                const on = o.id === cur.id;
-                const op = pctOf(o.att, o.held);
-                const ok = op != null && op >= goalOf(o) - EPS;
-                return (
-                  <Pressable
-                    key={String(o.id)}
-                    onPress={() => pick(o.id)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                    style={({ pressed }) => [
-                      s.pickRow,
-                      dark
-                        ? on
-                          ? flat({ selected: true })
-                          : { backgroundColor: pressed ? DARK.press : 'transparent' }
-                        : { backgroundColor: on ? colors.brandBg : pressed ? colors.accentTint : 'transparent' },
-                    ]}
-                  >
-                    <View style={[s.dot, { backgroundColor: o.color || colors.accentSoft, opacity: dark ? 0.85 : 1 }]} />
-                    <Text numberOfLines={1} style={[s.pickName, { color: colors.ink }]}>{o.name}</Text>
-                    <Text style={[s.tiny, { color: colors.muted }]}>{o.left != null ? `${o.left} left` : ''}</Text>
-                    <Text style={[s.pickPct, { color: op == null ? colors.muted : ok ? T.ok.fg : T.bad.fg }]}>
-                      {op == null ? '–' : `${Math.round(op)}%`}
-                    </Text>
-                    {on ? <Check size={15} color={dark ? colors.ink : colors.brandFg} /> : <View style={{ width: 15 }} />}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </Block>
-
-          {/* 2 ─ Compact info strip */}
-          <View style={[s.info, well]}>
-            <View style={s.infoCell}>
-              <Text numberOfLines={1} style={[s.tiny, { color: colors.muted }]}>NOW</Text>
-              <Text numberOfLines={1} style={[s.infoVal, { color: now == null ? colors.muted : now >= goal - EPS ? T.ok.fg : T.bad.fg }]}>{fmt(now)}</Text>
+        {/* Header (the whole collapsed card is tappable) */}
+        <Pressable
+          onPress={() => {
+            animate();
+            setOpen((v) => !v);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={open ? 'Skip planner' : `Skip planner. ${hook}`}
+          accessibilityState={{ expanded: open }}
+          style={({ pressed }) => [!open && pressed && { opacity: 0.75 }]}
+        >
+          <View style={s.header}>
+            <View style={[s.headIcon, dark ? flat() : { backgroundColor: colors.brandBg }]}>
+              <CalendarClock size={16} color={dark ? colors.body || colors.ink : colors.brandFg} />
             </View>
-            <View style={[s.infoCell, s.divider, { borderLeftColor: hair }]}>
-              <Text numberOfLines={1} style={[s.tiny, { color: colors.muted }]}>ATTENDED</Text>
-              <Text numberOfLines={1} style={[s.infoVal, { color: colors.ink }]}>
-                {a}
-                <Text style={[s.infoOf, { color: colors.muted }]}>/{h}</Text>
-              </Text>
+            <View style={s.flex1}>
+              <Text numberOfLines={1} style={[s.headTitle, { color: colors.ink }]}>{title}</Text>
+              {!open ? (
+                <Text numberOfLines={2} style={[s.headHook, { color: hookTone.fg }]}>{hook}</Text>
+              ) : null}
             </View>
-            <Pressable
-              onPress={() => {
-                animate();
-                flip('target');
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={`Target ${goal} percent. Change`}
-              accessibilityState={{ expanded: ui.target }}
-              style={[s.infoCell, s.divider, { borderLeftColor: hair }]}
-            >
-              <Text numberOfLines={1} style={[s.tiny, { color: colors.muted }]}>TARGET {custom != null ? '•' : ''}</Text>
-              <View style={s.row}>
-                <Text numberOfLines={1} style={[s.infoVal, { color: colors.brandFg }]}>{goal}%</Text>
-                <ChevronDown size={13} color={colors.brandFg} style={{ transform: [{ rotate: ui.target ? '180deg' : '0deg' }] }} />
+            {!open && canSim && p.canReach ? (
+              <View style={[s.badge, { backgroundColor: hookTone.bg, borderColor: hookTone.line }]}>
+                <Text style={[s.badgeNum, { color: hookTone.fg }]}>{p.canSkip}</Text>
+                <Text style={[s.badgeLabel, { color: hookTone.fg }]}>{p.canSkip === 1 ? 'skip' : 'skips'}</Text>
               </View>
-            </Pressable>
+            ) : null}
+            <ChevronDown size={19} color={colors.muted} style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }} />
           </View>
 
-          {ui.target && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
-              {goals.map((gv) => (
-                <Chip key={gv} on={goal === gv} onPress={() => setCustom(gv === goalOf(cur) ? null : gv)}>
-                  {gv}%
-                </Chip>
-              ))}
-            </ScrollView>
-          )}
-
-          {/* 3 ─ Key numbers */}
-          <View style={s.tiles}>
-            <Tile
-              label="CAN SKIP"
-              value={live && p.canReach ? String(p.canSkip) : '–'}
-              sub={live && !p.canReach && left > 0 ? 'out of reach' : 'safely'}
-              tone={!live ? T.idle : !p.canReach ? T.bad : p.canSkip ? T.ok : T.warn}
-            />
-            <Tile label="CLASSES LEFT" value={ready ? String(left) : '–'} sub="no holidays" tone={T.idle} />
-            <Tile
-              label="MUST ATTEND"
-              value={live && p.canReach ? String(p.need) : '–'}
-              sub={`for ${goal}%`}
-              tone={{ ...T.idle, fg: live && p.canReach ? colors.brandFg : colors.muted, bg: dark ? DARK.fill : colors.brandBg }}
-            />
-          </View>
-
-          {live && p.canReach && left > 0 ? (
-            <View style={[s.split, { backgroundColor: dark ? DARK.track : colors.track || colors.line }]}>
-              {p.need > 0 ? <View style={{ flex: p.need, backgroundColor: colors.accentSoft, borderRadius: 999, opacity: dark ? 0.75 : 1 }} /> : null}
-              {p.canSkip > 0 ? <View style={{ flex: p.canSkip, backgroundColor: T.ok.solid, borderRadius: 999, opacity: dark ? 0.75 : 1 }} /> : null}
+          {!open && canSim ? (
+            <View style={s.teaser}>
+              {splitBar}
+              <View style={s.ctaRow}>
+                <Text numberOfLines={1} style={[s.ctaText, { color: dark ? colors.ink : colors.brandFg }]}>
+                  Check what one miss does to your %
+                </Text>
+                <ArrowRight size={14} color={dark ? colors.ink : colors.brandFg} />
+              </View>
             </View>
           ) : null}
+        </Pressable>
 
-          <View
-            style={[
-              s.status,
-              dark
-                ? [flat(), { borderColor: T[st.t].line, borderTopColor: T[st.t].line }]
-                : { backgroundColor: T[st.t].bg },
-            ]}
-          >
-            <StIcon size={14} color={T[st.t].fg} />
-            <Text numberOfLines={2} style={[s.statusText, { color: T[st.t].fg }]}>{st.msg}</Text>
-          </View>
-
-          {/* 4 ─ What if */}
-          {canSim && (
+        {open && (
+          <View style={s.body}>
+            {/* 1 ─ Subject selector */}
             <Block
-              icon={SlidersHorizontal}
-              title="What if…"
-              open={ui.whatif}
-              onToggle={() => flip('whatif')}
-              right={
-                !ui.whatif ? (
-                  <Text style={[s.tiny, { color: colors.muted }]}>
-                    {skipping ? 'Skip' : 'Attend'} {n} → {fmt(after)}
-                  </Text>
-                ) : null
+              open={ui.subject}
+              onToggle={() => flip('subject')}
+              label={`Subject: ${cur.name}. Change`}
+              title={
+                <View style={s.row}>
+                  <View style={[s.dot, { backgroundColor: cur.color || colors.accentSoft }]} />
+                  <Text numberOfLines={1} style={[s.blockTitle, { color: colors.ink, flexShrink: 1 }]}>{cur.name}</Text>
+                </View>
               }
+              right={<Text style={[s.tiny, { color: colors.muted }]}>{plural(options.length - 1, 'subject')}</Text>}
             >
-              {/* segmented */}
-              <View style={[s.seg, well]}>
-                {[
-                  { k: 'skip', l: 'I skip', I: TrendingDown },
-                  { k: 'attend', l: 'I attend', I: TrendingUp },
-                ].map(({ k, l, I }) => {
-                  const on = mode === k;
+              <ScrollView nestedScrollEnabled style={{ maxHeight: 240 }} showsVerticalScrollIndicator={false}>
+                {options.map((o) => {
+                  const on = o.id === cur.id;
+                  const op = pctOf(o.att, o.held);
+                  const ok = op != null && op >= goalOf(o) - EPS;
                   return (
                     <Pressable
-                      key={k}
-                      onPress={() => {
-                        animate();
-                        setMode(k);
-                      }}
+                      key={String(o.id)}
+                      onPress={() => pick(o.id)}
                       accessibilityRole="button"
                       accessibilityState={{ selected: on }}
-                      style={[s.segBtn, on && (dark ? flat({ selected: true }) : glassSurface(dark, { strong: true }))]}
+                      style={({ pressed }) => [
+                        s.pickRow,
+                        dark
+                          ? on
+                            ? flat({ selected: true })
+                            : { backgroundColor: pressed ? DARK.press : 'transparent' }
+                          : { backgroundColor: on ? colors.brandBg : pressed ? colors.accentTint : 'transparent' },
+                      ]}
                     >
-                      <I size={14} color={on ? colors.ink : colors.muted} />
-                      <Text style={[s.segText, { color: on ? colors.ink : colors.muted }]}>{l}</Text>
+                      <View style={[s.dot, { backgroundColor: o.color || colors.accentSoft, opacity: dark ? 0.85 : 1 }]} />
+                      <Text numberOfLines={1} style={[s.pickName, { color: colors.ink }]}>{o.name}</Text>
+                      <Text style={[s.tiny, { color: colors.muted }]}>{o.left != null ? `${o.left} left` : ''}</Text>
+                      <Text style={[s.pickPct, { color: op == null ? colors.muted : ok ? T.ok.fg : T.bad.fg }]}>
+                        {op == null ? '–' : `${Math.round(op)}%`}
+                      </Text>
+                      {on ? <Check size={15} color={dark ? colors.ink : colors.brandFg} /> : <View style={{ width: 15 }} />}
                     </Pressable>
                   );
                 })}
-              </View>
-
-              {/* stepper + quick picks */}
-              <View style={s.stepRow}>
-                <View style={[dark ? flat() : glassSurface(dark, { shadow: false }), s.stepper]}>
-                  <Pressable
-                    onPress={() => setN(n - 1)}
-                    disabled={n <= 1}
-                    hitSlop={6}
-                    accessibilityLabel="One fewer class"
-                    style={[s.stepBtn, { opacity: n <= 1 ? 0.35 : 1 }]}
-                  >
-                    <Minus size={15} color={colors.ink} />
-                  </Pressable>
-                  <Text style={[s.stepNum, { color: colors.ink }]}>{n}</Text>
-                  <Pressable
-                    onPress={() => setN(n + 1)}
-                    disabled={n >= left}
-                    hitSlop={6}
-                    accessibilityLabel="One more class"
-                    style={[s.stepBtn, { opacity: n >= left ? 0.35 : 1 }]}
-                  >
-                    <Plus size={15} color={colors.ink} />
-                  </Pressable>
-                </View>
-                <View style={s.quickRow}>
-                  {quick.map((q) => (
-                    <Chip key={q} on={q === n} onPress={() => setN(q)}>
-                      {q}
-                    </Chip>
-                  ))}
-                  {skipping && p.canSkip > 0 && !quick.includes(p.canSkip) ? (
-                    <Chip on={n === p.canSkip} onPress={() => setN(p.canSkip)}>
-                      Max {p.canSkip}
-                    </Chip>
-                  ) : null}
-                </View>
-              </View>
-
-              {/* result */}
-              <View
-                style={[
-                  s.result,
-                  dark
-                    ? { backgroundColor: DARK.fill, borderWidth: HAIR, borderColor: rt.line }
-                    : { backgroundColor: colors.surface, borderColor: rt.line },
-                ]}
-              >
-                <View style={s.resTop}>
-                  <Text style={[s.resNow, { color: colors.muted }]}>{fmt(now)}</Text>
-                  <ArrowRight size={14} color={colors.muted} />
-                  <Text style={[s.resAfter, { color: rt.fg }]}>{fmt(after)}</Text>
-                  {delta != null ? (
-                    <View
-                      style={[
-                        s.delta,
-                        dark
-                          ? { backgroundColor: DARK.fill, borderWidth: HAIR, borderColor: delta < 0 ? T.bad.line : T.ok.line }
-                          : { backgroundColor: delta < 0 ? T.bad.bg : T.ok.bg },
-                      ]}
-                    >
-                      <Text style={[s.deltaText, { color: delta < 0 ? T.bad.fg : T.ok.fg }]}>
-                        {delta > 0 ? '+' : ''}
-                        {delta.toFixed(1)}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-                <Text style={[s.tiny, { color: colors.muted, marginTop: 2 }]}>
-                  Right after {skipping ? 'skipping' : 'attending'} the next {plural(n, 'class')}
-                </Text>
-                <View style={{ marginTop: 9 }}>
-                  <Meter value={after} goal={goal} solid={rt.solid} />
-                </View>
-
-                <View style={s.minis}>
-                  {skipping ? (
-                    <>
-                      <Mini label="finish at" value={fmt(finish)} color={finish >= goal - EPS ? T.ok.fg : T.bad.fg} />
-                      <Mini
-                        label={budgetLeft >= 0 ? 'skips spare' : 'over budget'}
-                        value={String(Math.abs(budgetLeft))}
-                        color={budgetLeft >= 0 ? T.ok.fg : T.bad.fg}
-                      />
-                      <Mini label="left after" value={String(left - n)} />
-                    </>
-                  ) : (
-                    <>
-                      <Mini label="in a row to goal" value={rowNeed === 0 ? '✓' : Number.isFinite(rowNeed) ? String(rowNeed) : '–'} color={rowNeed === 0 ? T.ok.fg : undefined} />
-                      <Mini label="skips spare" value={p.canReach ? String(p.canSkip) : '–'} color={T.ok.fg} />
-                      <Mini label="left after" value={String(left - n)} />
-                    </>
-                  )}
-                </View>
-                <Text style={[s.verdict, { color: colors.body }]}>{verdict}</Text>
-              </View>
+              </ScrollView>
             </Block>
-          )}
 
-          <Text style={[s.tiny, { color: colors.muted, textAlign: 'center' }]}>
-            A prediction, not a promise. Holidays or cancellations can change it.
-          </Text>
-        </View>
-      )}
+            {/* 2 ─ Compact info strip */}
+            <View style={[s.info, well]}>
+              <View style={s.infoCell}>
+                <Text numberOfLines={1} style={[s.tiny, { color: colors.muted }]}>NOW</Text>
+                <Text numberOfLines={1} style={[s.infoVal, { color: now == null ? colors.muted : now >= goal - EPS ? T.ok.fg : T.bad.fg }]}>{fmt(now)}</Text>
+              </View>
+              <View style={[s.infoCell, s.divider, { borderLeftColor: hair }]}>
+                <Text numberOfLines={1} style={[s.tiny, { color: colors.muted }]}>ATTENDED</Text>
+                <Text numberOfLines={1} style={[s.infoVal, { color: colors.ink }]}>
+                  {a}
+                  <Text style={[s.infoOf, { color: colors.muted }]}>/{h}</Text>
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => {
+                  animate();
+                  flip('target');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Target ${goal} percent. Change`}
+                accessibilityState={{ expanded: ui.target }}
+                style={[s.infoCell, s.divider, { borderLeftColor: hair }]}
+              >
+                <Text numberOfLines={1} style={[s.tiny, { color: colors.muted }]}>TARGET {custom != null ? '•' : ''}</Text>
+                <View style={s.row}>
+                  <Text numberOfLines={1} style={[s.infoVal, { color: colors.brandFg }]}>{goal}%</Text>
+                  <ChevronDown size={13} color={colors.brandFg} style={{ transform: [{ rotate: ui.target ? '180deg' : '0deg' }] }} />
+                </View>
+              </Pressable>
+            </View>
+
+            {ui.target && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
+                {goals.map((gv) => (
+                  <Chip key={gv} on={goal === gv} onPress={() => setCustom(gv === goalOf(cur) ? null : gv)}>
+                    {gv}%
+                  </Chip>
+                ))}
+              </ScrollView>
+            )}
+
+            {/* 3 ─ Key numbers, always one row */}
+            <View style={[s.stats, well]}>
+              <Stat
+                value={live && p.canReach ? p.canSkip : '–'}
+                label="can skip"
+                color={!live ? colors.muted : !p.canReach ? T.bad.fg : p.canSkip ? T.ok.fg : T.warn.fg}
+              />
+              <Stat value={ready ? left : '–'} label="left" divider />
+              <Stat value={live && p.canReach ? p.need : '–'} label="must go" color={colors.brandFg} divider />
+            </View>
+
+            {splitBar}
+
+            <View
+              style={[
+                s.status,
+                dark
+                  ? [flat(), { borderColor: T[st.t].line, borderTopColor: T[st.t].line }]
+                  : { backgroundColor: T[st.t].bg },
+              ]}
+            >
+              <StIcon size={14} color={T[st.t].fg} />
+              <Text numberOfLines={2} style={[s.statusText, { color: T[st.t].fg }]}>{st.msg}</Text>
+            </View>
+
+            {/* 4 ─ What if */}
+            {canSim && (
+              <Block
+                icon={SlidersHorizontal}
+                title="What if…"
+                open={ui.whatif}
+                onToggle={() => flip('whatif')}
+                right={
+                  !ui.whatif ? (
+                    <Text style={[s.tiny, { color: colors.muted }]}>
+                      {skipping ? 'Skip' : 'Attend'} {n} → {fmt(after)}
+                    </Text>
+                  ) : null
+                }
+              >
+                {/* segmented */}
+                <View style={[s.seg, well]}>
+                  {[
+                    { k: 'skip', l: 'I skip', I: TrendingDown },
+                    { k: 'attend', l: 'I attend', I: TrendingUp },
+                  ].map(({ k, l, I }) => {
+                    const on = mode === k;
+                    return (
+                      <Pressable
+                        key={k}
+                        onPress={() => {
+                          animate();
+                          setMode(k);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: on }}
+                        style={[s.segBtn, on && (dark ? flat({ selected: true }) : glassSurface(dark, { strong: true }))]}
+                      >
+                        <I size={14} color={on ? colors.ink : colors.muted} />
+                        <Text style={[s.segText, { color: on ? colors.ink : colors.muted }]}>{l}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {/* stepper + quick picks */}
+                <View style={s.stepRow}>
+                  <View style={[dark ? flat() : glassSurface(dark, { shadow: false }), s.stepper]}>
+                    <Pressable
+                      onPress={() => setN(n - 1)}
+                      disabled={n <= 1}
+                      hitSlop={6}
+                      accessibilityLabel="One fewer class"
+                      style={[s.stepBtn, { opacity: n <= 1 ? 0.35 : 1 }]}
+                    >
+                      <Minus size={15} color={colors.ink} />
+                    </Pressable>
+                    <Text style={[s.stepNum, { color: colors.ink }]}>{n}</Text>
+                    <Pressable
+                      onPress={() => setN(n + 1)}
+                      disabled={n >= left}
+                      hitSlop={6}
+                      accessibilityLabel="One more class"
+                      style={[s.stepBtn, { opacity: n >= left ? 0.35 : 1 }]}
+                    >
+                      <Plus size={15} color={colors.ink} />
+                    </Pressable>
+                  </View>
+                  <View style={s.quickRow}>
+                    {quick.map((q) => (
+                      <Chip key={q} on={q === n} onPress={() => setN(q)}>
+                        {q}
+                      </Chip>
+                    ))}
+                    {skipping && p.canSkip > 0 && !quick.includes(p.canSkip) ? (
+                      <Chip on={n === p.canSkip} onPress={() => setN(p.canSkip)}>
+                        Max {p.canSkip}
+                      </Chip>
+                    ) : null}
+                  </View>
+                </View>
+
+                {/* result */}
+                <View
+                  style={[
+                    s.result,
+                    dark
+                      ? { backgroundColor: DARK.fill, borderWidth: HAIR, borderColor: rt.line }
+                      : { backgroundColor: colors.surface, borderColor: rt.line },
+                  ]}
+                >
+                  <View style={s.resTop}>
+                    <Text style={[s.resNow, { color: colors.muted }]}>{fmt(now)}</Text>
+                    <ArrowRight size={14} color={colors.muted} />
+                    <Text style={[s.resAfter, { color: rt.fg }]}>{fmt(after)}</Text>
+                    {delta != null ? (
+                      <View
+                        style={[
+                          s.delta,
+                          dark
+                            ? { backgroundColor: DARK.fill, borderWidth: HAIR, borderColor: delta < 0 ? T.bad.line : T.ok.line }
+                            : { backgroundColor: delta < 0 ? T.bad.bg : T.ok.bg },
+                        ]}
+                      >
+                        <Text style={[s.deltaText, { color: delta < 0 ? T.bad.fg : T.ok.fg }]}>
+                          {delta > 0 ? '+' : ''}
+                          {delta.toFixed(1)}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={[s.tiny, { color: colors.muted, marginTop: 2 }]}>
+                    Right after {skipping ? 'skipping' : 'attending'} the next {plural(n, 'class')}
+                  </Text>
+                  <View style={{ marginTop: 9 }}>
+                    <Meter value={after} goal={goal} solid={rt.solid} />
+                  </View>
+
+                  <View style={s.minis}>
+                    {skipping ? (
+                      <>
+                        <Mini label="finish at" value={fmt(finish)} color={finish >= goal - EPS ? T.ok.fg : T.bad.fg} />
+                        <Mini
+                          label={budgetLeft >= 0 ? 'skips spare' : 'over budget'}
+                          value={String(Math.abs(budgetLeft))}
+                          color={budgetLeft >= 0 ? T.ok.fg : T.bad.fg}
+                        />
+                        <Mini label="left after" value={String(left - n)} />
+                      </>
+                    ) : (
+                      <>
+                        <Mini label="in a row to goal" value={rowNeed === 0 ? '✓' : Number.isFinite(rowNeed) ? String(rowNeed) : '–'} color={rowNeed === 0 ? T.ok.fg : undefined} />
+                        <Mini label="skips spare" value={p.canReach ? String(p.canSkip) : '–'} color={T.ok.fg} />
+                        <Mini label="left after" value={String(left - n)} />
+                      </>
+                    )}
+                  </View>
+                  <Text style={[s.verdict, { color: colors.body }]}>{verdict}</Text>
+                </View>
+              </Block>
+            )}
+
+            <Text style={[s.tiny, { color: colors.muted, textAlign: 'center' }]}>
+              A prediction, not a promise. Holidays or cancellations can change it.
+            </Text>
+          </View>
+        )}
       </View>
     </GlassCard>
   );
@@ -584,11 +616,17 @@ const s = StyleSheet.create({
   tiny: { fontSize: 11.5, fontWeight: '600', letterSpacing: 0.2 },
   dot: { width: 9, height: 9, borderRadius: 5, flexShrink: 0 },
 
-  /* header */
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
+  /* header + collapsed teaser */
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 11 },
   headIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   headTitle: { fontSize: 15.5, fontWeight: '700', letterSpacing: -0.2 },
-  headSub: { flex: 1, textAlign: 'right', fontSize: 12.5, fontWeight: '700' },
+  headHook: { fontSize: 12.5, fontWeight: '600', lineHeight: 16, marginTop: 1 },
+  badge: { minWidth: 44, borderRadius: 12, borderWidth: HAIR, paddingHorizontal: 8, paddingVertical: 3, alignItems: 'center' },
+  badgeNum: { fontSize: 18, fontWeight: '800', lineHeight: 22 },
+  badgeLabel: { fontSize: 10, fontWeight: '700', lineHeight: 12 },
+  teaser: { paddingHorizontal: 14, paddingBottom: 11, gap: 8 },
+  ctaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  ctaText: { flex: 1, fontSize: 12.5, fontWeight: '700' },
   body: { paddingHorizontal: 12, paddingBottom: 12, gap: 8 },
 
   /* collapsible block */
@@ -610,12 +648,11 @@ const s = StyleSheet.create({
   chip: { minHeight: 32, minWidth: 32, paddingHorizontal: 11, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   chipText: { fontSize: 12.5, fontWeight: '700' },
 
-  /* tiles */
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  tile: { flex: 1, minWidth: 92, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingVertical: 8 },
-  tileLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.3 },
-  tileValue: { fontSize: 22, fontWeight: '800', letterSpacing: -0.6, lineHeight: 27, marginTop: 1 },
-  tileSub: { fontSize: 11.5, marginTop: 1 },
+  /* compact key numbers */
+  stats: { flexDirection: 'row', borderRadius: 12, paddingVertical: 7 },
+  stat: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 4, paddingHorizontal: 4 },
+  statVal: { fontSize: 18, fontWeight: '800', letterSpacing: -0.4 },
+  statLabel: { flexShrink: 1, fontSize: 11.5, fontWeight: '600' },
   split: { height: 5, borderRadius: 999, overflow: 'hidden', flexDirection: 'row', gap: 2 },
   status: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 },
   statusText: { flex: 1, fontSize: 12.5, fontWeight: '600', lineHeight: 17 },

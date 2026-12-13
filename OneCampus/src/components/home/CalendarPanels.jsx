@@ -184,42 +184,42 @@ export function EventsCard({ events, today, demo }) {
 
 export function OfficialCard({ official, onReadAll, demo }) {
   const { colors, dark, g, row } = useSurfaces();
-  const hasUnread = official.joined && official.unread > 0;
+  const unreadCount = official.joined ? official.unread || 0 : 0;
+  const joinMeta = official.joinable
+    ? [
+        [official.joinable.semesterLabel, official.joinable.academicYear].filter(Boolean).join(', '),
+        [official.joinable.branch, official.joinable.section && `Sec ${official.joinable.section}`].filter(Boolean).join(' '),
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
 
   return (
     <Card style={{ padding: 14, gap: 10 }}>
-      <Title
-        right={
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-            {hasUnread ? (
-              <Pressable
-                onPress={onReadAll}
-                hitSlop={4}
-                accessibilityRole="button"
-                accessibilityLabel="Mark all updates read"
-                style={({ pressed }) => [
-                  {
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 5,
-                    height: 34,
-                    paddingHorizontal: 10,
-                    borderRadius: 10,
-                  },
-                  row,
-                  pressed && { backgroundColor: dark ? g.fillPress : colors.line, transform: [{ scale: 0.96 }] },
-                ]}
-              >
-                <CheckCheck size={14} color={colors.ink} />
-                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.ink }}>Mark read</Text>
-              </Pressable>
-            ) : null}
-            {!demo && official.joined ? <TitleLink to={ROUTES.official}>Review all</TitleLink> : null}
-          </View>
-        }
-      >
-        {`Official updates${official.unread > 0 ? ` (${official.unread} new)` : ''}`}
+      <Title right={!demo && official.joined ? <TitleLink to={ROUTES.official}>Review all</TitleLink> : null}>
+        Official updates
       </Title>
+
+      {/* Separate row, so the title never gets squeezed on small screens */}
+      {unreadCount > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <Badge tone="amber">{`${unreadCount} new`}</Badge>
+          <Pressable
+            onPress={onReadAll}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Mark all updates read"
+            style={({ pressed }) => [
+              row,
+              { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 34, paddingHorizontal: 10, borderRadius: 10 },
+              pressed && { backgroundColor: dark ? g.fillPress : colors.line },
+            ]}
+          >
+            <CheckCheck size={14} color={colors.ink} />
+            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.ink }}>Mark all read</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {official.joined ? (
         official.updates.length ? (
@@ -227,19 +227,30 @@ export function OfficialCard({ official, onReadAll, demo }) {
             {official.updates.slice(0, 4).map((u) => {
               const unread = !(u.readAt || u.read);
               return (
-                <View key={u.id || u._id} style={[row, { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 }]}>
-                  {/* White in dark, soft indigo in light (accent is reserved for solid buttons). */}
-                  <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: unread ? colors.accentSoft : 'transparent' }} />
-                  <Text numberOfLines={2} style={{ flex: 1, fontSize: 13, lineHeight: 18, color: colors.ink, fontWeight: unread ? '600' : '400' }}>
-                    {typeof u.summary === 'string' ? u.summary : u.summary?.text || `A ${u.targetKind || 'schedule'} was ${u.change || 'updated'}.`}
-                  </Text>
-                  {u.status === 'pending' && <Badge tone="amber">Needs you</Badge>}
+                <View
+                  key={u.id || u._id}
+                  style={[row, { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 }]}
+                >
+                  <View style={{ width: 7, height: 7, borderRadius: 4, marginTop: 6, backgroundColor: unread ? colors.accentSoft : 'transparent' }} />
+                  {/* Badge sits under the text, so the text keeps the full width */}
+                  <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+                    <Text numberOfLines={3} style={{ fontSize: 13, lineHeight: 19, color: colors.ink, fontWeight: unread ? '600' : '400' }}>
+                      {typeof u.summary === 'string'
+                        ? u.summary
+                        : u.summary?.text || `A ${u.targetKind || 'schedule'} was ${u.change || 'updated'}.`}
+                    </Text>
+                    {u.status === 'pending' ? (
+                      <View style={{ alignSelf: 'flex-start' }}>
+                        <Badge tone="amber">Needs you</Badge>
+                      </View>
+                    ) : null}
+                  </View>
                 </View>
               );
             })}
           </View>
         ) : (
-          <Text style={{ fontSize: 13.5, color: colors.muted }}>You're in sync with your CR. Changes will appear here.</Text>
+          <Text style={{ fontSize: 13.5, lineHeight: 19, color: colors.muted }}>You're in sync with your CR. Changes will appear here.</Text>
         )
       ) : official.joinable ? (
         <View style={{ borderRadius: 14, borderWidth: HAIR, borderColor: colors.brandLine, backgroundColor: colors.brandBg, padding: 12, gap: 10 }}>
@@ -250,7 +261,7 @@ export function OfficialCard({ official, onReadAll, demo }) {
           <Link
             to={ROUTES.official}
             accessibilityRole="link"
-            style={{ alignSelf: 'flex-start', height: 40, paddingHorizontal: 16, borderRadius: 12, backgroundColor: colors.accent, justifyContent: 'center' }}
+            style={{ alignSelf: 'flex-start', minHeight: 40, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, backgroundColor: colors.accent, justifyContent: 'center' }}
           >
             <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.onAccent }}>Preview and join</Text>
           </Link>

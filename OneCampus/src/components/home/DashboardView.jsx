@@ -31,8 +31,8 @@ export default function DashboardView({ vm, remaining, note, onMark, onBulkMark,
           <Text style={{ fontSize: 13.5, color: colors.muted }}>Today's classes could not be loaded.</Text>
         </Card>
       )}
-      <AttendanceCard att={vm.att} target={vm.target} demo={vm.demo} />
       <SkipPlanner att={vm.att} target={vm.target} remaining={remaining} defaultOpen={!!vm.demo} />
+      <AttendanceCard att={vm.att} target={vm.target} demo={vm.demo} />
       <OfficialCard official={vm.official} onReadAll={onReadAll} demo={vm.demo} />
       <EventsCard events={vm.events || []} today={vm.today?.date || toIso(new Date())} demo={vm.demo} />
       {vm.week?.length > 0 && <WeekCard week={vm.week} demo={vm.demo} />}

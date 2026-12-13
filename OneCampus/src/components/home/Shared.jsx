@@ -6,6 +6,7 @@ import { Link } from '@/lib/router';
 import { useThemeTokens } from '@/styles/darkTheme';
 
 export const ROUTES = {
+  home: '/',
   dashboard: '/dashboard',
   attendance: '/attendance',
   timetable: '/timetable',
@@ -26,9 +27,23 @@ export const Glass = Card;
 export const Title = ({ children, sub, right }) => {
   const { colors } = useThemeTokens();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14 }}>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={{ fontSize: 16.5, fontWeight: '700', letterSpacing: -0.2, color: colors.ink }}>{children}</Text>
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        columnGap: 10,
+        rowGap: 6,
+        marginBottom: 10,
+      }}
+    >
+      <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 140 }}>
+        {typeof children === 'string' || typeof children === 'number' ? (
+          <Text style={{ fontSize: 16.5, fontWeight: '700', letterSpacing: -0.2, color: colors.ink }}>{children}</Text>
+        ) : (
+          children
+        )}
         {sub ? <Text style={{ fontSize: 12.5, color: colors.muted, marginTop: 2 }}>{sub}</Text> : null}
       </View>
       {right}
