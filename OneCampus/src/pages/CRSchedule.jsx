@@ -5,6 +5,7 @@ import {
   Pencil, Rocket, Settings, Undo2,
 } from 'lucide-react-native';
 import { officialSchedulesApi, scheduleRolesApi, errMsg, toDateInput } from '@/api/endpoints';
+import { useAuth } from '@/context/AuthContext';
 import { fromApiGroups, cleanGroups } from '@/lib/groups';
 import { Link, useParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
@@ -82,6 +83,7 @@ const MenuTile = ({ icon: Icon, label, onPress, color, tag }) => {
 
 const CRSchedule = () => {
   const { scheduleId } = useParams();
+  const { user } = useAuth();
   const { colors, dark } = useThemeTokens();
 
   const [schedule, setSchedule] = useState(null);
@@ -117,14 +119,17 @@ const CRSchedule = () => {
       ]);
       const sid = s?._id || s?.id || scheduleId;
       setSchedule({ ...s, _id: sid, id: sid });
-      setIsAdmin(roles.some((r) => r.role === 'admin' && (r.status === 'approved' || r.status === 'active')));
+      setIsAdmin(
+        roles.some((r) => r.role === 'admin' && (r.status === 'approved' || r.status === 'active')) ||
+          user?.role === 'admin'
+      );
       setError('');
     } catch (e) {
       setError(errMsg(e, "We couldn't load this schedule. Please refresh and try again."));
     } finally {
       setLoading(false);
     }
-  }, [scheduleId]);
+  }, [scheduleId, user?.role]);
 
   useEffect(() => { load(); }, [load]);
   usePullToRefresh(async () => {

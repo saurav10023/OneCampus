@@ -123,8 +123,9 @@ const CRStudio = () => {
   const [showRoles, setShowRoles] = useState(false);
 
   const approved = roles.filter(isApproved);
-  const canManage = approved.length > 0;
   const isAdmin = approved.some((r) => r.role === 'admin') || user?.role === 'admin';
+  const hasAccountCr = user?.role === 'cr' && Boolean(user?.branch && user?.section);
+  const canManage = approved.length > 0 || isAdmin || hasAccountCr;
   const hasPending = roles.some((r) => r.status === 'pending');
 
   const load = useCallback(async () => {
@@ -133,7 +134,9 @@ const CRStudio = () => {
       const r = await scheduleRolesApi.mine();
       setRoles(r);
       const ok = r.filter(isApproved);
-      if (ok.length) {
+      const admin = ok.some((x) => x.role === 'admin') || user?.role === 'admin';
+      const crAccount = user?.role === 'cr' && Boolean(user?.branch && user?.section);
+      if (ok.length || admin || crAccount) {
         const [act, arc] = await Promise.allSettled([officialSchedulesApi.list(), officialSchedulesApi.list({ status: 'archived' })]);
         if (act.status === 'rejected') {
           setSchedules([]);
@@ -147,7 +150,7 @@ const CRStudio = () => {
 
       let list = [];
       let listError = '';
-      if (ok.some((x) => x.role === 'admin') || user?.role === 'admin') {
+      if (admin) {
         try {
           list = asList(await scheduleRolesApi.requests({ status: 'pending' }));
         } catch (e) {
@@ -161,7 +164,7 @@ const CRStudio = () => {
     } finally {
       setLoading(false);
     }
-  }, [user?.role]);
+  }, [user?.branch, user?.role, user?.section]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
   usePullToRefresh(load);

@@ -167,9 +167,10 @@ const CRStudio = () => {
   const [sort, setSort] = useState("updated");
 
   const approvedRoles = roles.filter(isApproved);
-  const canManage = approvedRoles.length > 0;
   // A college admin is either approved through a schedule role, or has the account-level admin role.
   const isAdmin = approvedRoles.some((r) => r.role === "admin") || user?.role === "admin";
+  const hasAccountCr = user?.role === "cr" && Boolean(user?.branch && user?.section);
+  const canManage = approvedRoles.length > 0 || isAdmin || hasAccountCr;
   const hasPending = roles.some((r) => r.status === "pending");
 
   const load = useCallback(async () => {
@@ -178,10 +179,12 @@ const CRStudio = () => {
       const r = await scheduleRolesApi.mine();
       setRoles(r);
       const ok = r.filter(isApproved);
+      const admin = ok.some((x) => x.role === "admin") || user?.role === "admin";
+      const crAccount = user?.role === "cr" && Boolean(user?.branch && user?.section);
 
-      if (ok.length) {
+      if (ok.length || admin || crAccount) {
         // The backend hides archived schedules unless asked, so fetch them separately.
-        // The list holds every schedule of the CR's college, branch and section, whoever created it.
+        // The list holds every schedule of the CR's class or all schedules for an admin, whoever created it.
         // allSettled: one failing request must not hide the other, and must never look like "no schedules".
         const [activeRes, archivedRes] = await Promise.allSettled([
           officialSchedulesApi.list(),
@@ -216,7 +219,6 @@ const CRStudio = () => {
 
       // Admins load the waiting requests. This does not depend on the admin also being a CR,
       // and a failure is shown instead of looking like an empty list.
-      const admin = ok.some((x) => x.role === "admin") || user?.role === "admin";
       if (admin) {
         try {
           setRequests(asList(await scheduleRolesApi.requests({ status: "pending" })));
@@ -235,7 +237,7 @@ const CRStudio = () => {
     } finally {
       setLoading(false);
     }
-  }, [user?.role]);
+  }, [user?.branch, user?.role, user?.section]);
 
   useEffect(() => {
     load();

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Archive, ArrowLeft, BookOpen, CalendarClock, CalendarRange, History, ImagePlus, Layers, Pencil, Rocket, Undo2 } from "lucide-react";
 import { officialSchedulesApi, scheduleRolesApi, errMsg, toDateInput } from "../api/endpoints";
+import { useAuth } from "../context/AuthContext";
 import { fromApiGroups, cleanGroups } from "../lib/groups";
 import { Alert, Badge, Button, Field, PageSpinner, cx, fmtDate } from "../components/Ui";
 import { FormModal, focusFirstInvalid } from "../components/FormKit";
@@ -115,6 +116,7 @@ const SectionTabs = ({ value, onChange }) => {
 
 const CRSchedule = () => {
   const { scheduleId } = useParams();
+  const { user } = useAuth();
   const [schedule, setSchedule] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -151,7 +153,10 @@ const CRSchedule = () => {
       // Expose both `_id` and `id` so child panels reading either one work.
       const sid = s?._id || s?.id || scheduleId;
       setSchedule({ ...s, _id: sid, id: sid });
-      setIsAdmin(roles.some((r) => r.role === "admin" && (r.status === "approved" || r.status === "active")));
+      setIsAdmin(
+        roles.some((r) => r.role === "admin" && (r.status === "approved" || r.status === "active")) ||
+          user?.role === "admin"
+      );
       setError("");
     } catch (e) {
       console.error("Schedule load failed:", e?.response?.status, e?.response?.data || e);
@@ -159,7 +164,7 @@ const CRSchedule = () => {
     } finally {
       setLoading(false);
     }
-  }, [scheduleId]);
+  }, [scheduleId, user?.role]);
 
   useEffect(() => {
     load();
