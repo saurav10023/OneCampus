@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, Easing, PanResponder, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import {
   AlertCircle,
+  AlertTriangle,
   Ban,
   CalendarDays,
   CalendarRange,
@@ -27,10 +28,12 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react-native';
-import { eventsApi, occurrencesApi, errMsg, toDateInput } from '@/api/endpoints';
+import { attendanceApi, eventsApi, occurrencesApi, errMsg, toDateInput } from '@/api/endpoints';
 import { normOcc } from '@/api/home';
-import { useOutletContext } from '@/lib/router';
+import { useLocation, useOutletContext } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
+import { overallOf, readRow, rowsOf } from '@/lib/attendance';
+import { MarkButtons, projectAttendance } from '@/components/AttendanceClassRow';
 import { Modal, PageHeader, PageSpinner } from '@/components/Ui';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { toneFor } from '@/styles/tones';
@@ -935,37 +938,111 @@ const AddEventForm = ({ date, setupId, colors, onCancel, onSaved }) => {
   );
 };
 
-const ClassRow = ({ c, date, today, colors }) => {
+const round1 = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10) / 10);
+
+const formatImpactLine = (label, pv, status) => {
+  if (!pv || pv.present == null) return null;
+  const targetPct = round1(pv.present);
+  const curPct = round1(pv.current);
+  if (status === 'present') {
+    return curPct != null ? `${label}: ${curPct}% (Present · tap again to clear)` : null;
+  }
+  if (curPct == null) {
+    return `${label}: ${targetPct}% if Present`;
+  }
+  const delta = round1(pv.present - pv.current);
+  const arrow = `${curPct}% → ${targetPct}%`;
+  const deltaStr = delta != null ? ` (${delta > 0 ? `+${delta}` : delta}%)` : '';
+  return `${label}: ${arrow}${deltaStr} if Present`;
+};
+
+const ClassRow = ({ c, date, today, colors, att = null, overallAtt = null, busy = false, onMark = null }) => {
   const { dark } = useThemeTokens();
   const st = statusFor(c, date, today);
   const StIcon = st.icon;
   const stTone = toneFor(colors, st.toneKey);
+  const erpTone = toneFor(colors, 'warn');
   const cancelled = c.status === 'cancelled';
+  const locked =
+    c.lock === 'official_cancellation' ||
+    c.lock === 'outside_range' ||
+    c.status === 'not_counted' ||
+    c.lock === 'not_counted';
+  const future = date > today;
   const hue = c.color || colors.accent;
-  const meta = [c.type, c.room].filter(Boolean).join(' · ');
+  const meta = [c.type, c.room, c.attendanceUnits > 1 ? `${c.attendanceUnits} units` : null].filter(Boolean).join(' · ');
+
+  const subjPreview = useMemo(() => projectAttendance(att, c), [att, c]);
+  const overallPreview = useMemo(() => projectAttendance(overallAtt, c), [overallAtt, c]);
+  const subjImpact = !locked && onMark ? formatImpactLine(c.code || c.name || 'Subject', subjPreview, c.status) : null;
+  const overallImpact = !locked && onMark ? formatImpactLine('Overall', overallPreview, c.status) : null;
+  const erpExtraTotal = (att?.extra?.attendedCount || 0) + (att?.extra?.missedCount || 0);
+  const erpCountWarning = Boolean(att?.hasErp && date < today && (!c.status || c.status === 'pending'));
 
   return (
     <View style={[styles.classRow, tint(hue, dark)]}>
       <View style={[styles.classEdge, { backgroundColor: hue }]} />
-      <View style={styles.timeBox}>
-        <Text style={[styles.timeStart, { color: colors.ink }]}>{c.start}</Text>
-        <Text style={[styles.timeEnd, { color: colors.muted }]}>{c.end}</Text>
-      </View>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text numberOfLines={1} style={[styles.className, { color: colors.ink }, cancelled && styles.struck]}>
-          {c.name || c.code}
-        </Text>
-        {meta ? (
-          <View style={styles.metaItem}>
-            <MapPin size={11} color={colors.muted} />
-            <Text numberOfLines={1} style={[styles.metaText, { color: colors.muted }]}>{meta}</Text>
+      <View style={styles.classRowTop}>
+        <View style={styles.timeBox}>
+          <Text style={[styles.timeStart, { color: colors.ink }]}>{c.start}</Text>
+          <Text style={[styles.timeEnd, { color: colors.muted }]}>{c.end}</Text>
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text numberOfLines={2} style={[styles.className, { color: colors.ink }, cancelled && styles.struck]}>
+            {c.name || c.code}
+          </Text>
+          {meta ? (
+            <View style={styles.metaItem}>
+              <MapPin size={11} color={colors.muted} />
+              <Text numberOfLines={1} style={[styles.metaText, { color: colors.muted }]}>{meta}</Text>
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.classRightCol}>
+          <View style={[styles.stPill, tint(stTone.solid, dark)]}>
+            <StIcon size={11} color={stTone.tx} />
+            <Text style={[styles.stPillText, { color: stTone.tx }]}>{st.label}</Text>
           </View>
-        ) : null}
+          {att?.hasErp ? (
+            <View style={[styles.erpBadge, tint(erpTone.solid, dark)]}>
+              <Text style={[styles.erpBadgeText, { color: erpTone.tx }]}>
+                {erpExtraTotal > 0 ? `ERP +${erpExtraTotal}` : 'ERP matched'}
+              </Text>
+            </View>
+          ) : null}
+        </View>
       </View>
-      <View style={[styles.stPill, tint(stTone.solid, dark)]}>
-        <StIcon size={11} color={stTone.tx} />
-        <Text style={[styles.stPillText, { color: stTone.tx }]}>{st.label}</Text>
-      </View>
+
+      {subjImpact || overallImpact ? (
+        <View style={[styles.impactBox, { backgroundColor: alpha(colors.ink, dark ? 0.06 : 0.04, 'transparent') }]}>
+          {subjImpact ? (
+            <Text style={[styles.impactText, { color: colors.body }]}>{subjImpact}</Text>
+          ) : null}
+          {overallImpact ? (
+            <Text style={[styles.impactText, { color: colors.muted }]}>{overallImpact}</Text>
+          ) : null}
+          {erpCountWarning ? (
+            <View style={styles.erpHintRow}>
+              <AlertTriangle size={12} color={erpTone.tx} />
+              <Text style={[styles.erpHintText, { color: erpTone.tx }]}>
+                Matched with ERP earlier — marking adds to your count
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {!locked && onMark ? (
+        <MarkButtons
+          c={c}
+          future={future}
+          busy={busy}
+          onMark={(cls, st) => onMark(cls, date, st)}
+          colors={colors}
+          subjectName={c.name || c.code}
+          preview={subjPreview}
+        />
+      ) : null}
     </View>
   );
 };
@@ -1000,6 +1077,7 @@ const MonthProgressBar = ({ trackColor, barColor }) => {
 
 export default function Calendar() {
   const { setup } = useOutletContext();
+  const location = useLocation();
   const { colors, dark } = useThemeTokens();
   const setupId = setup._id;
   // Kept in state so "Today" moves on if the screen stays open past midnight.
@@ -1014,6 +1092,9 @@ export default function Calendar() {
   const [months, setMonths] = useState({});
   const [events, setEvents] = useState([]);
   const [evError, setEvError] = useState(false);
+  const [attOverview, setAttOverview] = useState(null);
+  const [busyOccId, setBusyOccId] = useState(null);
+  const [pendingMark, setPendingMark] = useState(null);
   const [mode, setMode] = useState('day'); // 'day' | 'add'
   const [view, setView] = useState(prefs.view); // 'year' | 'month' | 'week' | 'day' | 'agenda'
   const [zoom, setZoom] = useState(prefs.zoom);
@@ -1024,6 +1105,18 @@ export default function Calendar() {
   const [allResults, setAllResults] = useState(false);
   const [now, setNow] = useState(() => nowMinutes(setup.timezone));
   const asked = useRef(new Set());
+  const handledFocus = useRef(null);
+
+  useEffect(() => {
+    const fd = location.state?.focusDate;
+    if (fd && /^\d{4}-\d{2}-\d{2}$/.test(fd) && handledFocus.current !== fd) {
+      handledFocus.current = fd;
+      setSelected(fd);
+      setCursor({ y: Number(fd.slice(0, 4)), m: Number(fd.slice(5, 7)) - 1 });
+      setMode('day');
+      setOpen(true);
+    }
+  }, [location.state?.focusDate]);
 
   useEffect(() => {
     Object.assign(prefs, { view, zoom, hidden });
@@ -1104,9 +1197,19 @@ export default function Calendar() {
     }
   }, [setupId]);
 
+  const loadAttOverview = useCallback(async () => {
+    try {
+      const ov = await attendanceApi.overview(setupId, true);
+      if (alive.current) setAttOverview(ov);
+    } catch {
+      /* keep previous overview */
+    }
+  }, [setupId]);
+
   useEffect(() => {
     loadEvents();
-  }, [loadEvents]);
+    loadAttOverview();
+  }, [loadEvents, loadAttOverview]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -1114,13 +1217,100 @@ export default function Calendar() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Events like holidays can cancel classes, so refresh both after a change.
+  // Events like holidays can cancel classes, so refresh all three after a change.
   const refreshAfterChange = useCallback(async () => {
     asked.current.clear();
-    await Promise.all([loadEvents(), loadMonth(cacheKey, grid)]);
-  }, [loadEvents, loadMonth, cacheKey, grid]);
+    await Promise.all([loadEvents(), loadMonth(cacheKey, grid), loadAttOverview()]);
+  }, [loadEvents, loadMonth, loadAttOverview, cacheKey, grid]);
 
   usePullToRefresh(refreshAfterChange);
+
+  const overallAtt = useMemo(() => overallOf(attOverview), [attOverview]);
+  const subjectAttMap = useMemo(() => {
+    const byId = {};
+    const byKey = {};
+    for (const raw of rowsOf(attOverview)) {
+      const row = readRow(raw);
+      const extra = raw?.extra || null;
+      const hasErp = Boolean(extra && ((extra.attendedCount || 0) > 0 || (extra.missedCount || 0) > 0 || (extra.totalCount || 0) > 0));
+      const entry = { ...row, extra, hasErp };
+      if (row.id) byId[String(row.id)] = entry;
+      if (row.code) byKey[String(row.code).toLowerCase()] = entry;
+      if (row.name) byKey[String(row.name).toLowerCase()] = entry;
+    }
+    return { byId, byKey };
+  }, [attOverview]);
+
+  const attForClass = useCallback(
+    (c) => {
+      const sid = c?.subjectId ? String(c.subjectId) : '';
+      if (sid && subjectAttMap.byId[sid]) return subjectAttMap.byId[sid];
+      const code = c?.code ? String(c.code).toLowerCase() : '';
+      if (code && subjectAttMap.byKey[code]) return subjectAttMap.byKey[code];
+      const name = c?.name ? String(c.name).toLowerCase() : '';
+      if (name && subjectAttMap.byKey[name]) return subjectAttMap.byKey[name];
+      return null;
+    },
+    [subjectAttMap]
+  );
+
+  const executeClassMark = useCallback(
+    async (c, date, nextStatus, override = false) => {
+      if (!c?.id) return;
+      setBusyOccId(c.id);
+      try {
+        if (nextStatus === 'pending') await occurrencesApi.clear(setupId, c.id);
+        else await occurrencesApi.mark(setupId, c.id, nextStatus, override);
+        asked.current.clear();
+        await Promise.all([loadMonth(`${setupId}|${monthKey(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1)}`, gridFor(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1)), loadAttOverview()]);
+        const label = nextStatus === 'pending' ? 'Cleared mark' : `Marked ${STATUS[nextStatus]?.label || nextStatus}`;
+        setToast({ text: `${label} · ${c.code || c.name}` });
+      } catch (e) {
+        setToast({ text: errMsg(e, "Couldn't update attendance. Please try again."), bad: true });
+      } finally {
+        setBusyOccId(null);
+      }
+    },
+    [setupId, loadMonth, loadAttOverview]
+  );
+
+  const handleClassMark = useCallback(
+    (c, date, status) => {
+      if (c.lock === 'official_cancellation' || c.lock === 'outside_range' || c.status === 'not_counted' || c.lock === 'not_counted') {
+        return;
+      }
+      const prevStatus = c.status || 'pending';
+      const nextStatus = !c.lock && prevStatus === status ? 'pending' : status;
+      if (nextStatus === 'present' && date > today) return;
+
+      const att = attForClass(c);
+      const subjPreview = projectAttendance(att, c);
+      const ovPreview = projectAttendance(overallAtt, c);
+
+      if (c.lock === 'cancelled_by_cause') {
+        if (status === c.status) return;
+        setPendingMark({
+          kind: 'override',
+          c,
+          date,
+          status,
+          subjPreview,
+          ovPreview,
+        });
+        return;
+      }
+
+      executeClassMark(c, date, nextStatus, false);
+    },
+    [today, attForClass, overallAtt, executeClassMark]
+  );
+
+  const confirmPendingMark = async () => {
+    const p = pendingMark;
+    setPendingMark(null);
+    if (!p) return;
+    await executeClassMark(p.c, p.date, p.status, p.kind === 'override');
+  };
 
   const shownEvents = useMemo(() => events.filter((e) => !hidden[EV[e.type] ? e.type : 'other']), [events, hidden]);
   const allClassesOn = (d) => cur?.days?.[d] || [];
@@ -1724,8 +1914,26 @@ export default function Calendar() {
             {dayEvents.map((e) => (
               <EventCard key={`${selected}-${e.id}`} e={e} colors={colors} onDelete={onEventDelete} />
             ))}
+            {selected < today && dayClasses.some((c) => attForClass(c)?.hasErp && (!c.status || c.status === 'pending')) ? (
+              <View style={[styles.dayErpBanner, tint(toneFor(colors, 'warn').solid, dark)]}>
+                <AlertTriangle size={14} color={toneFor(colors, 'warn').tx} style={{ marginTop: 1 }} />
+                <Text style={[styles.dayErpBannerText, { color: toneFor(colors, 'warn').tx }]}>
+                  ERP match active on classes below — marking a pending past class adds to your ERP-matched count.
+                </Text>
+              </View>
+            ) : null}
             {dayClasses.map((c) => (
-              <ClassRow key={c.id} c={c} date={selected} today={today} colors={colors} />
+              <ClassRow
+                key={c.id}
+                c={c}
+                date={selected}
+                today={today}
+                colors={colors}
+                att={attForClass(c)}
+                overallAtt={overallAtt}
+                busy={busyOccId === c.id}
+                onMark={handleClassMark}
+              />
             ))}
           </View>
         </Panel>
@@ -1819,7 +2027,7 @@ export default function Calendar() {
       ) : null}
 
       <Modal
-        open={open}
+        open={open && !pendingMark}
         onClose={() => {
           setOpen(false);
           setMode('day');
@@ -1884,8 +2092,26 @@ export default function Calendar() {
             </View>
           ) : dayClasses.length ? (
             <View style={{ gap: 8 }}>
+              {selected < today && dayClasses.some((c) => attForClass(c)?.hasErp && (!c.status || c.status === 'pending')) ? (
+                <View style={[styles.dayErpBanner, tint(toneFor(colors, 'warn').solid, dark)]}>
+                  <AlertTriangle size={14} color={toneFor(colors, 'warn').tx} style={{ marginTop: 1 }} />
+                  <Text style={[styles.dayErpBannerText, { color: toneFor(colors, 'warn').tx }]}>
+                    ERP match active on classes below — marking a pending past class adds to your ERP-matched count.
+                  </Text>
+                </View>
+              ) : null}
               {dayClasses.map((c) => (
-                <ClassRow key={c.id} c={c} date={selected} today={today} colors={colors} />
+                <ClassRow
+                  key={c.id}
+                  c={c}
+                  date={selected}
+                  today={today}
+                  colors={colors}
+                  att={attForClass(c)}
+                  overallAtt={overallAtt}
+                  busy={busyOccId === c.id}
+                  onMark={handleClassMark}
+                />
               ))}
             </View>
           ) : dayEvents.length ? null : (
@@ -1910,6 +2136,72 @@ export default function Calendar() {
           </TouchableOpacity>
         </View>
         )}
+      </Modal>
+
+      <Modal
+        open={Boolean(pendingMark)}
+        onClose={() => setPendingMark(null)}
+        title="Mark cancelled class?"
+      >
+        {pendingMark ? (() => {
+          const { c, date, status, subjPreview, ovPreview } = pendingMark;
+          const statusLabel = STATUS[status]?.label || status;
+          const subjAfterPct = status === 'present' ? round1(subjPreview?.present) : round1(subjPreview?.absent);
+          const subjBeforePct = round1(subjPreview?.current);
+          const ovAfterPct = status === 'present' ? round1(ovPreview?.present) : round1(ovPreview?.absent);
+          const ovBeforePct = round1(ovPreview?.current);
+
+          return (
+            <View style={{ gap: 12 }}>
+              <View style={[styles.confirmBox, tile(colors, dark)]}>
+                <Text style={[styles.className, { color: colors.ink }]}>{c.name || c.code}</Text>
+                <Text style={[styles.impactText, { color: colors.muted }]}>
+                  {fmtLong(date)} · Marking as {statusLabel}
+                </Text>
+              </View>
+
+              <Text style={[styles.impactText, { color: colors.body }]}>
+                This class was cancelled by one of your calendar events. If you mark it, it will count towards your attendance again.
+              </Text>
+
+              {(subjAfterPct != null || ovAfterPct != null) ? (
+                <View style={[styles.confirmBox, tile(colors, dark)]}>
+                  {subjAfterPct != null ? (
+                    <View style={styles.confirmRow}>
+                      <Text style={[styles.confirmLabel, { color: colors.muted }]}>Subject attendance</Text>
+                      <Text style={[styles.confirmValue, { color: colors.ink }]}>
+                        {subjBeforePct != null ? `${subjBeforePct}% → ${subjAfterPct}%` : `${subjAfterPct}%`}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {ovAfterPct != null ? (
+                    <View style={styles.confirmRow}>
+                      <Text style={[styles.confirmLabel, { color: colors.muted }]}>Overall attendance</Text>
+                      <Text style={[styles.confirmValue, { color: colors.ink }]}>
+                        {ovBeforePct != null ? `${ovBeforePct}% → ${ovAfterPct}%` : `${ovAfterPct}%`}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+
+              <View style={styles.confirmActions}>
+                <TouchableOpacity
+                  onPress={() => setPendingMark(null)}
+                  accessibilityRole="button"
+                  style={[styles.confirmCancelBtn, tile(colors, dark)]}
+                >
+                  <Text style={[styles.btnText, { color: colors.ink }]}>Cancel</Text>
+                </TouchableOpacity>
+                <PrimaryBtn
+                  label="Mark anyway"
+                  onPress={confirmPendingMark}
+                  style={{ flex: 1, minHeight: 42 }}
+                />
+              </View>
+            </View>
+          );
+        })() : null}
       </Modal>
     </View>
   );
@@ -2014,7 +2306,23 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   eventRange: { fontSize: 12.5, marginTop: 2 },
-  classRow: { borderRadius: 12, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 7, paddingLeft: 11, paddingRight: 8 },
+  classRow: { borderRadius: 12, overflow: 'hidden', flexDirection: 'column', gap: 8, paddingVertical: 9, paddingLeft: 12, paddingRight: 10 },
+  classRowTop: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  classRightCol: { alignItems: 'flex-end', gap: 4, flexShrink: 0 },
+  erpBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
+  erpBadgeText: { fontSize: 10.5, fontWeight: '700' },
+  impactBox: { borderRadius: 9, paddingHorizontal: 9, paddingVertical: 6, gap: 2 },
+  impactText: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
+  erpHintRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
+  erpHintText: { flex: 1, fontSize: 11.5, fontWeight: '700', lineHeight: 15.5 },
+  dayErpBanner: { borderRadius: 11, paddingHorizontal: 10, paddingVertical: 8, flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  dayErpBannerText: { flex: 1, fontSize: 12.5, fontWeight: '700', lineHeight: 17 },
+  confirmBox: { borderRadius: 12, padding: 11, gap: 6 },
+  confirmRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  confirmLabel: { fontSize: 12.5, fontWeight: '600' },
+  confirmValue: { fontSize: 13, fontWeight: '800' },
+  confirmActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  confirmCancelBtn: { minHeight: 42, paddingHorizontal: 16, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   classEdge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
   timeBox: { width: 46, alignItems: 'flex-end' },
   timeStart: { fontSize: 13.5, fontWeight: '800' },

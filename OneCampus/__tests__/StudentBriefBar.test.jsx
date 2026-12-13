@@ -135,3 +135,80 @@ test('StudentBriefBar shows official schedule reminder with Connect button when 
     tree.unmount();
   });
 });
+
+test('StudentBriefBar surfaces 7-day unmarked backlog and 1-tap batch mark buttons in modal', async () => {
+  const onBulkMark = jest.fn().mockResolvedValue(undefined);
+  const vm = {
+    demo: false,
+    target: 75,
+    today: {
+      date: '2026-12-13',
+      events: [],
+      classes: [
+        {
+          id: 'occ-t1',
+          subjectId: 'os',
+          name: 'Operating Systems',
+          code: 'OS',
+          start: '00:01',
+          end: '00:15',
+          status: 'pending',
+        },
+      ],
+    },
+    backlog: [
+      {
+        date: '2026-12-12',
+        classes: [
+          { id: 'occ-b1', subjectId: 'os', name: 'Operating Systems', code: 'OS', status: 'pending' },
+          { id: 'occ-b2', subjectId: 'dbms', name: 'Database Systems', code: 'DBMS', status: 'pending' },
+        ],
+      },
+    ],
+    att: { att: 8, held: 10, pct: 80, subjects: [] },
+    events: [],
+    official: { joined: true, updates: [], unread: 0 },
+  };
+
+  let tree;
+  await ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+        <ThemeProvider>
+          <StudentBriefBar vm={vm} note="" onBulkMark={onBulkMark} onReadAll={() => {}} />
+        </ThemeProvider>
+      </SafeAreaProvider>
+    );
+  });
+
+  const collapsedText = JSON.stringify(tree.toJSON());
+  expect(collapsedText).toContain('Unmarked');
+  expect(collapsedText).toContain('7d');
+
+  const trigger = tree.root.findAll(
+    (node) => typeof node.props?.onPress === 'function' && String(node.props?.accessibilityLabel || '').startsWith('Student brief.')
+  )[0];
+  await ReactTestRenderer.act(() => {
+    trigger.props.onPress();
+  });
+
+  const openText = JSON.stringify(tree.toJSON());
+  expect(openText).toContain('All Present');
+  expect(openText).toContain('All Absent');
+  expect(openText).toContain('unmarked classes in the last 7 days');
+  expect(openText).toContain('Review & mark on Calendar');
+
+  const presentBtn = tree.root.findAll(
+    (node) =>
+      typeof node.props?.onPress === 'function' &&
+      String(node.props?.accessibilityLabel || '').includes('pending classes today as present')
+  )[0];
+  await ReactTestRenderer.act(async () => {
+    await presentBtn.props.onPress();
+  });
+  expect(onBulkMark).toHaveBeenCalledWith('present');
+
+  await ReactTestRenderer.act(() => {
+    tree.unmount();
+  });
+});

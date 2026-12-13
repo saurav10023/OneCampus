@@ -5,6 +5,7 @@ import {
   ArrowDown,
   Calculator,
   CalendarClock,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -15,8 +16,8 @@ import {
   Undo2,
 } from 'lucide-react-native';
 import { attendanceApi, extraApi, errMsg } from '@/api/endpoints';
-import { useOutletContext } from '@/lib/router';
-import { usePullToRefresh } from '@/ScrollToTop';
+import { useNavigate, useOutletContext } from '@/lib/router';
+import { usePullToRefresh, useScroll } from '@/ScrollToTop';
 import {
   STATUS_META,
   getTonePalette,
@@ -28,19 +29,10 @@ import {
   statusOf,
 } from '@/lib/attendance';
 import { useRemainingClasses } from '@/lib/useRemainingClasses';
-import {
-  Alert,
-  Button,
-  Checkbox,
-  Field,
-  Modal,
-  PageHeader,
-  PageSpinner,
-} from '@/components/Ui';
+import { Alert, Button, Checkbox, Field, Modal, PageSpinner } from '@/components/Ui';
 import Ring from '@/components/Ring';
 import AttendancePlanner from '@/components/AttendancePlanner';
 import { useThemeTokens } from '@/styles/darkTheme';
-import { useScroll } from '@/ScrollToTop';
 // Namespace import works with both default and named exports
 import * as GlassModule from '@/components/Glass';
 
@@ -141,7 +133,14 @@ const Bar = ({ value, target, color, height = 5, square }) => {
   return (
     <View style={{ height, borderRadius: radius, overflow: 'hidden', backgroundColor: dark ? DARK.line : colors.track }}>
       <View style={{ height, borderRadius: radius, width: clamp(value), backgroundColor: color }} />
-      {target != null ? <View style={[styles.targetMark, { left: clamp(target), backgroundColor: colors.ink }]} /> : null}
+      {target != null ? (
+        <View
+          style={[
+            styles.targetMark,
+            { left: clamp(target), marginLeft: Number(target) >= 100 ? -2 : 0, backgroundColor: colors.ink },
+          ]}
+        />
+      ) : null}
     </View>
   );
 };
@@ -219,10 +218,13 @@ const criticalLine = (c) => {
 
 const Attendance = () => {
   const { setup } = useOutletContext();
+  const navigate = useNavigate();
   const { colors, dark } = useThemeTokens();
   const palette = useMemo(() => getTonePalette(colors), [colors]);
   const { scrollToY } = useScroll();
   const plannerY = useRef(0);
+  const requestRef = useRef(0);
+  const undoingRef = useRef(false);
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
 
@@ -233,6 +235,7 @@ const Attendance = () => {
   const [filter, setFilter] = useState('all');
   const [openIds, setOpenIds] = useState(() => new Set());
   const [showCritical, setShowCritical] = useState(false);
+  const [showCalPrompt, setShowCalPrompt] = useState(false);
 
   const [erp, setErp] = useState(null);
   const [erpForm, setErpForm] = useState({ attended: '', held: '', note: '' });
@@ -245,14 +248,25 @@ const Attendance = () => {
   const remaining = useRemainingClasses(setup);
   const remainingReady = remaining.status === 'ready';
 
+  const erpMatchedSubjects = useMemo(
+    () =>
+      (data?.subjects || []).filter(
+        (s) => s.extra && ((s.extra.attendedCount || 0) > 0 || (s.extra.missedCount || 0) > 0 || (s.extra.totalCount || 0) > 0)
+      ),
+    [data]
+  );
+
   const load = useCallback(async () => {
+    // Ignore responses from older requests (e.g. toggling "Archived" quickly)
+    const requestId = ++requestRef.current;
     setError('');
     try {
-      setData(await attendanceApi.overview(setupId, showArchived));
+      const res = await attendanceApi.overview(setupId, showArchived);
+      if (requestId === requestRef.current) setData(res);
     } catch (e) {
-      setError(errMsg(e, 'Could not load attendance'));
+      if (requestId === requestRef.current) setError(errMsg(e, 'Could not load attendance'));
     } finally {
-      setLoading(false);
+      if (requestId === requestRef.current) setLoading(false);
     }
   }, [setupId, showArchived]);
 
@@ -329,9 +343,16 @@ const Attendance = () => {
   };
 
   const matchErp = async () => {
-    const attended = Number(erpForm.attended);
-    const held = Number(erpForm.held);
-    if (!(held > 0) || attended < 0 || attended > held) {
+    const attendedText = String(erpForm.attended).trim();
+    const heldText = String(erpForm.held).trim();
+    const attended = Number(attendedText);
+    const held = Number(heldText);
+    // Digits only: blocks empty (which Number() reads as 0), decimals, negatives and text
+    if (!/^\d+$/.test(attendedText) || !/^\d+$/.test(heldText)) {
+      setErpError('Enter both numbers as whole numbers.');
+      return;
+    }
+    if (held === 0 || attended > held) {
       setErpError('Attended must be between 0 and the total held.');
       return;
     }
@@ -354,6 +375,8 @@ const Attendance = () => {
   };
 
   const undoErp = async () => {
+    if (undoingRef.current || !erpResult) return;
+    undoingRef.current = true;
     const { subject, res } = erpResult;
     try {
       if (res.previous) await extraApi.set(setupId, subject.id, res.previous);
@@ -362,6 +385,8 @@ const Attendance = () => {
       await load();
     } catch (err) {
       setError(errMsg(err, 'Could not undo'));
+    } finally {
+      undoingRef.current = false;
     }
   };
 
@@ -374,15 +399,23 @@ const Attendance = () => {
 
   return (
     <View style={styles.page}>
-      <PageHeader
-        title="Attendance"
-        subtitle={`Target ${target}% · ${setup.name}`}
-        action={<Checkbox checked={showArchived} onChange={setShowArchived} label="Archived" />}
-      />
+      {/* ---------- compact header ---------- */}
+      <View style={styles.header}>
+        <View style={styles.headerTop}>
+          <View style={styles.flex1}>
+            <Text style={[styles.headerTitle, { color: colors.ink }]} numberOfLines={1}>
+              Attendance
+            </Text>
+            <Text style={[styles.headerSub, { color: colors.muted }]} numberOfLines={1}>
+              Target {target}% · {setup.name}
+            </Text>
+          </View>
+          <Checkbox checked={showArchived} onChange={setShowArchived} label="Archived" />
+        </View>
 
-      <View style={styles.plannerJumpRow}>
         <Pressable
           onPress={scrollToPlanner}
+          hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel="Open Attendance Planner"
           style={({ pressed }) => [
@@ -395,7 +428,7 @@ const Attendance = () => {
           <View
             style={[styles.plannerIconBadge, { backgroundColor: dark ? alpha(colors.accent, 0.28, DARK.press) : '#FFFFFF' }]}
           >
-            <Calculator size={13} color={dark ? colors.ink : colors.accent} />
+            <Calculator size={12} color={dark ? colors.ink : colors.accent} />
           </View>
           <Text style={[styles.plannerBtnText, dark && { color: colors.ink }]}>Attendance Planner</Text>
           <View style={styles.plannerTag}>
@@ -403,7 +436,7 @@ const Attendance = () => {
             <Text style={[styles.plannerTagText, dark && { color: colors.ink }]}>Skip guide</Text>
           </View>
           <View style={styles.plannerArrow}>
-            <ArrowDown size={13} color={dark ? colors.ink : '#FFFFFF'} />
+            <ArrowDown size={12} color={dark ? colors.ink : '#FFFFFF'} />
           </View>
         </Pressable>
       </View>
@@ -427,122 +460,187 @@ const Attendance = () => {
 
       {/* ---------- overall ---------- */}
       {overall?.pct != null ? (
-        <View style={styles.overallWrap}>
-        <Panel style={styles.overallCard}>
-          <View style={styles.overallTop}>
-            <Ring value={overall.pct} target={target} tone={overallTone} size={88}>
-              <Text style={[styles.ringPct, { color: colors.ink }]} numberOfLines={1}>
-                {overall.pct}%
-              </Text>
-            </Ring>
-            <View style={styles.overallInfo}>
-              <Text style={[styles.overallEyebrow, { color: colors.muted }]} numberOfLines={1}>
-                OVERALL ATTENDANCE
-              </Text>
-              <Text style={[styles.attendedMain, { color: colors.ink }]} numberOfLines={1}>
-                {overall.attended}
-                <Text style={[styles.attendedOf, { color: colors.muted }]}> / {overall.held} classes</Text>
-              </Text>
-              <View style={styles.pillRow}>
-                <Pill tone={overallTone} palette={palette}>
-                  {STATUS_META[overallStatus].label}
-                </Pill>
-                <Text style={[styles.targetTxt, { color: colors.muted }]} numberOfLines={1}>
-                  Target {target}%
+        <View style={styles.blockWrap}>
+          <Panel style={styles.overallCard}>
+            <View style={styles.overallTop}>
+              <Ring value={overall.pct} target={target} tone={overallTone} size={88}>
+                <Text style={[styles.ringPct, { color: colors.ink }]} numberOfLines={1}>
+                  {overall.pct}%
                 </Text>
-              </View>
-            </View>
-          </View>
-
-          <View style={styles.barWrap}>
-            <Bar value={overall.pct} target={target} color={solidOf(colors, overallTone)} height={6} />
-          </View>
-
-          {remaining.status === 'error' ? (
-            <View style={styles.remWarn}>
-              <AlertTriangle size={14} color={colors.warnFg} style={{ marginTop: 2 }} />
-              <Text style={[styles.remWarnText, { color: colors.warnFg }]}>
-                Couldn't load your upcoming classes
-                {remaining.message ? ` (${remaining.message})` : ''}, so end-of-semester numbers are hidden.
-              </Text>
-            </View>
-          ) : null}
-
-          {critical.length > 0 ? (
-            <Pressable
-              onPress={() => setShowCritical((v) => !v)}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: showCritical }}
-              style={({ pressed }) => [styles.callout, tinted(colors.badSolid, dark, pressed)]}
-            >
-              <View style={[styles.edge, { backgroundColor: colors.badSolid }]} />
-              <View style={[styles.iconTile, { backgroundColor: alpha(colors.badSolid, dark ? 0.22 : 0.16, 'transparent') }]}>
-                <AlertTriangle size={15} color={dark ? colors.badSolid : palette.text.red} />
-              </View>
-              <View style={styles.flex1}>
-                <Text style={[styles.critCount, { color: dark ? colors.ink : palette.text.red }]} numberOfLines={1}>
-                  {plural(critical.length, 'critical subject')}
+              </Ring>
+              <View style={styles.overallInfo}>
+                <Text style={[styles.overallEyebrow, { color: colors.muted }]} numberOfLines={1}>
+                  OVERALL ATTENDANCE
                 </Text>
-                <Text style={[styles.critNames, { color: dark ? colors.body : palette.text.red }]} numberOfLines={1}>
-                  {names}
-                  {extra > 0 ? ` +${extra} more` : ''}
+                <Text style={[styles.attendedMain, { color: colors.ink }]} numberOfLines={1}>
+                  {overall.attended}
+                  <Text style={[styles.attendedOf, { color: colors.muted }]}> / {overall.held} classes</Text>
                 </Text>
-              </View>
-              <Text style={[styles.reviewTxt, { color: palette.text.red }]}>{showCritical ? 'Hide' : 'Review'}</Text>
-              {showCritical ? (
-                <ChevronUp size={15} color={palette.text.red} />
-              ) : (
-                <ChevronDown size={15} color={palette.text.red} />
-              )}
-            </Pressable>
-          ) : cards.length > 0 ? (
-            <View style={[styles.callout, tinted(colors.okSolid, dark)]}>
-              <View style={[styles.edge, { backgroundColor: colors.okSolid }]} />
-              <View style={[styles.iconTile, { backgroundColor: alpha(colors.okSolid, dark ? 0.22 : 0.16, 'transparent') }]}>
-                <CheckCircle2 size={15} color={dark ? colors.okSolid : palette.text.green} />
-              </View>
-              <Text style={[styles.allGoodText, { color: dark ? colors.ink : palette.text.green }]}>
-                All subjects are on track
-              </Text>
-            </View>
-          ) : null}
-        </Panel>
-        </View>
-      ) : null}
-
-      {/* ---------- critical list ---------- */}
-      {showCritical && critical.length > 0 ? (
-        <View style={styles.critWrap}>
-        <Panel style={styles.critCard}>
-          <View style={styles.critHead}>
-            <Text style={[styles.overallTitle, { color: colors.ink }]}>Critical subjects</Text>
-            <Text style={[styles.critSub, { color: colors.muted }]}>Lowest first</Text>
-          </View>
-          <View style={styles.critList}>
-            {critical.map((c) => (
-              <View key={c.key} style={[styles.critItem, dark ? flat() : tinted(colors.badSolid, false)]}>
-                <View style={[styles.edge, { backgroundColor: colors.badSolid }]} />
-                <View style={styles.rowCenter}>
-                  {c.r.color ? <View style={[styles.dot, { backgroundColor: c.r.color }]} /> : null}
-                  <Text style={[styles.critItemName, { color: colors.ink }]} numberOfLines={1}>
-                    {c.r.name}
-                  </Text>
-                  <Text style={[styles.critItemPct, { color: palette.text.red }]}>
-                    {c.r.pct == null ? '-' : `${c.r.pct}%`}
+                <View style={styles.pillRow}>
+                  <Pill tone={overallTone} palette={palette}>
+                    {STATUS_META[overallStatus].label}
+                  </Pill>
+                  <Text style={[styles.targetTxt, { color: colors.muted }]} numberOfLines={1}>
+                    Target {target}%
                   </Text>
                 </View>
-                <Text style={[styles.critItemDesc, { color: colors.muted }]}>{criticalLine(c)}</Text>
-                {c.r.id ? (
-                  <View style={styles.critBtn}>
-                    <SmallBtn icon={Calculator} label="Open in planner" onPress={() => planSubject(c.r.id)} />
-                  </View>
-                ) : null}
               </View>
-            ))}
-          </View>
-        </Panel>
+            </View>
+
+            <View style={styles.barWrap}>
+              <Bar value={overall.pct} target={target} color={solidOf(colors, overallTone)} height={6} />
+            </View>
+
+            {remaining.status === 'error' ? (
+              <View style={styles.remWarn}>
+                <AlertTriangle size={14} color={colors.warnFg} style={{ marginTop: 2 }} />
+                <Text style={[styles.remWarnText, { color: colors.warnFg }]}>
+                  Couldn't load your upcoming classes
+                  {remaining.message ? ` (${remaining.message})` : ''}, so end-of-semester numbers are hidden.
+                </Text>
+              </View>
+            ) : null}
+
+            {critical.length > 0 ? (
+              <Pressable
+                onPress={() => setShowCritical((v) => !v)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showCritical }}
+                style={({ pressed }) => [styles.callout, tinted(colors.badSolid, dark, pressed)]}
+              >
+                <View style={[styles.edge, { backgroundColor: colors.badSolid }]} />
+                <View style={[styles.iconTile, { backgroundColor: alpha(colors.badSolid, dark ? 0.22 : 0.16, 'transparent') }]}>
+                  <AlertTriangle size={15} color={dark ? colors.badSolid : palette.text.red} />
+                </View>
+                <View style={styles.flex1}>
+                  <Text style={[styles.critCount, { color: dark ? colors.ink : palette.text.red }]} numberOfLines={1}>
+                    {plural(critical.length, 'critical subject')}
+                  </Text>
+                  <Text style={[styles.critNames, { color: dark ? colors.body : palette.text.red }]} numberOfLines={1}>
+                    {names}
+                    {extra > 0 ? ` +${extra} more` : ''}
+                  </Text>
+                </View>
+                <Text style={[styles.reviewTxt, { color: palette.text.red }]}>{showCritical ? 'Hide' : 'Review'}</Text>
+                {showCritical ? (
+                  <ChevronUp size={15} color={palette.text.red} />
+                ) : (
+                  <ChevronDown size={15} color={palette.text.red} />
+                )}
+              </Pressable>
+            ) : cards.length > 0 ? (
+              <View style={[styles.callout, tinted(colors.okSolid, dark)]}>
+                <View style={[styles.edge, { backgroundColor: colors.okSolid }]} />
+                <View style={[styles.iconTile, { backgroundColor: alpha(colors.okSolid, dark ? 0.22 : 0.16, 'transparent') }]}>
+                  <CheckCircle2 size={15} color={dark ? colors.okSolid : palette.text.green} />
+                </View>
+                <Text style={[styles.allGoodText, { color: dark ? colors.ink : palette.text.green }]}>
+                  All subjects are on track
+                </Text>
+              </View>
+            ) : null}
+          </Panel>
         </View>
       ) : null}
+
+      {/* ---------- critical list (directly under the Review button) ---------- */}
+      {showCritical && critical.length > 0 ? (
+        <View style={styles.blockWrap}>
+          <Panel style={styles.critCard}>
+            <View style={styles.critHead}>
+              <Text style={[styles.overallTitle, { color: colors.ink }]}>Critical subjects</Text>
+              <Text style={[styles.critSub, { color: colors.muted }]}>Lowest first</Text>
+            </View>
+            <View style={styles.critList}>
+              {critical.map((c) => (
+                <View key={c.key} style={[styles.critItem, dark ? flat() : tinted(colors.badSolid, false)]}>
+                  <View style={[styles.edge, { backgroundColor: colors.badSolid }]} />
+                  <View style={styles.rowCenter}>
+                    {c.r.color ? <View style={[styles.dot, { backgroundColor: c.r.color }]} /> : null}
+                    <Text style={[styles.critItemName, { color: colors.ink }]} numberOfLines={1}>
+                      {c.r.name}
+                    </Text>
+                    <Text style={[styles.critItemPct, { color: palette.text.red }]}>
+                      {c.r.pct == null ? '-' : `${c.r.pct}%`}
+                    </Text>
+                  </View>
+                  <Text style={[styles.critItemDesc, { color: colors.muted }]}>{criticalLine(c)}</Text>
+                  {c.r.id ? (
+                    <View style={styles.critBtn}>
+                      <SmallBtn icon={Calculator} label="Open in planner" onPress={() => planSubject(c.r.id)} />
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          </Panel>
+        </View>
+      ) : null}
+
+      {/* ---------- Calendar past-class marking prompt ---------- */}
+      <View style={styles.blockWrap}>
+        <Panel style={styles.calPromptCard}>
+          <Pressable
+            onPress={() => setShowCalPrompt((v) => !v)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showCalPrompt }}
+            accessibilityLabel="Mark previous classes on Calendar"
+            style={({ pressed }) => [
+              styles.calPromptTrigger,
+              pressed && { backgroundColor: dark ? DARK.press : colors.hover },
+            ]}
+          >
+            <View style={[styles.edge, { backgroundColor: colors.accent }]} />
+            <View
+              style={[styles.calPromptIcon, { backgroundColor: alpha(colors.accent, dark ? 0.22 : 0.12, colors.brandBg) }]}
+            >
+              <CalendarDays size={15} color={dark ? colors.ink : colors.accent} />
+            </View>
+            <View style={styles.flex1}>
+              <Text numberOfLines={1} style={[styles.calPromptTitle, { color: colors.ink }]}>
+                Mark previous classes on Calendar
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.calPromptHint,
+                  { color: erpMatchedSubjects.length > 0 ? (dark ? colors.warnSolid : palette.text.amber) : colors.muted },
+                ]}
+              >
+                {erpMatchedSubjects.length > 0
+                  ? `${erpMatchedSubjects.length} ERP-matched · adds to count`
+                  : 'Tap any date to mark & preview %'}
+              </Text>
+            </View>
+            {showCalPrompt ? (
+              <ChevronUp size={15} color={colors.muted} />
+            ) : (
+              <ChevronDown size={15} color={colors.muted} />
+            )}
+          </Pressable>
+
+          {showCalPrompt ? (
+            <View style={[styles.calPromptBody, { borderTopColor: dark ? DARK.line : colors.lineSoft }]}>
+              <Text style={[styles.calPromptSub, { color: colors.body }]}>
+                Tap any past date on Calendar to view classes held that day, mark Present/Absent, and preview how attendance
+                changes.
+              </Text>
+              {erpMatchedSubjects.length > 0 ? (
+                <View style={[styles.calErpWarn, tinted(colors.warnSolid, dark)]}>
+                  <AlertTriangle size={14} color={dark ? colors.warnSolid : palette.text.amber} style={{ marginTop: 1 }} />
+                  <Text style={[styles.calErpWarnText, { color: dark ? colors.ink : palette.text.amber }]}>
+                    Previously matched with ERP ({plural(erpMatchedSubjects.length, 'subject')}). Marking unmarked past
+                    classes adds onto your ERP-matched count.
+                  </Text>
+                </View>
+              ) : null}
+              <View style={styles.calPromptActions}>
+                <SmallBtn icon={CalendarDays} label="Open Calendar" onPress={() => navigate('/calendar')} />
+              </View>
+            </View>
+          ) : null}
+        </Panel>
+      </View>
 
       {/* ---------- subjects ---------- */}
       {rows.length === 0 ? (
@@ -550,10 +648,15 @@ const Attendance = () => {
           <View style={[styles.iconTile, { backgroundColor: alpha(colors.accent, dark ? 0.22 : 0.12, colors.brandBg) }]}>
             <Calculator size={16} color={colors.accent} />
           </View>
-          <Text style={[styles.emptyTitle, { color: colors.ink }]}>Nothing to show yet</Text>
-          <Text style={[styles.emptySub, { color: colors.muted }]}>
-            Add subjects and weekly classes, then mark attendance from your dashboard.
+          <Text style={[styles.emptyTitle, { color: colors.ink }]}>
+            {data ? 'Nothing to show yet' : "Couldn't load attendance"}
           </Text>
+          <Text style={[styles.emptySub, { color: colors.muted }]}>
+            {data
+              ? 'Add subjects and weekly classes, then mark attendance from your dashboard.'
+              : 'Check your connection and try again.'}
+          </Text>
+          {!data ? <SmallBtn icon={RefreshCw} label="Retry" onPress={load} /> : null}
         </View>
       ) : (
         <View style={styles.listGap}>
@@ -570,6 +673,9 @@ const Attendance = () => {
                       key={k}
                       onPress={() => setFilter(k)}
                       activeOpacity={0.75}
+                      hitSlop={{ top: 6, bottom: 6 }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on }}
                       style={[
                         styles.segBtn,
                         on &&
@@ -603,9 +709,7 @@ const Attendance = () => {
           {visible.length === 0 ? (
             <View style={[styles.emptyBox, well(colors, dark)]}>
               <Text style={[styles.emptyTitle, { color: colors.ink }]}>Every subject is on track</Text>
-              <Text style={[styles.emptySub, { color: colors.muted }]}>
-                Nothing is below target or out of reach.
-              </Text>
+              <Text style={[styles.emptySub, { color: colors.muted }]}>Nothing is below target or out of reach.</Text>
             </View>
           ) : (
             <View style={styles.subjList}>
@@ -683,8 +787,10 @@ const Attendance = () => {
 
                         {line ? (
                           <View style={styles.lineRow}>
-                            <CalendarClock size={14} color={palette.text[line.tone]} />
-                            <Text style={[styles.lineText, { color: palette.text[line.tone] }]}>{line.text}</Text>
+                            <CalendarClock size={14} color={palette.text[line.tone] || colors.muted} />
+                            <Text style={[styles.lineText, { color: palette.text[line.tone] || colors.muted }]}>
+                              {line.text}
+                            </Text>
                           </View>
                         ) : null}
 
@@ -733,7 +839,7 @@ const Attendance = () => {
                 label="Attended (college)"
                 type="number"
                 value={erpForm.attended}
-                onChangeText={(v) => setErpForm({ ...erpForm, attended: v })}
+                onChangeText={(v) => setErpForm((f) => ({ ...f, attended: v }))}
                 required
               />
             </View>
@@ -742,7 +848,7 @@ const Attendance = () => {
                 label="Held (college)"
                 type="number"
                 value={erpForm.held}
-                onChangeText={(v) => setErpForm({ ...erpForm, held: v })}
+                onChangeText={(v) => setErpForm((f) => ({ ...f, held: v }))}
                 required
               />
             </View>
@@ -750,10 +856,10 @@ const Attendance = () => {
           <Field
             label="Note (optional)"
             value={erpForm.note}
-            onChangeText={(v) => setErpForm({ ...erpForm, note: v })}
+            onChangeText={(v) => setErpForm((f) => ({ ...f, note: v }))}
             placeholder="Synced with ERP on 24 Oct"
           />
-          <Button onPress={matchErp} loading={erpBusy}>
+          <Button onPress={matchErp} loading={erpBusy} disabled={erpBusy}>
             Match records
           </Button>
         </View>
@@ -763,8 +869,23 @@ const Attendance = () => {
 };
 
 const styles = StyleSheet.create({
-  overallWrap: { marginBottom: 10 },
-  critWrap: { marginBottom: 10 },
+  page: { width: '100%', maxWidth: 960, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 6, paddingBottom: 12 },
+  header: { gap: 6, marginBottom: 8 },
+  headerTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headerTitle: { fontSize: 20, lineHeight: 24, fontWeight: '800' },
+  headerSub: { fontSize: 12, lineHeight: 15 },
+
+  blockWrap: { marginBottom: 10 },
+  calPromptCard: { padding: 0 },
+  calPromptTrigger: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingLeft: 12, paddingRight: 11, paddingVertical: 8 },
+  calPromptIcon: { width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  calPromptTitle: { fontSize: 13, fontWeight: '700', lineHeight: 17 },
+  calPromptHint: { fontSize: 11.5, fontWeight: '500', lineHeight: 15 },
+  calPromptBody: { borderTopWidth: HAIR, paddingHorizontal: 12, paddingTop: 9, paddingBottom: 11, gap: 8 },
+  calPromptSub: { fontSize: 12.5, lineHeight: 17 },
+  calErpWarn: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 11 },
+  calErpWarnText: { flex: 1, fontSize: 12, fontWeight: '600', lineHeight: 17 },
+  calPromptActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
   iconTile: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   pillDot: { width: 6, height: 6, borderRadius: 999 },
@@ -774,7 +895,6 @@ const styles = StyleSheet.create({
   emptyBox: { borderRadius: 14, padding: 18, alignItems: 'center', gap: 6 },
   subjList: { gap: 5 },
   pctChip: { minWidth: 52, height: 24, borderRadius: 999, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
-  page: { width: '100%', maxWidth: 960, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 12 },
   flex1: { flex: 1, minWidth: 0 },
   gapB: { marginBottom: 10 },
   rowCenter: { flexDirection: 'row', alignItems: 'center', gap: 7 },
@@ -844,30 +964,20 @@ const styles = StyleSheet.create({
   lineText: { flex: 1, fontSize: 12.5, lineHeight: 17 },
   subjActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 
-  plannerJumpRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: -6,
-    marginBottom: 12,
-  },
   plannerBtn: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    minHeight: 36,
+    gap: 6,
+    minHeight: 32,
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingLeft: 5,
-    paddingRight: 7,
-    paddingVertical: 4,
+    borderWidth: HAIR,
+    paddingLeft: 4,
+    paddingRight: 5,
+    paddingVertical: 3,
   },
-  plannerIconBadge: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  plannerBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: -0.1,
-  },
+  plannerIconBadge: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  plannerBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700', letterSpacing: -0.1 },
   plannerTag: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -877,15 +987,11 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: 'rgba(255,255,255,0.18)',
   },
-  plannerTagText: {
-    color: '#FFFFFF',
-    fontSize: 10.5,
-    fontWeight: '600',
-  },
+  plannerTagText: { color: '#FFFFFF', fontSize: 10.5, fontWeight: '600' },
   plannerArrow: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     backgroundColor: 'rgba(255,255,255,0.18)',
     alignItems: 'center',
     justifyContent: 'center',

@@ -163,6 +163,7 @@ export const occurrencesApi = {
   range: async (id, params) => unwrap(await API.get(`${S(id)}/occurrences`, { params })),
   mark: async (id, occurrenceId, status, overrideCancellation = false) =>
     unwrap(await API.patch(`${S(id)}/occurrences/${occurrenceId}/status`, { status, overrideCancellation })),
+  bulkMark: async (id, body) => unwrap(await API.patch(`${S(id)}/occurrences/status`, body)),
   clear: async (id, occurrenceId) => unwrap(await API.delete(`${S(id)}/occurrences/${occurrenceId}/status`)),
 };
 

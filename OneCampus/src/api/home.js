@@ -112,5 +112,6 @@ export const homeApi = {
   roles: async () => asList(data(await API.get(`${V1}/schedule-roles/mine`)), 'roles'),
   mark: async (id, occId, status, overrideCancellation = false) =>
     data(await API.patch(`${S(id)}/occurrences/${occId}/status`, { status, overrideCancellation })),
+  bulkMark: async (id, body) => data(await API.patch(`${S(id)}/occurrences/status`, body)),
   clear: async (id, occId) => data(await API.delete(`${S(id)}/occurrences/${occId}/status`)),
 };

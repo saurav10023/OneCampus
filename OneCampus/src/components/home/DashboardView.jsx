@@ -8,11 +8,11 @@ import SkipPlanner from './SkipPlanner';
 import { WeekCard, EventsCard, OfficialCard } from './CalendarPanels';
 import { useThemeTokens } from '@/styles/darkTheme';
 
-export default function DashboardView({ vm, remaining, note, onMark, onReadAll, onLoadDay }) {
+export default function DashboardView({ vm, remaining, note, onMark, onBulkMark, onReadAll, onLoadDay }) {
   const { colors } = useThemeTokens();
   return (
     <View style={{ gap: 12 }}>
-      <StudentBriefBar vm={vm} note={note} onReadAll={onReadAll} />
+      <StudentBriefBar vm={vm} note={note} onBulkMark={onBulkMark} onReadAll={onReadAll} />
       {vm.today ? (
         <ScheduleCard
           today={vm.today}

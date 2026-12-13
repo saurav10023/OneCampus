@@ -131,7 +131,14 @@ const LiveHome = ({ user }) => {
       ) : null}
 
       {vm ? (
-        <LiveDashboard vm={vm} note={live.note} onMark={live.mark} onReadAll={live.readAll} onLoadDay={live.loadDay} />
+        <LiveDashboard
+          vm={vm}
+          note={live.note}
+          onMark={live.mark}
+          onBulkMark={live.bulkMarkToday}
+          onReadAll={live.readAll}
+          onLoadDay={live.loadDay}
+        />
       ) : null}
     </View>
   );

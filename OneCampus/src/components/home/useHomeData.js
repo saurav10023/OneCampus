@@ -173,6 +173,14 @@ export const useDemo = () => {
       },
       remaining,
       mark: async (c, s) => setMarks((m) => ({ ...m, [c.id]: m[c.id] === s ? undefined : s })),
+      bulkMarkToday: async (status) =>
+        setMarks((m) => {
+          const next = { ...m };
+          base.today.classes.forEach((c) => {
+            if (!c.lock && (!next[c.id] || next[c.id] === 'pending')) next[c.id] = status;
+          });
+          return next;
+        }),
       readAll: async () => setRead(true),
       loadDay: null,
       note: '',
@@ -210,6 +218,10 @@ export const useLive = (enabled) => {
       }
       const setup = resolved.setup;
       const id = setup._id;
+      const now = new Date();
+      const todayGuess = toIso(now);
+      const backlogFrom = toIso(addDays(now, -7));
+      const backlogTo = toIso(addDays(now, -1));
       const r = await Promise.allSettled([
         homeApi.today(id),
         homeApi.week(id),
@@ -217,6 +229,7 @@ export const useLive = (enabled) => {
         homeApi.events(id),
         homeApi.official(id),
         homeApi.roles(),
+        occurrencesApi.range(id, { from: backlogFrom, to: backlogTo }),
       ]);
       const ok = (i) => (r[i].status === 'fulfilled' ? r[i].value : null);
       if (r.slice(0, 3).every((x) => x.status === 'rejected')) throw r[0].reason;
@@ -227,6 +240,20 @@ export const useLive = (enabled) => {
       const target = setup.targetPercentage ?? 75;
       const t = ok(0);
       const updates = joined ? extra : [];
+      const liveTodayIso = t?.date ? String(t.date).slice(0, 10) : todayGuess;
+
+      const backlogByDate = new Map();
+      for (const rawOcc of occList(ok(6))) {
+        const d = occDate(rawOcc);
+        if (!d || d >= liveTodayIso || d < toIso(addDays(new Date(`${liveTodayIso}T00:00:00`), -7))) continue;
+        const occ = normOcc(rawOcc);
+        if (occ.status !== 'pending' || occ.lock) continue;
+        if (!backlogByDate.has(d)) backlogByDate.set(d, []);
+        backlogByDate.get(d).push(occ);
+      }
+      const backlog = [...backlogByDate.entries()]
+        .map(([date, classes]) => ({ date, classes: classes.sort((a, b) => String(a.start).localeCompare(String(b.start))) }))
+        .sort((a, b) => b.date.localeCompare(a.date));
 
       setSt({
         loading: false,
@@ -243,6 +270,7 @@ export const useLive = (enabled) => {
           days: normDays(ok(1)),
           att: ok(2) && normAttendance(ok(2), target),
           events: (ok(3) || []).map(normEvent),
+          backlog,
           official: {
             joined,
             joinable: joined ? null : extra[0] || null,
@@ -320,6 +348,39 @@ export const useLive = (enabled) => {
     }
   };
 
+  const bulkMarkToday = useCallback(async (status) => {
+    const cur = vmRef.current;
+    const sid = cur?.setup?._id;
+    if (!sid || !cur?.today?.classes) return;
+    const pendingIds = cur.today.classes.filter((c) => (!c.status || c.status === 'pending') && !c.lock).map((c) => c.id);
+    if (!pendingIds.length) return;
+    setNote('');
+    try {
+      await homeApi.bulkMark(sid, { occurrenceIds: pendingIds, status });
+      const [t, a, w] = await Promise.all([
+        homeApi.today(sid),
+        homeApi.attendance(sid),
+        homeApi.week(sid).catch(() => null),
+      ]);
+      setSt((p) =>
+        p.vm
+          ? {
+              ...p,
+              vm: {
+                ...p.vm,
+                today: t ? { ...t, classes: (t.classes || []).map(normOcc), nextClass: t.nextClass ? normOcc(t.nextClass) : null } : p.vm.today,
+                att: a ? normAttendance(a, p.vm.target) : p.vm.att,
+                week: w ? normDays(w) : p.vm.week,
+                days: w ? mergeDays(p.vm.days, normDays(w)) : p.vm.days,
+              },
+            }
+          : p
+      );
+    } catch (e) {
+      setNote(msg(e));
+    }
+  }, []);
+
   const readAll = async () => {
     try {
       await homeApi.readAll(st.vm.setup._id);
@@ -339,5 +400,5 @@ export const useLive = (enabled) => {
     }
   };
 
-  return { ...st, note, mark, readAll, loadDay, reload: load };
+  return { ...st, note, mark, bulkMarkToday, readAll, loadDay, reload: load };
 };

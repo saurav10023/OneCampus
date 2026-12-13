@@ -1173,7 +1173,7 @@ export const Summary = ({ data }) => {
 
 /* ---------- Controls ---------- */
 
-export const Checkbox = ({ checked, onChange, label, disabled }) => {
+export const Checkbox = ({ checked, onChange, label, disabled, compact = false }) => {
   const g = useGlass();
   const { colors } = g;
   return (
@@ -1186,19 +1186,28 @@ export const Checkbox = ({ checked, onChange, label, disabled }) => {
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 12,
-        minHeight: 40,
-        paddingHorizontal: 4,
-        borderRadius: 12,
-        backgroundColor: pressed ? g.fillSoft : 'transparent',
+        gap: compact ? 6 : 12,
+        minHeight: compact ? 28 : 40,
+        paddingHorizontal: compact ? 8 : 4,
+        borderRadius: compact ? 999 : 12,
+        ...(compact
+          ? {
+              borderWidth: HAIR,
+              borderColor: checked ? colors.accent : g.border,
+              backgroundColor: pressed ? g.fillSoft : checked ? colors.brandBg : g.fillField,
+              flexShrink: 0,
+            }
+          : {
+              backgroundColor: pressed ? g.fillSoft : 'transparent',
+            }),
         opacity: disabled ? 0.5 : 1,
       })}
     >
       <View
         style={{
-          width: 22,
-          height: 22,
-          borderRadius: 7,
+          width: compact ? 15 : 22,
+          height: compact ? 15 : 22,
+          borderRadius: compact ? 4.5 : 7,
           borderWidth: 1.5,
           borderColor: checked ? colors.accent : colors.lineStrong,
           backgroundColor: checked ? colors.accent : g.fillField,
@@ -1206,9 +1215,18 @@ export const Checkbox = ({ checked, onChange, label, disabled }) => {
           justifyContent: 'center',
         }}
       >
-        {checked && <Check size={14} color="#FFFFFF" strokeWidth={3} />}
+        {checked && <Check size={compact ? 10 : 14} color="#FFFFFF" strokeWidth={3} />}
       </View>
-      {label ? <Text style={{ flex: 1, fontSize: 14, color: colors.ink }}>{label}</Text> : null}
+      {label ? (
+        <Text
+          style={{
+            ...(compact ? { flexShrink: 0, fontSize: 12, fontWeight: '600' } : { flex: 1, fontSize: 14 }),
+            color: colors.ink,
+          }}
+        >
+          {label}
+        </Text>
+      ) : null}
     </Pressable>
   );
 };

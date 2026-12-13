@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BellRing,
   CalendarDays,
+  Check,
   CheckCircle2,
   ChevronRight,
   ClipboardCheck,
@@ -16,6 +17,7 @@ import {
   Sparkles,
   Sun,
   TrendingDown,
+  X,
   XCircle,
 } from 'lucide-react-native';
 import { Button, Modal } from '@/components/Ui';
@@ -70,6 +72,9 @@ const buildBrief = (vm, note) => {
   const nextFull = nextRaw ? classes.find((c) => c.id === nextRaw.id) || nextRaw : null;
 
   const unmarkedPast = activeToday.filter((c) => !c.lock && c.status === 'pending' && c.end && mins(c.end) <= nowMin);
+  const pendingToday = activeToday.filter((c) => !c.lock && (!c.status || c.status === 'pending'));
+  const backlogDays = Array.isArray(vm.backlog) ? vm.backlog : [];
+  const backlogCount = backlogDays.reduce((s, d) => s + (d.classes?.length || 0), 0);
   const todaySubjIds = new Set(activeToday.map((c) => String(c.subjectId ?? '').toLowerCase()).filter(Boolean));
   const todaySubjCodes = new Set(activeToday.map((c) => String(c.code || c.name || '').toLowerCase()).filter(Boolean));
 
@@ -147,6 +152,7 @@ const buildBrief = (vm, note) => {
     officialUpdates.length +
     todayEvents.length +
     unmarkedPast.length +
+    backlogCount +
     (joinableSchedule ? 1 : 0);
 
   return {
@@ -156,6 +162,9 @@ const buildBrief = (vm, note) => {
     nextFull,
     classesLeftToday: upcomingToday.length + (liveClass ? 1 : 0),
     unmarkedPast,
+    pendingToday,
+    backlogDays,
+    backlogCount,
     todayEvents,
     quizzes,
     exams,
@@ -242,11 +251,12 @@ const InfoStrip = ({ tone, icon: Icon, title, sub, badge, badgeTone, onPressTo, 
 
 /* ---------- Main component ---------- */
 
-export default function StudentBriefBar({ vm, note, onReadAll }) {
+export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
   const { colors, dark } = useThemeTokens();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('all');
+  const [bulkBusy, setBulkBusy] = useState(null);
 
   const brief = useMemo(() => buildBrief(vm, note), [vm, note]);
   const {
@@ -256,6 +266,9 @@ export default function StudentBriefBar({ vm, note, onReadAll }) {
     nextFull,
     classesLeftToday,
     unmarkedPast,
+    pendingToday,
+    backlogDays,
+    backlogCount,
     todayEvents,
     quizzes,
     exams,
@@ -273,7 +286,22 @@ export default function StudentBriefBar({ vm, note, onReadAll }) {
   const hasAssessments = quizzes.length > 0 || exams.length > 0;
   const hasHolidays = holidays.length > 0;
   const hasNotices =
-    Boolean(note) || todayEvents.length > 0 || unmarkedPast.length > 0 || officialUpdates.length > 0 || Boolean(joinableSchedule);
+    Boolean(note) ||
+    todayEvents.length > 0 ||
+    pendingToday.length > 0 ||
+    backlogCount > 0 ||
+    officialUpdates.length > 0 ||
+    Boolean(joinableSchedule);
+
+  const handleBulkMark = async (status) => {
+    if (!onBulkMark || bulkBusy) return;
+    setBulkBusy(status);
+    try {
+      await onBulkMark(status);
+    } finally {
+      setBulkBusy(null);
+    }
+  };
 
   // Hide only if there are literally no classes today, no attendance data, and no alerts/events.
   if (!nextFull && !vm.att?.held && !totalActionCount && !classesLeftToday) return null;
@@ -399,13 +427,15 @@ export default function StudentBriefBar({ vm, note, onReadAll }) {
       count: officialUpdates.length,
     });
   }
-  if (unmarkedPast.length > 0) {
+  const totalUnmarkedCount = unmarkedPast.length + backlogCount;
+  if (totalUnmarkedCount > 0) {
     collapsedBadges.push({
       key: 'unmarked',
       ...palettes.info,
       icon: Clock,
       label: 'Unmarked',
-      count: unmarkedPast.length,
+      hint: backlogCount > 0 ? '7d' : 'Today',
+      count: totalUnmarkedCount,
     });
   }
 
@@ -454,7 +484,12 @@ export default function StudentBriefBar({ vm, note, onReadAll }) {
       ? [
           'notices',
           'Updates',
-          officialUpdates.length + unmarkedPast.length + todayEvents.length + (note ? 1 : 0) + (joinableSchedule ? 1 : 0),
+          officialUpdates.length +
+            unmarkedPast.length +
+            backlogCount +
+            todayEvents.length +
+            (note ? 1 : 0) +
+            (joinableSchedule ? 1 : 0),
         ]
       : null,
   ].filter(Boolean);
@@ -767,14 +802,89 @@ export default function StudentBriefBar({ vm, note, onReadAll }) {
                 Student notices & tasks
               </SectionLabel>
               {note ? <InfoStrip tone={palettes.bad} icon={BellRing} title={note} /> : null}
-              {unmarkedPast.length > 0 ? (
-                <InfoStrip
-                  tone={palettes.info}
-                  icon={Clock}
-                  title={`${unmarkedPast.length} earlier class${unmarkedPast.length === 1 ? '' : 'es'} unmarked today`}
-                  badge="To mark"
-                  sub={unmarkedPast.map((c) => c.code || c.name).slice(0, 3).join(', ')}
-                />
+              {pendingToday.length > 0 ? (
+                <View style={[st.actionCard, { backgroundColor: palettes.info.bg, borderColor: palettes.info.line }]}>
+                  <InfoStrip
+                    tone={palettes.info}
+                    icon={Clock}
+                    title={
+                      unmarkedPast.length > 0
+                        ? `${unmarkedPast.length} earlier · ${pendingToday.length} pending today`
+                        : `${pendingToday.length} class${pendingToday.length === 1 ? '' : 'es'} pending today`
+                    }
+                    badge="Today"
+                    sub={pendingToday.map((c) => c.code || c.name).slice(0, 4).join(', ')}
+                  />
+                  {onBulkMark ? (
+                    <View style={st.actionRow}>
+                      <Pressable
+                        disabled={Boolean(bulkBusy)}
+                        onPress={() => handleBulkMark('present')}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Mark all ${pendingToday.length} pending classes today as present`}
+                        style={({ pressed }) => [
+                          st.bulkBtn,
+                          {
+                            backgroundColor: palettes.holiday.bg,
+                            borderColor: palettes.holiday.line,
+                            opacity: bulkBusy ? 0.6 : pressed ? 0.85 : 1,
+                          },
+                        ]}
+                      >
+                        <Check size={14} color={palettes.holiday.iconColor} />
+                        <Text style={[st.bulkBtnText, { color: palettes.holiday.fg }]}>
+                          {bulkBusy === 'present' ? 'Marking…' : 'All Present'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        disabled={Boolean(bulkBusy)}
+                        onPress={() => handleBulkMark('absent')}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Mark all ${pendingToday.length} pending classes today as absent`}
+                        style={({ pressed }) => [
+                          st.bulkBtn,
+                          {
+                            backgroundColor: palettes.bad.bg,
+                            borderColor: palettes.bad.line,
+                            opacity: bulkBusy ? 0.6 : pressed ? 0.85 : 1,
+                          },
+                        ]}
+                      >
+                        <X size={14} color={palettes.bad.iconColor} />
+                        <Text style={[st.bulkBtnText, { color: palettes.bad.fg }]}>
+                          {bulkBusy === 'absent' ? 'Marking…' : 'All Absent'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+              {backlogCount > 0 ? (
+                <View style={[st.actionCard, { backgroundColor: palettes.warn.bg, borderColor: palettes.warn.line }]}>
+                  <InfoStrip
+                    tone={palettes.warn}
+                    icon={CalendarDays}
+                    title={`${backlogCount} unmarked class${backlogCount === 1 ? '' : 'es'} in the last 7 days`}
+                    badge="Backlog"
+                    sub={
+                      backlogDays
+                        .slice(0, 4)
+                        .map((d) => `${fmtShort(d.date)} (${d.classes.length})`)
+                        .join(' · ') + (backlogDays.length > 4 ? ` · +${backlogDays.length - 4} more` : '')
+                    }
+                  />
+                  {!vm.demo ? (
+                    <Button
+                      icon={CalendarDays}
+                      onPress={() => {
+                        closeModal();
+                        navigate(ROUTES.calendar, { state: { focusDate: backlogDays[backlogDays.length - 1].date } });
+                      }}
+                    >
+                      Review & mark on Calendar
+                    </Button>
+                  ) : null}
+                </View>
               ) : null}
               {todayEvents.map((e) => (
                 <InfoStrip
@@ -904,6 +1014,31 @@ const st = StyleSheet.create({
     padding: 8,
     gap: 8,
   },
+  actionCard: {
+    borderRadius: 16,
+    borderWidth: HAIR,
+    padding: 8,
+    gap: 8,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  bulkBtn: {
+    flex: 1,
+    minWidth: 120,
+    minHeight: 38,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: HAIR,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  bulkBtnText: { fontSize: 13, fontWeight: '700' },
   barTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   barIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   barTitle: { fontSize: 14, fontWeight: '700', lineHeight: 19 },

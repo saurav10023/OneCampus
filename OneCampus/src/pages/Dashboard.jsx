@@ -4,11 +4,14 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarClock,
+  CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Clock,
+  X,
 } from 'lucide-react-native';
 import { asList, attendanceApi, errMsg, occurrencesApi } from '@/api/endpoints';
 import { Link, useNavigate, useOutletContext } from '@/lib/router';
@@ -414,6 +417,8 @@ const DayBlock = ({
   state,
   todayStr,
   busyId,
+  bulkBusy = null,
+  onBulkMark = null,
   onMark,
   onOpen,
   onJump,
@@ -431,6 +436,7 @@ const DayBlock = ({
   const future = Boolean(todayStr && shown && shown > todayStr);
   const classes = day?.classes || [];
   const active = classes.filter((c) => c.status !== 'cancelled' && c.status !== 'not_counted');
+  const pendingActive = active.filter((c) => !c.lock && (!c.status || c.status === 'pending'));
   const marked = active.filter((c) => c.status !== 'pending').length;
   const criticalItems = adviceFor
     ? active.filter((c) => {
@@ -561,6 +567,53 @@ const DayBlock = ({
                 </View>
               ) : null}
             </View>
+            {pendingActive.length > 0 && onBulkMark ? (
+              <View style={styles.catchupRow}>
+                <Text style={[styles.catchupLabel, { color: colors.body }]}>
+                  {plural(pendingActive.length, 'pending class')} left
+                </Text>
+                <View style={styles.catchupBtns}>
+                  <Pressable
+                    disabled={Boolean(bulkBusy)}
+                    onPress={() => onBulkMark('present')}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Mark all ${pendingActive.length} pending classes today present`}
+                    style={({ pressed }) => [
+                      styles.bulkChip,
+                      {
+                        backgroundColor: colors.okBg,
+                        borderColor: colors.okLine,
+                        opacity: bulkBusy ? 0.6 : pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <Check size={12} color={colors.okIcon} />
+                    <Text style={[styles.bulkChipText, { color: colors.okFg }]}>
+                      {bulkBusy === 'present' ? 'Marking…' : 'All Present'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={Boolean(bulkBusy)}
+                    onPress={() => onBulkMark('absent')}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Mark all ${pendingActive.length} pending classes today absent`}
+                    style={({ pressed }) => [
+                      styles.bulkChip,
+                      {
+                        backgroundColor: colors.badBg,
+                        borderColor: colors.badLine,
+                        opacity: bulkBusy ? 0.6 : pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <X size={12} color={colors.badIcon} />
+                    <Text style={[styles.bulkChipText, { color: colors.badFg }]}>
+                      {bulkBusy === 'absent' ? 'Marking…' : 'All Absent'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -709,6 +762,8 @@ const Dashboard = () => {
   const [overall, setOverall] = useState(null);
   const [subjectRows, setSubjectRows] = useState([]);
   const [busyId, setBusyId] = useState(null);
+  const [bulkBusy, setBulkBusy] = useState(null);
+  const [backlogDays, setBacklogDays] = useState([]);
   const [markError, setMarkError] = useState('');
   const [pendingOverride, setPendingOverride] = useState(null);
   const [inspect, setInspect] = useState(null);
@@ -734,9 +789,39 @@ const Dashboard = () => {
     }
   }, [setupId]);
 
+  const loadBacklog = useCallback(async () => {
+    if (!todayStr) return;
+    try {
+      const res = await occurrencesApi.range(setupId, {
+        from: shift(todayStr, -7),
+        to: shift(todayStr, -1),
+      });
+      const byDate = {};
+      for (const c of asList(res, 'occurrences')) {
+        if (!c || c.lock) continue;
+        if (c.status && c.status !== 'pending') continue;
+        const d = ymd(c.date);
+        if (!d || d >= todayStr) continue;
+        if (!byDate[d]) byDate[d] = [];
+        byDate[d].push(c);
+      }
+      setBacklogDays(
+        Object.keys(byDate)
+          .sort((a, b) => b.localeCompare(a))
+          .map((date) => ({ date, classes: byDate[date] }))
+      );
+    } catch {
+      /* keep previous */
+    }
+  }, [setupId, todayStr]);
+
   useEffect(() => {
     loadOverall();
   }, [loadOverall]);
+
+  useEffect(() => {
+    loadBacklog();
+  }, [loadBacklog]);
 
   useEffect(() => {
     if (todayStr && !winStart) setWinStart(todayStr);
@@ -798,7 +883,7 @@ const Dashboard = () => {
   );
 
   usePullToRefresh(async () => {
-    await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall()]);
+    await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall(), loadBacklog()]);
   });
 
   const patchCounts = useCallback((c, dAtt, dHeld) => {
@@ -834,7 +919,7 @@ const Dashboard = () => {
     try {
       if (nextStatus === 'pending') await occurrencesApi.clear(setupId, occId);
       else await occurrencesApi.mark(setupId, occId, nextStatus, override);
-      await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall()]);
+      await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall(), loadBacklog()]);
     } catch (e) {
       today.patchStatus(occId, prevStatus);
       tomorrow.patchStatus(occId, prevStatus);
@@ -844,6 +929,24 @@ const Dashboard = () => {
       setMarkError(errMsg(e, "We couldn't save your attendance. Please try again."));
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const markAllTodayPending = async (status) => {
+    const pendingIds = (today.day?.classes || [])
+      .filter((c) => !c.lock && (!c.status || c.status === 'pending'))
+      .map(occIdOf)
+      .filter(Boolean);
+    if (!pendingIds.length || bulkBusy) return;
+    setBulkBusy(status);
+    setMarkError('');
+    try {
+      await occurrencesApi.bulkMark(setupId, { occurrenceIds: pendingIds, status });
+      await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall(), loadBacklog()]);
+    } catch (e) {
+      setMarkError(errMsg(e, "We couldn't update today's classes. Please try again."));
+    } finally {
+      setBulkBusy(null);
     }
   };
 
@@ -910,7 +1013,7 @@ const Dashboard = () => {
           setup={setup}
           onConnected={async () => {
             await reloadSetup?.();
-            await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall()]);
+            await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall(), loadBacklog()]);
           }}
         />
 
@@ -992,6 +1095,8 @@ const Dashboard = () => {
               state={today}
               todayStr={todayStr}
               busyId={busyId}
+              bulkBusy={bulkBusy}
+              onBulkMark={markAllTodayPending}
               onMark={mark}
               onOpen={(c, d, future) => setInspect({ c, date: d, future })}
               onJump={selectDate}
@@ -1000,6 +1105,63 @@ const Dashboard = () => {
             />
           </Panel>
         </FadeIn>
+
+        {/* Unmarked backlog (last 7 days) */}
+        {backlogDays.length > 0 ? (() => {
+          const totalBacklog = backlogDays.reduce((s, d) => s + d.classes.length, 0);
+          return (
+            <FadeIn delay={100}>
+              <Panel style={[styles.overallCard, { borderColor: colors.warnLine }]}>
+                <View style={styles.overallHdr}>
+                  <View style={styles.backlogHeadLeft}>
+                    <View style={[styles.comingIcon, { backgroundColor: colors.warnBg }]}>
+                      <Clock size={14} color={colors.warnIcon} />
+                    </View>
+                    <View style={styles.flex1}>
+                      <Text style={[styles.otherTitle, { color: colors.ink }]}>
+                        Unmarked backlog ({totalBacklog})
+                      </Text>
+                      <Text style={[styles.comingSub, { color: colors.muted }]}>
+                        Last 7 days · tap a date to mark here or open Calendar
+                      </Text>
+                    </View>
+                  </View>
+                  <Pressable
+                    onPress={() => navigate('/calendar', { state: { focusDate: backlogDays[backlogDays.length - 1].date } })}
+                    accessibilityRole="button"
+                    accessibilityLabel="Review unmarked backlog in Calendar"
+                    style={({ pressed }) => [styles.detailsPill, surface(colors, dark, pressed)]}
+                  >
+                    <CalendarDays size={13} color={dark ? colors.ink : colors.accent} />
+                    <Text style={[styles.detailsLink, { color: dark ? colors.ink : colors.accent }]}>Calendar</Text>
+                  </Pressable>
+                </View>
+                <View style={styles.backlogChips}>
+                  {backlogDays.map((b) => (
+                    <Pressable
+                      key={b.date}
+                      onPress={() => selectDate(b.date)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Jump to ${shortDate(b.date)}, ${plural(b.classes.length, 'unmarked class')}`}
+                      style={({ pressed }) => [
+                        styles.backlogChip,
+                        surface(colors, dark, pressed),
+                        selected === b.date && { borderColor: colors.accent },
+                      ]}
+                    >
+                      <Text style={[styles.backlogChipText, { color: colors.ink }]}>
+                        {shortDate(b.date)}
+                      </Text>
+                      <View style={[styles.backlogPill, { backgroundColor: colors.warnBg }]}>
+                        <Text style={[styles.backlogPillText, { color: colors.warnInk }]}>{b.classes.length}</Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              </Panel>
+            </FadeIn>
+          );
+        })() : null}
 
         {/* Tomorrow */}
         {tomorrowStr ? (
@@ -1346,6 +1508,42 @@ const styles = StyleSheet.create({
   allDone: { fontSize: 11.5, fontWeight: '700' },
   segRow: { flexDirection: 'row', gap: 3 },
   seg: { flex: 1, height: 4, borderRadius: 999 },
+  catchupRow: {
+    marginTop: 4,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  catchupLabel: { fontSize: 12, fontWeight: '600' },
+  catchupBtns: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  bulkChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 30,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: HAIR,
+  },
+  bulkChipText: { fontSize: 12, fontWeight: '700' },
+  backlogHeadLeft: { flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1, minWidth: 0 },
+  backlogChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  backlogChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 32,
+    paddingLeft: 10,
+    paddingRight: 6,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  backlogChipText: { fontSize: 12.5, fontWeight: '600' },
+  backlogPill: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  backlogPillText: { fontSize: 11.5, fontWeight: '800' },
 
   dayBody: { paddingHorizontal: 12, paddingBottom: 12, gap: 6 },
 
