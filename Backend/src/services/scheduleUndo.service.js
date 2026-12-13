@@ -268,7 +268,7 @@ const reverse = async ({ user, scheduleId, actionId, mode, note }) => {
 
   if (mode === 'revert') {
     const roles = await loadActiveRoles(user._id);
-    if (!isCollegeAdmin(roles, schedule.collegeKey)) {
+    if (!isCollegeAdmin(roles, schedule.collegeKey, user)) {
       throw new ApiError(403, 'Only a college admin can revert an action');
     }
   }

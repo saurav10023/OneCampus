@@ -8,6 +8,7 @@ import { User } from '../models/user.model.js';
 import ApiError from '../utils/ApiError.js';
 import saveOrThrow from '../utils/saveOrThrow.js';
 import { normalizeScopePart } from '../utils/scopeKey.js';
+import { resolveCollege } from '../utils/colleges.js';
 import { parseSemester } from '../utils/semester.js';
 import { canEditSchedule, isCollegeAdmin } from '../utils/schedulePermissions.js';
 import { canonicalSnapshot } from '../utils/scheduleActions.js';
@@ -16,6 +17,7 @@ import { loadActiveRoles } from './scheduleRole.service.js';
 import {
   ACTION_OP,
   ACTION_TARGET,
+  DEFAULT_COLLEGE,
   GROUP_KIND,
   ITEM_STATUS,
   SCHEDULE_ROLE,
@@ -68,7 +70,6 @@ const withOwner = (schedule, viewerId) => {
 const duplicateScheduleError = async ({ college, input }) => {
   // Point the CR at the schedule that is already there instead of leaving them stuck
   const existing = await OfficialSchedule.findOne({
-    collegeKey: normalizeScopePart(college),
     academicYear: input.academicYear,
     semesterNumber: parseSemester(input.semesterLabel),
     branch: input.branch,
@@ -156,7 +157,7 @@ const loadEditableSchedule = async ({ user, scheduleId, allowArchived = false })
 
   const roles = await loadActiveRoles(user._id);
   const target = { collegeKey: schedule.collegeKey, branch: schedule.branch, section: schedule.section };
-  if (!canEditSchedule(roles, target)) {
+  if (!canEditSchedule(roles, target, user)) {
     throw new ApiError(403, 'You are not allowed to edit this schedule');
   }
   if (!allowArchived && schedule.status === SCHEDULE_STATUS.ARCHIVED) {
@@ -165,7 +166,7 @@ const loadEditableSchedule = async ({ user, scheduleId, allowArchived = false })
 
   const actor = {
     userId: user._id,
-    role: isCollegeAdmin(roles, schedule.collegeKey) ? SCHEDULE_ROLE.ADMIN : SCHEDULE_ROLE.CR,
+    role: isCollegeAdmin(roles, schedule.collegeKey, user) ? SCHEDULE_ROLE.ADMIN : SCHEDULE_ROLE.CR,
   };
   return { schedule, actor };
 };
@@ -176,10 +177,8 @@ const freshSchedule = async (scheduleId) => shapeSchedule(await OfficialSchedule
 
 // ---------- Create ----------
 
-// Which college a new schedule belongs to. It comes from the role that lets the caller create it
-// (the college the admin approved), NOT from the profile text. Two CRs of the same class can
-// spell their profile college differently; the approved role is what keeps them on one college.
-// If several roles qualify, the one matching the profile college wins.
+// Which college a new schedule belongs to. Canonicalized against known aliases when present so
+// two CRs or admins spelling the same college slightly differently land on one canonical college.
 const resolveHomeCollege = ({ roles, user, input }) => {
   const sameText = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
   const candidates = roles.filter(
@@ -187,15 +186,17 @@ const resolveHomeCollege = ({ roles, user, input }) => {
       r.role === SCHEDULE_ROLE.ADMIN ||
       (r.role === SCHEDULE_ROLE.CR && sameText(r.branch, input.branch) && sameText(r.section, input.section))
   );
-  if (!candidates.length) {
+  const target = { branch: input.branch, section: input.section };
+  if (!candidates.length && !canEditSchedule(roles, target, user)) {
     throw new ApiError(403, 'You can only create a schedule for a class you are the CR of');
   }
 
   const profileKey = user.college ? normalizeScopePart(user.college) : null;
   const pick = candidates.find((r) => r.collegeKey === profileKey) ?? candidates[0];
-  const college = pick.college || user.college;
+  const rawCollege = pick?.college || user.college || DEFAULT_COLLEGE;
+  const college = resolveCollege(rawCollege) ?? rawCollege;
   if (!college) throw new ApiError(400, 'Add your college to your profile before creating a schedule');
-  return { college, collegeKey: pick.collegeKey ?? normalizeScopePart(college) };
+  return { college, collegeKey: normalizeScopePart(college) };
 };
 
 // input (already cleaned by the validator):
@@ -208,12 +209,12 @@ const createSchedule = async ({ user, input }) => {
   const roles = await loadActiveRoles(user._id);
   const home = resolveHomeCollege({ roles, user, input });
   const target = { collegeKey: home.collegeKey, branch: input.branch, section: input.section };
-  if (!canEditSchedule(roles, target)) {
+  if (!canEditSchedule(roles, target, user)) {
     throw new ApiError(403, 'You can only create a schedule for a class you are the CR of');
   }
   const actor = {
     userId: user._id,
-    role: isCollegeAdmin(roles, target.collegeKey) ? SCHEDULE_ROLE.ADMIN : SCHEDULE_ROLE.CR,
+    role: isCollegeAdmin(roles, target.collegeKey, user) ? SCHEDULE_ROLE.ADMIN : SCHEDULE_ROLE.CR,
   };
 
   let schedule;
@@ -259,34 +260,36 @@ const createSchedule = async ({ user, input }) => {
 
 // ---------- Read ----------
 
-// Turns the caller's active roles into the visibility scopes of the list:
-//   - admin -> every schedule of the college
-//   - CR    -> every schedule of college + branch + section, whoever created it, any semester
+// Turns the caller's active roles (and account role) into the visibility scopes of the list:
+//   - admin -> every schedule (no college/creator restriction)
+//   - CR    -> every schedule of that branch + section, whoever created it, any year or semester
 // Roles that cannot be turned into a safe scope are skipped, and repeated scopes are removed.
-const buildScopes = (roles) => {
+const buildScopes = (roles, user = null) => {
+  if (isCollegeAdmin(roles, null, user)) {
+    return [{}];
+  }
+
   const seen = new Set();
   const scopes = [];
 
-  for (const r of roles) {
-    const collegeKey = r.collegeKey || (r.college ? normalizeScopePart(r.college) : null);
-    if (!collegeKey) continue;
-
-    let scope;
-    if (r.role === SCHEDULE_ROLE.ADMIN) {
-      scope = { collegeKey };
-    } else {
-      const branch = typeof r.branch === 'string' ? r.branch.trim() : '';
-      const section = typeof r.section === 'string' ? r.section.trim() : '';
-      // An incomplete CR role must never widen the query to the whole college
-      if (!branch || !section) continue;
-      scope = { collegeKey, branch, section };
-    }
-
+  const addClassScope = (branchRaw, sectionRaw) => {
+    const branch = typeof branchRaw === 'string' ? branchRaw.trim() : '';
+    const section = typeof sectionRaw === 'string' ? sectionRaw.trim() : '';
+    // An incomplete CR role must never widen the query to the whole college
+    if (!branch || !section) return;
+    const scope = { branch, section };
     const id = JSON.stringify(scope);
     if (!seen.has(id)) {
       seen.add(id);
       scopes.push(scope);
     }
+  };
+
+  for (const r of roles) {
+    if (r.role === SCHEDULE_ROLE.CR) addClassScope(r.branch, r.section);
+  }
+  if (user?.role === SCHEDULE_ROLE.CR) {
+    addClassScope(user.branch, user.section);
   }
   return scopes;
 };
@@ -298,10 +301,13 @@ const buildScopes = (roles) => {
 // students, and the number of active subjects, weekly classes and calendar items.
 const listSchedules = async ({ user, query = {} }) => {
   const roles = await loadActiveRoles(user._id);
-  const scopes = buildScopes(roles);
+  const scopes = buildScopes(roles, user);
   if (!scopes.length) throw new ApiError(403, 'Only a CR or an admin can manage schedules');
 
-  const filter = { $or: scopes, status: query.status ?? { $ne: SCHEDULE_STATUS.ARCHIVED } };
+  const filter = { status: query.status ?? { $ne: SCHEDULE_STATUS.ARCHIVED } };
+  if (!scopes.some((s) => Object.keys(s).length === 0)) {
+    filter.$or = scopes;
+  }
   // Optional narrowing by the caller. Never by creator: classmates' schedules always show.
   if (query.branch) filter.branch = query.branch;
   if (query.section) filter.section = query.section;

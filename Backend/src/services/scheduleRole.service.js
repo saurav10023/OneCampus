@@ -1,4 +1,5 @@
 import ScheduleRole from '../models/Official/scheduleRole.model.js';
+import { User } from '../models/user.model.js';
 import ApiError from '../utils/ApiError.js';
 import { roleRequestCooldown, hasFreeCrSeat } from '../utils/schedulePermissions.js';
 import {
@@ -114,10 +115,12 @@ const withdrawRole = async ({ roleId, userId }) => {
 
 // ---------- Admin ----------
 
-// The caller must hold an ACTIVE admin role. No college is compared.
+// The caller must hold an ACTIVE admin schedule role or account-level admin role. No college is compared.
 const assertAdmin = async (adminUserId) => {
   const adminRoles = (await loadActiveRoles(adminUserId)).filter((r) => r.role === SCHEDULE_ROLE.ADMIN);
-  if (!adminRoles.length) throw new ApiError(403, 'Only an admin can do this');
+  if (adminRoles.length) return;
+  const accountAdmin = await User.exists({ _id: adminUserId, role: SCHEDULE_ROLE.ADMIN, isDeleted: false });
+  if (!accountAdmin) throw new ApiError(403, 'Only an admin can do this');
 };
 
 // Loads a role and checks the caller is an active admin
