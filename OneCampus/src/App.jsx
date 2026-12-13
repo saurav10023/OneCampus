@@ -95,6 +95,15 @@ const TAB_ICONS = {
 
 const renderTabBar = (props) => <GlassTabBar {...props} />;
 
+const TAB_ICON_RENDERERS = Object.fromEntries(
+  Object.entries(TAB_ICONS).map(([name, Icon]) => [
+    name,
+    function TabIcon({ color, size }) {
+      return <Icon size={Math.min(size, 20)} color={color} />;
+    },
+  ])
+);
+
 function MainTabs() {
   return (
     <Tab.Navigator
@@ -102,10 +111,7 @@ function MainTabs() {
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarHideOnKeyboard: true,
-        tabBarIcon: ({ color, size }) => {
-          const Icon = TAB_ICONS[route.name] || LayoutDashboard;
-          return <Icon size={Math.min(size, 20)} color={color} />;
-        },
+        tabBarIcon: TAB_ICON_RENDERERS[route.name] || TAB_ICON_RENDERERS.Dashboard,
       })}
     >
       <Tab.Screen name="Dashboard" component={DashboardTabScreen} options={{ tabBarLabel: 'Today' }} />

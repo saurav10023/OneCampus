@@ -8,13 +8,15 @@ import BrandLogo from '@/components/BrandLogo';
 export const FadeIn = ({ delay = 0, children, style }) => {
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.timing(v, {
+    const anim = Animated.timing(v, {
       toValue: 1,
       duration: 240,
       delay,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
-    }).start();
+    });
+    anim.start();
+    return () => anim.stop();
   }, [v, delay]);
   return (
     <Animated.View

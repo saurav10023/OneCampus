@@ -79,14 +79,21 @@ const Navbar = ({ context }) => {
     setOpen(true);
     animate(1);
   };
-  const closeMenu = useCallback(() => animate(0, ({ finished }) => finished && setOpen(false)), [animate]);
+  const closeMenu = useCallback(() => {
+    animate(0, () => setOpen(false));
+  }, [animate]);
 
+  const prevPathRef = useRef(pathname);
   useEffect(() => {
-    if (open) closeMenu();
-  }, [pathname]);
+    if (prevPathRef.current !== pathname) {
+      prevPathRef.current = pathname;
+      if (open) closeMenu();
+    }
+  }, [pathname, open, closeMenu]);
 
   const go = (to) => {
-    closeMenu();
+    setOpen(false);
+    progress.setValue(0);
     navigate(to);
   };
 

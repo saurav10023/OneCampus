@@ -119,14 +119,25 @@ export function RouterSync({ children }) {
       return;
     }
     if (typeof to === 'number') {
-      if (to < 0 && navigationRef.canGoBack()) navigationRef.goBack();
+      if (to < 0) {
+        if (navigationRef.canGoBack()) navigationRef.goBack();
+        else navigationRef.navigate('Home');
+      }
       return;
     }
 
     const target = resolveRouteTarget(to, options);
     const params = target.isTab ? { screen: target.screen, params: target.params } : target.params;
-    if (options.replace) navigationRef.dispatch(StackActions.replace(target.name, params));
-    else navigationRef.navigate(target.name, params);
+    const rootState = navigationRef.getRootState();
+    const topRouteName = rootState?.routes?.[rootState.index ?? rootState.routes.length - 1]?.name;
+
+    // Never replace MainTabs with itself when redirecting between tabs (e.g. ActiveSetupRoute -> /setups),
+    // which would needlessly unmount and reset the entire bottom-tab navigator.
+    if (options.replace && !(target.name === 'MainTabs' && topRouteName === 'MainTabs')) {
+      navigationRef.dispatch(StackActions.replace(target.name, params));
+    } else {
+      navigationRef.navigate(target.name, params);
+    }
   }, []);
 
   const syncFromNav = useCallback(() => {
