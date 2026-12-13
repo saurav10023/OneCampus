@@ -8,7 +8,8 @@
     "lint": "eslint .",
     "start": "react-native start",
     "test": "jest",
-    "dev": "adb reverse tcp:8081 tcp:8081 && react-native start"
+    "dev": "adb reverse tcp:8081 tcp:8081 && react-native start",
+    "doctor": "node scripts/check-setup.js"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^3.1.1",

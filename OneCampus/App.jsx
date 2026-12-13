@@ -15,7 +15,7 @@ const AppShell = () => {
         backgroundColor={colors.page}
       />
       <AuthProvider>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, backgroundColor: colors.page }}>
           <SrcApp />
           <AppLaunchLoader />
         </View>

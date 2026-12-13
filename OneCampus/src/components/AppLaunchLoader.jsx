@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Modal, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { AuthContext } from '@/context/AuthContext';
 import BrandLogo from '@/components/BrandLogo';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -7,7 +7,7 @@ import { useThemeTokens } from '@/styles/darkTheme';
 /* ---------- theme (same language as Setups) ---------- */
 
 const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
+const LINE = 'rgba(255,255,255,0.12)';
 const SOLID = '#F4F4F5';
 
 const RING = 132;
@@ -23,9 +23,9 @@ const rise = (value, distance = 10) => ({
 
 /**
  * Full-screen startup splash shown over the root navigator while the session
- * is restored: the app mark inside a thin orbiting arc.
+ * is restored: the centered app mark inside a thin orbiting arc over a solid background.
  */
-const AppLaunchLoader = ({ minDuration = 2000, maxDuration = 2600, onFinish }) => {
+const AppLaunchLoader = ({ minDuration = 2100, maxDuration = 2400, onFinish }) => {
   const { colors, dark } = useThemeTokens();
   const { width } = useWindowDimensions();
   const auth = useContext(AuthContext);
@@ -64,20 +64,20 @@ const AppLaunchLoader = ({ minDuration = 2000, maxDuration = 2600, onFinish }) =
   useEffect(() => {
     let alive = true;
     const appear = (value, delay) =>
-      Animated.timing(value, { toValue: 1, delay, duration: 520, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+      Animated.timing(value, { toValue: 1, delay, duration: 500, easing: Easing.out(Easing.cubic), useNativeDriver: true });
 
-    const enter = Animated.parallel([appear(mark, 0), appear(name, 140), appear(foot, 260)]);
-    // Stops at 85% until the app is actually ready.
+    const enter = Animated.parallel([appear(mark, 0), appear(name, 120), appear(foot, 220)]);
+    // Fills smoothly to 88% over the launch window, then completes on ready.
     const fill = Animated.timing(progress, {
-      toValue: 0.85, duration: minDuration, easing: Easing.bezier(0.3, 0.6, 0.3, 1), useNativeDriver: true,
+      toValue: 0.88, duration: minDuration, easing: Easing.bezier(0.25, 0.8, 0.25, 1), useNativeDriver: true,
     });
     const orbit = Animated.loop(
-      Animated.timing(spin, { toValue: 1, duration: 1100, easing: Easing.linear, useNativeDriver: true })
+      Animated.timing(spin, { toValue: 1, duration: 1050, easing: Easing.linear, useNativeDriver: true })
     );
     const halo = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 1000, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0, duration: 1000, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 1100, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
       ])
     );
 
@@ -114,7 +114,7 @@ const AppLaunchLoader = ({ minDuration = 2000, maxDuration = 2600, onFinish }) =
       onFinishRef.current?.();
     };
     exitAnimRef.current = Animated.sequence([
-      Animated.timing(progress, { toValue: 1, duration: 220, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(progress, { toValue: 1, duration: 240, easing: Easing.out(Easing.quad), useNativeDriver: true }),
       Animated.timing(exit, { toValue: 1, duration: 360, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
     ]);
     // Fallback in case the animation callback never fires.
@@ -126,90 +126,111 @@ const AppLaunchLoader = ({ minDuration = 2000, maxDuration = 2600, onFinish }) =
 
   const accent = dark ? SOLID : colors.accent;
   const hair = dark ? LINE : colors.line;
-  const barWidth = Math.min(width * 0.42, 180);
+  const barWidth = Math.min(width * 0.46, 192);
   const status = authLoading ? 'Restoring your session' : hasUser ? 'Welcome back' : 'Getting things ready';
 
   return (
-    <Animated.View
-      pointerEvents={exiting ? 'none' : 'auto'}
-      accessibilityRole="progressbar"
-      accessibilityLabel={`Starting BitAttend. ${status}`}
-      style={[
-        styles.overlay,
-        { backgroundColor: colors.page, opacity: exit.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) },
-      ]}
+    <Modal
+      visible
+      transparent
+      presentationStyle="overFullScreen"
+      statusBarTranslucent
+      navigationBarTranslucent
+      hardwareAccelerated
+      animationType="none"
+      onRequestClose={() => {}}
     >
       <Animated.View
-        style={[styles.center, { transform: [{ scale: exit.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) }] }]}
+        pointerEvents={exiting ? 'none' : 'auto'}
+        accessibilityRole="progressbar"
+        accessibilityLabel={`Starting BitAttend. ${status}`}
+        style={[
+          styles.overlay,
+          { backgroundColor: colors.page, opacity: exit.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) },
+        ]}
       >
         <Animated.View
-          style={[
-            styles.stage,
-            { opacity: mark, transform: [{ scale: mark.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] }) }] },
-          ]}
+          style={[styles.center, { transform: [{ scale: exit.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] }) }] }]}
         >
           <Animated.View
-            pointerEvents="none"
             style={[
-              styles.halo,
-              {
-                backgroundColor: accent,
-                opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.025, 0.06] }),
-                transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] }) }],
-              },
-            ]}
-          />
-          <View style={[styles.ring, { borderColor: hair }]} />
-          <Animated.View
-            style={[styles.ring, styles.arc, { borderTopColor: accent, transform: [{ rotate: turn(spin) }] }]}
-          />
-          <View
-            style={[
-              styles.disc,
-              {
-                backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
-                borderColor: hair,
-              },
-              dark && { borderTopColor: 'rgba(255,255,255,0.20)' },
+              styles.stage,
+              { opacity: mark, transform: [{ scale: mark.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] }) }] },
             ]}
           >
-            <BrandLogo size={60} radius={18} border={false} />
-          </View>
-        </Animated.View>
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.halo,
+                {
+                  backgroundColor: accent,
+                  opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.05, 0.13] }),
+                  transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1.14] }) }],
+                },
+              ]}
+            />
+            <View style={[styles.ring, { borderColor: hair }]} />
+            <Animated.View
+              style={[
+                styles.ring,
+                styles.arc,
+                {
+                  borderTopColor: accent,
+                  borderRightColor: dark ? 'rgba(244,244,245,0.24)' : 'rgba(79,70,229,0.20)',
+                  transform: [{ rotate: turn(spin) }],
+                },
+              ]}
+            />
+            <View
+              style={[
+                styles.disc,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: hair,
+                },
+                dark && { borderTopColor: 'rgba(255,255,255,0.22)' },
+              ]}
+            >
+              <BrandLogo size={60} radius={18} border={false} />
+            </View>
+          </Animated.View>
 
-        <Animated.View style={[styles.titles, rise(name)]}>
-          <Text style={[styles.name, { color: colors.ink }]}>BitAttend</Text>
-          <Text style={[styles.tagline, { color: colors.muted }]}>Classes, attendance and CR updates</Text>
+          <Animated.View style={[styles.titles, rise(name)]}>
+            <Text style={[styles.name, { color: colors.ink }]}>BitAttend</Text>
+            <Text style={[styles.tagline, { color: colors.muted }]}>Classes, attendance and CR updates</Text>
+          </Animated.View>
+
+          <Animated.View style={[styles.progressWrap, rise(foot)]}>
+            <View style={[styles.track, { width: barWidth, backgroundColor: dark ? LINE : colors.line }]}>
+              <Animated.View
+                style={[
+                  styles.fill,
+                  {
+                    backgroundColor: accent,
+                    transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-barWidth, 0] }) }],
+                  },
+                ]}
+              />
+            </View>
+            <Text style={[styles.status, { color: colors.muted }]}>{status}</Text>
+          </Animated.View>
         </Animated.View>
       </Animated.View>
-
-      <Animated.View style={[styles.footer, rise(foot)]}>
-        <View style={[styles.track, { width: barWidth, backgroundColor: dark ? LINE : colors.line }]}>
-          <Animated.View
-            style={[
-              styles.fill,
-              {
-                backgroundColor: accent,
-                transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-barWidth, 0] }) }],
-              },
-            ]}
-          />
-        </View>
-        <Text style={[styles.status, { color: colors.muted }]}>{status}</Text>
-      </Animated.View>
-    </Animated.View>
+    </Modal>
   );
 };
 
 const styles = StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFillObject,
+    flex: 1,
     zIndex: 999,
     elevation: 999,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 24,
   },
-  center: { alignItems: 'center', gap: 24, paddingHorizontal: 24 },
+  center: { alignItems: 'center', justifyContent: 'center', gap: 22 },
   stage: { width: RING, height: RING, alignItems: 'center', justifyContent: 'center' },
   halo: { position: 'absolute', width: 176, height: 176, borderRadius: 88 },
   ring: { position: 'absolute', width: RING, height: RING, borderRadius: RING / 2, borderWidth: 2 },
@@ -225,7 +246,7 @@ const styles = StyleSheet.create({
   titles: { alignItems: 'center', gap: 6 },
   name: { fontSize: 28, fontWeight: '800', letterSpacing: -0.8 },
   tagline: { fontSize: 12.5, lineHeight: 18, textAlign: 'center' },
-  footer: { position: 'absolute', bottom: 56, alignItems: 'center', gap: 12 },
+  progressWrap: { alignItems: 'center', gap: 10, marginTop: 4 },
   track: { height: 3, borderRadius: 2, overflow: 'hidden' },
   fill: { width: '100%', height: '100%', borderRadius: 2 },
   status: { fontSize: 11.5, fontWeight: '700', letterSpacing: 0.2 },
