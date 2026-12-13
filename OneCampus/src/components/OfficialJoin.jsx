@@ -341,9 +341,9 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
             You will stop receiving updates from your CR. The subjects and classes already added to your setup will stay, and you can edit them
             yourself. Your semester dates stay as they are.
           </Text>
-          <View style={styles.row}>
-            <Btn label="Stay" disabled={busy === 'leave'} onPress={() => setLeaveOpen(false)} style={styles.flex} />
-            <Btn solid color={colors.badSolid} label="Leave" loading={busy === 'leave'} onPress={doLeave} style={styles.flex} />
+          <View style={styles.actionRow}>
+            <Btn label="Stay" disabled={busy === 'leave'} onPress={() => setLeaveOpen(false)} style={styles.actionFlex} />
+            <Btn solid color={colors.badSolid} label="Leave" loading={busy === 'leave'} onPress={doLeave} style={styles.actionFlex} />
           </View>
         </View>
       </Modal>
@@ -352,22 +352,24 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
 };
 
 const styles = StyleSheet.create({
-  root: { gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  root: { gap: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  actionFlex: { flex: 1, minWidth: 110 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   flex: { flex: 1, minWidth: 0 },
   card: { borderRadius: 14, overflow: 'hidden' },
-  pad: { padding: 10, gap: 8 },
-  box: { borderRadius: 12, padding: 9, gap: 3 },
-  icon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 13, fontWeight: '700' },
-  meta: { fontSize: 11.5, lineHeight: 16 },
+  pad: { padding: 12, gap: 10 },
+  box: { borderRadius: 12, padding: 10, gap: 4 },
+  icon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 14, fontWeight: '700', lineHeight: 19 },
+  meta: { fontSize: 12.5, lineHeight: 18 },
   center: { textAlign: 'center' },
   strike: { textDecorationLine: 'line-through' },
-  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  details: { borderTopWidth: StyleSheet.hairlineWidth, padding: 10, gap: 8 },
-  chip: { minHeight: 36, paddingHorizontal: 13, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  primary: { height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  details: { borderTopWidth: StyleSheet.hairlineWidth, padding: 12, gap: 10 },
+  chip: { minHeight: 40, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  primary: { minHeight: 48, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   off: { opacity: 0.45 },
 });
 

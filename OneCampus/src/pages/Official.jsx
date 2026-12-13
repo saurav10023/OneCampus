@@ -70,7 +70,7 @@ const UpdateRow = ({ u, run, busy, setupId, confirm, setConfirm }) => {
       {confirming ? (
         <View style={[styles.item, tint(colors.warnSolid, dark)]}>
           {confirm.errors.map((x) => <Text key={x} style={[styles.meta, { color: colors.warnFg }]}>{x}</Text>)}
-          <View style={styles.row}>
+          <View style={styles.actionRow}>
             <Btn solid label="Accept anyway" loading={busy === `a${key}`}
               onPress={() => run(`a${key}`, () => accept({ confirm: true, confirmOverlap: true }), { ok: 'Change accepted.' })} />
             <Btn label="Cancel" onPress={() => setConfirm(null)} />
@@ -79,7 +79,7 @@ const UpdateRow = ({ u, run, busy, setupId, confirm, setConfirm }) => {
       ) : null}
 
       {!confirming && pending ? (
-        <View style={styles.row}>
+        <View style={styles.actionRow}>
           <Btn solid label="Accept" loading={busy === `a${key}`} onPress={() => run(`a${key}`, () => accept(), { ok: 'Change accepted.' })} />
           <Btn label="Dismiss" loading={busy === `d${key}`}
             onPress={() => run(`d${key}`, () => officialApi.dismiss(setupId, key), { ok: 'Change dismissed.' })} />
@@ -104,7 +104,7 @@ const Inbox = ({ updates, setupId, run, busy }) => {
 
   return (
     <Panel>
-      <View style={styles.row}>
+      <View style={styles.actionRow}>
         <Text style={[styles.head, styles.flex, { color: colors.ink }]}>Updates</Text>
         {unread > 0 ? (
           <Btn icon={CheckCheck} label="Mark all read" loading={busy === 'readall'}
@@ -114,10 +114,11 @@ const Inbox = ({ updates, setupId, run, busy }) => {
       <View style={[styles.tabs, surface(colors, dark)]}>
         {TABS.map(([k, label, match]) => {
           const on = tab === k;
+          const fg = on ? (dark ? '#111113' : '#FFFFFF') : colors.body;
           return (
             <Pressable key={k} onPress={() => setTab(k)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-              style={[styles.tab, on && (dark ? tint(colors.accent, true) : { backgroundColor: colors.accent })]}>
-              <Text style={[styles.tabText, { color: on ? (dark ? colors.ink : '#FFFFFF') : colors.body }]}>
+              style={[styles.tab, on && { backgroundColor: dark ? '#F4F4F5' : colors.accent }]}>
+              <Text style={[styles.tabText, { color: fg }]}>
                 {label} {updates.filter(match).length}
               </Text>
             </Pressable>
@@ -246,14 +247,14 @@ const Official = () => {
                 <Text style={[styles.meta, { color: colors.warnFg }]}>
                   Leave this schedule? Your setup, classes and attendance stay, but you'll stop receiving changes from your CR.
                 </Text>
-                <View style={styles.row}>
+                <View style={styles.actionRow}>
                   <Btn solid color={colors.badSolid} label="Leave schedule" loading={busy === 'leave'} onPress={leave} />
                   <Btn label="Stay" onPress={() => setLeaving(false)} />
                 </View>
               </View>
             ) : (
-              <View style={styles.row}>
-                <Btn icon={RefreshCw} label="Sync now" color={colors.accent} loading={busy === 'sync'} onPress={sync} style={styles.flex} />
+              <View style={styles.actionRow}>
+                <Btn icon={RefreshCw} label="Sync now" color={colors.accent} loading={busy === 'sync'} onPress={sync} style={styles.actionFlex} />
                 <Btn label="Leave" onPress={() => setLeaving(true)} />
               </View>
             )}
@@ -295,9 +296,9 @@ const Official = () => {
                       const kind = o.kind ?? o.targetKind;
                       const oid = o.targetId ?? o.id ?? o._id;
                       return (
-                        <View key={`${kind}${oid}`} style={[styles.item, styles.row, surface(colors, dark)]}>
-                          <View style={styles.flex}>
-                            <Text style={[styles.name, ink]} numberOfLines={1}>{itemLabel(o) || humanize(kind || 'item')}</Text>
+                        <View key={`${kind}${oid}`} style={[styles.item, styles.actionRow, surface(colors, dark)]}>
+                          <View style={[styles.flex, styles.optOutInfo]}>
+                            <Text style={[styles.name, ink]}>{itemLabel(o) || humanize(kind || 'item')}</Text>
                             <Text style={[styles.meta, muted]}>{humanize(kind || 'item')}</Text>
                           </View>
                           <Btn icon={RotateCcw} label="Restore" loading={busy === `o${oid}`}
@@ -318,23 +319,26 @@ const Official = () => {
 };
 
 const styles = StyleSheet.create({
-  page: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 },
+  page: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  actionFlex: { flex: 1, minWidth: 130 },
+  optOutInfo: { minWidth: 160 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   flex: { flex: 1, minWidth: 0 },
   start: { alignSelf: 'flex-start' },
   center: { textAlign: 'center' },
-  none: { textAlign: 'center', paddingVertical: 14 },
-  title: { fontSize: 17, fontWeight: '800', letterSpacing: -0.4 },
-  head: { fontSize: 14, fontWeight: '700' },
-  name: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
-  meta: { fontSize: 11.5, lineHeight: 16 },
-  iconBtn: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  item: { borderRadius: 12, padding: 9, gap: 6, overflow: 'hidden' },
+  none: { textAlign: 'center', paddingVertical: 16 },
+  title: { fontSize: 18, fontWeight: '800', letterSpacing: -0.4 },
+  head: { fontSize: 15, fontWeight: '700' },
+  name: { fontSize: 14, fontWeight: '700', lineHeight: 20 },
+  meta: { fontSize: 12.5, lineHeight: 18 },
+  iconBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  item: { borderRadius: 12, padding: 11, gap: 8, overflow: 'hidden' },
   edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
-  tabs: { flexDirection: 'row', gap: 3, padding: 3, borderRadius: 14 },
-  tab: { flex: 1, height: 30, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  tabText: { fontSize: 12, fontWeight: '700' },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, padding: 4, borderRadius: 14 },
+  tab: { flex: 1, minWidth: 88, minHeight: 38, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  tabText: { fontSize: 13, fontWeight: '700' },
 });
 
 export default Official;
