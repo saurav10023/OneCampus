@@ -1,25 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useOutletContext } from "react-router-dom";
 import {
-  AlertCircle,
-  CalendarDays,
-  CalendarRange,
-  ChevronLeft,
-  ChevronRight,
-  ClipboardList,
-  Clock,
-  Filter,
-  GraduationCap,
-  List,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Search,
-  Sparkles,
-  Sun,
-  Trash2,
-  ZoomIn,
-  ZoomOut,
+  AlertCircle, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight,
+  ClipboardList, Clock, GraduationCap, List, Pencil, Plus, RefreshCw, Sparkles,
+  Sun, Trash2, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { attendanceApi, errMsg, eventsApi, extraApi, occurrencesApi, toDateInput } from "../api/endpoints";
 import { normAttendance, normOcc } from "../api/home";
@@ -62,15 +46,6 @@ const VIEWS = [
   { key: "day", label: "Day", icon: Clock },
   { key: "agenda", label: "Agenda", icon: List },
   { key: "year", label: "Year", icon: Sparkles },
-];
-
-const FILTERS = [
-  { key: "all", label: "All" },
-  { key: "unmarked", label: "Unmarked" },
-  { key: "holiday", label: "Holidays" },
-  { key: "exam", label: "Exams" },
-  { key: "quiz", label: "Quizzes" },
-  { key: "other", label: "Events" },
 ];
 
 const occList = (res) => {
@@ -125,9 +100,7 @@ export default function Calendar() {
   }));
   const [selected, setSelected] = useState(initialDate);
   const [view, setView] = useState("month");
-  const [zoom, setZoom] = useState(1); // 0.8 | 1 | 1.25 | 1.5
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [zoom, setZoom] = useState(1);
 
   const [occsByDate, setOccsByDate] = useState({});
   const [events, setEvents] = useState([]);
@@ -140,12 +113,10 @@ export default function Calendar() {
 
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
   const [dayModalOpen, setDayModalOpen] = useState(false);
-  const [eventModal, setEventModal] = useState(null); // null | { mode: "new"|"edit", id?, title, type, startDate, endDate, affectsClasses }
+  const [eventModal, setEventModal] = useState(null);
   const [eventBusy, setEventBusy] = useState(false);
   const [eventErr, setEventErr] = useState("");
   const [overrideTarget, setOverrideTarget] = useState(null);
-
-  const searchRef = useRef(null);
 
   useEffect(() => {
     if (focusDate && /^\d{4}-\d{2}-\d{2}$/.test(focusDate)) {
@@ -153,17 +124,6 @@ export default function Calendar() {
       setCursor({ y: Number(focusDate.slice(0, 4)), m: Number(focusDate.slice(5, 7)) - 1 });
     }
   }, [focusDate]);
-
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) {
-        e.preventDefault();
-        searchRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   const cells = useMemo(() => gridFor(cursor.y, cursor.m), [cursor.y, cursor.m]);
 
@@ -220,28 +180,11 @@ export default function Calendar() {
     return m;
   }, [att]);
 
-  const q = query.trim().toLowerCase();
-
   const eventsForDay = useCallback(
-    (iso) =>
-      events.filter((e) => {
-        if (e.start > iso || e.end < iso) return false;
-        if (filter !== "all" && filter !== "unmarked" && e.type !== filter) return false;
-        if (q && !e.title.toLowerCase().includes(q) && !e.type.toLowerCase().includes(q)) return false;
-        return true;
-      }),
-    [events, filter, q]
+    (iso) => events.filter((e) => e.start <= iso && e.end >= iso),
+    [events]
   );
-
-  const classesForDay = useCallback(
-    (iso) =>
-      (occsByDate[iso] || []).filter((c) => {
-        if (filter === "unmarked" && !(c.status === "pending" && !c.lock?.locked)) return false;
-        if (q && !c.name.toLowerCase().includes(q) && !(c.code || "").toLowerCase().includes(q)) return false;
-        return true;
-      }),
-    [filter, occsByDate, q]
-  );
+  const classesForDay = useCallback((iso) => occsByDate[iso] || [], [occsByDate]);
 
   // Month stats
   const monthPrefix = monthKey(cursor.y, cursor.m);
@@ -269,10 +212,9 @@ export default function Calendar() {
     () =>
       events
         .filter((e) => e.end >= today)
-        .filter((e) => !q || e.title.toLowerCase().includes(q))
         .sort((a, b) => a.start.localeCompare(b.start))
         .slice(0, 6),
-    [events, q, today]
+    [events, today]
   );
 
   const weekDates = useMemo(() => {
@@ -304,14 +246,7 @@ export default function Calendar() {
 
   const openNewEvent = (start = selected) => {
     setEventErr("");
-    setEventModal({
-      mode: "new",
-      title: "",
-      type: "holiday",
-      startDate: start,
-      endDate: start,
-      affectsClasses: true,
-    });
+    setEventModal({ mode: "new", title: "", type: "holiday", startDate: start, endDate: start, affectsClasses: true });
   };
 
   const saveEvent = async (e) => {
@@ -365,12 +300,8 @@ export default function Calendar() {
   const shiftNav = (dir) => {
     if (view === "month" || view === "agenda") {
       setCursor((c) => shiftMonth(c.y, c.m, dir));
-    } else if (view === "week") {
-      const next = addDays(selected, dir * 7);
-      setSelected(next);
-      setCursor({ y: Number(next.slice(0, 4)), m: Number(next.slice(5, 7)) - 1 });
-    } else if (view === "day") {
-      const next = addDays(selected, dir);
+    } else if (view === "week" || view === "day") {
+      const next = addDays(selected, view === "week" ? dir * 7 : dir);
       setSelected(next);
       setCursor({ y: Number(next.slice(0, 4)), m: Number(next.slice(5, 7)) - 1 });
     } else if (view === "year") {
@@ -391,7 +322,7 @@ export default function Calendar() {
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="text-[11.5px] font-bold uppercase tracking-wider text-[color:var(--accent-soft)]">
+          <p className="text-[12px] font-semibold text-[color:var(--accent-soft)]">
             {selected === today ? "Today" : at(F_WEEKDAY, selected)}
           </p>
           <h3 className="text-[19px] font-bold text-[color:var(--ink)]">{at(F_LONG, selected)}</h3>
@@ -401,7 +332,6 @@ export default function Calendar() {
         </Button>
       </div>
 
-      {/* Events for selected day */}
       {dayEvents.length > 0 && (
         <div className="space-y-2">
           {dayEvents.map((ev) => {
@@ -416,11 +346,7 @@ export default function Calendar() {
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     {ev.draft && (
-                      <button
-                        type="button"
-                        onClick={() => confirmDraft(ev.id)}
-                        className="h-6 px-2 rounded-lg bg-[color:var(--accent)] text-white text-[11px] font-semibold"
-                      >
+                      <button type="button" onClick={() => confirmDraft(ev.id)} className="h-6 px-2 rounded-lg bg-[color:var(--accent)] text-white text-[11px] font-semibold">
                         Confirm
                       </button>
                     )}
@@ -429,27 +355,14 @@ export default function Calendar() {
                         <button
                           type="button"
                           onClick={() =>
-                            setEventModal({
-                              mode: "edit",
-                              id: ev.id,
-                              title: ev.title,
-                              type: ev.type,
-                              startDate: ev.start,
-                              endDate: ev.end,
-                              affectsClasses: ev.affectsClasses,
-                            })
+                            setEventModal({ mode: "edit", id: ev.id, title: ev.title, type: ev.type, startDate: ev.start, endDate: ev.end, affectsClasses: ev.affectsClasses })
                           }
                           aria-label="Edit event"
                           className="w-7 h-7 rounded-lg hover:bg-black/10 flex items-center justify-center"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteEvent(ev.id)}
-                          aria-label="Delete event"
-                          className="w-7 h-7 rounded-lg hover:bg-black/10 flex items-center justify-center"
-                        >
+                        <button type="button" onClick={() => deleteEvent(ev.id)} aria-label="Delete event" className="w-7 h-7 rounded-lg hover:bg-black/10 flex items-center justify-center">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </>
@@ -466,15 +379,12 @@ export default function Calendar() {
         </div>
       )}
 
-      {/* Classes for selected day */}
       <div className="space-y-2.5">
-        <p className="text-[12px] font-bold uppercase tracking-wider text-[color:var(--muted)]">
-          Classes ({dayClasses.length})
-        </p>
+        <p className="text-[13px] font-semibold text-[color:var(--muted)]">Classes ({dayClasses.length})</p>
         {dayClasses.length === 0 ? (
           <div className="rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] p-5 text-center">
-            <p className="text-[13.5px] font-semibold text-[color:var(--ink)]">No classes matching filter</p>
-            <p className="text-[12px] text-[color:var(--muted)] mt-0.5">Select another date or clear active filters.</p>
+            <p className="text-[13.5px] font-semibold text-[color:var(--ink)]">No classes on this day</p>
+            <p className="text-[12px] text-[color:var(--muted)] mt-0.5">Pick another date to see its classes.</p>
           </div>
         ) : (
           dayClasses.map((c) => {
@@ -489,12 +399,7 @@ export default function Calendar() {
                     ERP-matched subject — manual backfill may shift your extra-class offset.
                   </p>
                 )}
-                <AttendanceClassRow
-                  c={c}
-                  advice={adv}
-                  busy={busyId === c.id}
-                  onMark={handleMark}
-                />
+                <AttendanceClassRow c={c} advice={adv} busy={busyId === c.id} onMark={handleMark} />
               </div>
             );
           })
@@ -508,6 +413,12 @@ export default function Calendar() {
     ? adviceOf(overrideSubject, target, overrideTarget?.c?.attendanceUnits || 1)
     : null;
   const overrideProj = overrideAdvice && overrideTarget?.c ? projectAttendance(overrideAdvice, overrideTarget.c) : null;
+
+  // PART 2 (return statement) goes here
+    const arrowCls =
+    "w-10 h-10 shrink-0 rounded-full border border-[color:var(--line)] bg-[color:var(--inset)] text-[color:var(--ink)] flex items-center justify-center hover:bg-[color:var(--hover)] active:scale-95 transition";
+  const zoomCls =
+    "w-8 h-8 rounded-full flex items-center justify-center text-[color:var(--muted)] hover:text-[color:var(--ink)] disabled:opacity-35";
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-4">
@@ -531,179 +442,88 @@ export default function Calendar() {
       {error && <Alert type="error">{error}</Alert>}
       {note && <Alert type="error">{note}</Alert>}
 
-      {/* Controls Bar: Views, Search, Zoom, Date Jump */}
+      {/* View selector + month navigator */}
       <Card className="p-3.5 sm:p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* View tabs */}
-          <div className="flex items-center gap-1 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-1 overflow-x-auto max-w-full oc-noscroll">
-            {VIEWS.map((v) => {
-              const ViewIcon = v.icon;
-              const on = view === v.key;
-              return (
-                <button
-                  key={v.key}
-                  type="button"
-                  onClick={() => setView(v.key)}
-                  className={cx(
-                    "inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-semibold whitespace-nowrap transition-all",
-                    on
-                      ? "bg-[color:var(--surface)] text-[color:var(--ink)] sh-card border border-[color:var(--line)]"
-                      : "text-[color:var(--muted)] hover:text-[color:var(--ink)]"
-                  )}
-                >
-                  <ViewIcon className="w-3.5 h-3.5" />
-                  <span>{v.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Search & Zoom */}
-          <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
-            <div className="relative flex-1 sm:w-52 min-w-[150px]">
-              <Search className="w-3.5 h-3.5 text-[color:var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                ref={searchRef}
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search (press /)"
-                aria-label="Search classes and events"
-                className="w-full h-9 pl-8 pr-3 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[13px] text-[color:var(--ink)] placeholder:text-[color:var(--faint)] focus:outline-none focus:border-[color:var(--ring)]"
-              />
-            </div>
-
-            <div className="inline-flex items-center rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-0.5">
+        <div className="flex items-center gap-1 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-1 overflow-x-auto w-fit max-w-full oc-noscroll">
+          {VIEWS.map((v) => {
+            const ViewIcon = v.icon;
+            const on = view === v.key;
+            return (
               <button
+                key={v.key}
                 type="button"
-                onClick={() => setZoom((z) => Math.max(0.8, Math.round((z - 0.15) * 100) / 100))}
-                aria-label="Zoom out"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-[color:var(--muted)] hover:text-[color:var(--ink)]"
+                onClick={() => setView(v.key)}
+                className={cx(
+                  "inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-semibold whitespace-nowrap transition-all",
+                  on
+                    ? "bg-[color:var(--surface)] text-[color:var(--ink)] sh-card border border-[color:var(--line)]"
+                    : "text-[color:var(--muted)] hover:text-[color:var(--ink)]"
+                )}
               >
-                <ZoomOut className="w-3.5 h-3.5" />
+                <ViewIcon className="w-3.5 h-3.5" />
+                <span>{v.label}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setZoom(1)}
-                title="Reset zoom"
-                className="px-2 text-[11.5px] font-bold text-[color:var(--ink)] tabular-nums"
-              >
-                {Math.round(zoom * 100)}%
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.min(1.5, Math.round((z + 0.15) * 100) / 100))}
-                aria-label="Zoom in"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-[color:var(--muted)] hover:text-[color:var(--ink)]"
-              >
-                <ZoomIn className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
+            );
+          })}
         </div>
 
-        {/* Navigation + Filter Legend */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[color:var(--line-soft)]">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => shiftNav(-1)}
-              aria-label="Previous"
-              className="w-9 h-9 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] flex items-center justify-center hover:bg-[color:var(--hover)]"
-            >
-              <ChevronLeft className="w-4 h-4" />
+        <div className="grid grid-cols-2 sm:grid-cols-[1fr_auto_1fr] items-center gap-3 pt-3 border-t border-[color:var(--line-soft)]">
+          <div className="col-span-2 sm:col-span-1 sm:col-start-2 sm:row-start-1 flex items-center justify-between sm:justify-center gap-2">
+            <button type="button" onClick={() => shiftNav(-1)} aria-label="Previous" className={arrowCls}>
+              <ChevronLeft className="w-5 h-5" />
             </button>
             <button
               type="button"
               onClick={() => setMonthPickerOpen(true)}
-              className="h-9 px-3.5 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[14px] font-bold text-[color:var(--ink)] hover:bg-[color:var(--hover)]"
+              className="min-w-[210px] h-11 px-3 rounded-xl inline-flex items-center justify-center gap-2 hover:bg-[color:var(--hover)]"
             >
-              {view === "year" ? cursor.y : at(F_MONTH, `${monthKey(cursor.y, cursor.m)}-01`)}
+              <span aria-live="polite" className="text-[20px] sm:text-[22px] font-bold tracking-tight text-[color:var(--ink)] tabular-nums">
+                {view === "year" ? cursor.y : at(F_MONTH, `${monthKey(cursor.y, cursor.m)}-01`)}
+              </span>
+              <ChevronDown className="w-4 h-4 text-[color:var(--muted)]" />
             </button>
-            <button
-              type="button"
-              onClick={() => shiftNav(1)}
-              aria-label="Next"
-              className="w-9 h-9 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] flex items-center justify-center hover:bg-[color:var(--hover)]"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => selectDate(today)}
-              className="h-9 px-3 rounded-xl bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] text-[12.5px] font-semibold text-[color:var(--brand-fg)]"
-            >
-              Today
+            <button type="button" onClick={() => shiftNav(1)} aria-label="Next" className={arrowCls}>
+              <ChevronRight className="w-5 h-5" />
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Filter className="w-3.5 h-3.5 text-[color:var(--muted)] mr-0.5 hidden sm:inline" />
-            {FILTERS.map((f) => {
-              const on = filter === f.key;
-              return (
-                <button
-                  key={f.key}
-                  type="button"
-                  onClick={() => setFilter(f.key)}
-                  className={cx(
-                    "h-7 px-2.5 rounded-full border text-[11.5px] font-semibold transition-colors",
-                    on
-                      ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
-                      : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--body)] hover:text-[color:var(--ink)]"
-                  )}
-                >
-                  {f.label}
-                </button>
-              );
-            })}
-          </div>
+          <button
+            type="button"
+            onClick={() => selectDate(today)}
+            className="justify-self-start sm:col-start-1 sm:row-start-1 h-9 px-4 rounded-full bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] text-[13px] font-semibold text-[color:var(--brand-fg)]"
+          >
+            Today
+          </button>
+
+          {(view === "month" || view === "week") && (
+            <div className="justify-self-end sm:col-start-3 sm:row-start-1 inline-flex items-center rounded-full bg-[color:var(--inset)] border border-[color:var(--line)] p-0.5">
+              <button type="button" aria-label="Zoom out" disabled={zoom <= 0.8} className={zoomCls}
+                onClick={() => setZoom((z) => Math.max(0.8, Math.round((z - 0.15) * 100) / 100))}>
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button type="button" title="Reset zoom" onClick={() => setZoom(1)} className="px-2 text-[11.5px] font-bold text-[color:var(--ink)] tabular-nums">
+                {Math.round(zoom * 100)}%
+              </button>
+              <button type="button" aria-label="Zoom in" disabled={zoom >= 1.5} className={zoomCls}
+                onClick={() => setZoom((z) => Math.min(1.5, Math.round((z + 0.15) * 100) / 100))}>
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       </Card>
 
-      {/* Month Stats Tiles */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-        <Card className="p-3.5">
-          <p className="text-[11.5px] font-semibold text-[color:var(--muted)] uppercase tracking-wider">Present (month)</p>
-          <p className="text-[22px] font-bold text-[color:var(--ok-fg)] tabular-nums mt-0.5">{stats.present}</p>
-        </Card>
-        <Card className="p-3.5">
-          <p className="text-[11.5px] font-semibold text-[color:var(--muted)] uppercase tracking-wider">Absent (month)</p>
-          <p className="text-[22px] font-bold text-[color:var(--bad-fg)] tabular-nums mt-0.5">{stats.absent}</p>
-        </Card>
-        <Card
-          onClick={() => stats.oldestUnmarked && selectDate(stats.oldestUnmarked, true)}
-          className={cx("p-3.5", stats.oldestUnmarked && "cursor-pointer hover:border-[color:var(--warn-line)]")}
-        >
-          <p className="text-[11.5px] font-semibold text-[color:var(--muted)] uppercase tracking-wider">To mark</p>
-          <div className="flex items-baseline justify-between gap-2 mt-0.5">
-            <p className={cx("text-[22px] font-bold tabular-nums", stats.unmarked > 0 ? "text-[color:var(--warn-fg)]" : "text-[color:var(--ink)]")}>
-              {stats.unmarked}
-            </p>
-            {stats.oldestUnmarked && (
-              <span className="text-[11px] font-semibold text-[color:var(--accent-soft)]">Jump →</span>
-            )}
-          </div>
-        </Card>
-        <Card className="p-3.5">
-          <p className="text-[11.5px] font-semibold text-[color:var(--muted)] uppercase tracking-wider">Events</p>
-          <p className="text-[22px] font-bold text-[color:var(--ink)] tabular-nums mt-0.5">{stats.monthEvents}</p>
-        </Card>
-      </div>
 
       {loading && Object.keys(occsByDate).length === 0 ? (
         <SkeletonCards count={2} cols="lg:grid-cols-2" height="h-64" />
       ) : (
         <div className="grid lg:grid-cols-12 gap-4 items-start">
-          {/* Primary Calendar Canvas */}
           <div className="lg:col-span-8 space-y-4 min-w-0">
             {view === "month" && (
               <Card className="p-3 sm:p-4 overflow-hidden">
                 <div className="grid grid-cols-7 gap-1 mb-2 text-center">
                   {WEEK_NAMES.map((w) => (
-                    <div key={w} className="text-[11.5px] font-bold uppercase tracking-wider text-[color:var(--muted)] py-1">
-                      {w}
-                    </div>
+                    <div key={w} className="text-[12px] font-semibold text-[color:var(--muted)] py-1">{w}</div>
                   ))}
                 </div>
                 <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
@@ -714,14 +534,13 @@ export default function Calendar() {
                     const dayEv = eventsForDay(iso);
                     const dayCl = classesForDay(iso);
                     const hasUnmarked = dayCl.some((c) => c.status === "pending" && iso <= today && !c.lock?.locked);
-                    const minH = Math.round(64 * zoom);
 
                     return (
                       <button
                         key={iso}
                         type="button"
                         onClick={() => selectDate(iso, true)}
-                        style={{ minHeight: `${minH}px` }}
+                        style={{ minHeight: `${Math.round(64 * zoom)}px` }}
                         className={cx(
                           "rounded-xl border p-1.5 sm:p-2 flex flex-col items-start justify-between text-left transition-all relative overflow-hidden",
                           isSel
@@ -733,32 +552,20 @@ export default function Calendar() {
                         )}
                       >
                         <div className="w-full flex items-center justify-between gap-1">
-                          <span
-                            className={cx(
-                              "text-[12.5px] sm:text-[13.5px] font-bold tabular-nums",
-                              isT ? "text-[color:var(--accent-soft)]" : "text-[color:var(--ink)]"
-                            )}
-                          >
+                          <span className={cx("text-[12.5px] sm:text-[13.5px] font-bold tabular-nums", isT ? "text-[color:var(--accent-soft)]" : "text-[color:var(--ink)]")}>
                             {Number(iso.slice(8, 10))}
                           </span>
-                          {hasUnmarked && (
-                            <span className="w-2 h-2 rounded-full bg-[color:var(--warn-solid)]" title="Unmarked classes" />
-                          )}
+                          {hasUnmarked && <span className="w-2 h-2 rounded-full bg-[color:var(--warn-solid)]" title="Unmarked classes" />}
                         </div>
 
                         <div className="w-full space-y-0.5 mt-1">
                           {dayEv.slice(0, 2).map((e) => (
-                            <div
-                              key={e.id}
-                              className={cx("truncate rounded px-1 py-0.5 text-[10px] font-semibold border hidden sm:block", evTone(e).pill)}
-                            >
+                            <div key={e.id} className={cx("truncate rounded px-1 py-0.5 text-[10px] font-semibold border hidden sm:block", evTone(e).pill)}>
                               {e.title}
                             </div>
                           ))}
                           <div className="flex flex-wrap items-center gap-0.5">
-                            {dayEv.length > 0 && (
-                              <span className={cx("w-1.5 h-1.5 rounded-full sm:hidden", evTone(dayEv[0]).dot)} />
-                            )}
+                            {dayEv.length > 0 && <span className={cx("w-1.5 h-1.5 rounded-full sm:hidden", evTone(dayEv[0]).dot)} />}
                             {dayCl.slice(0, 4).map((c) => (
                               <span
                                 key={c.id}
@@ -774,9 +581,7 @@ export default function Calendar() {
                               />
                             ))}
                             {dayCl.length > 0 && (
-                              <span className="text-[10px] font-semibold text-[color:var(--muted)] ml-auto hidden sm:inline tabular-nums">
-                                {dayCl.length}c
-                              </span>
+                              <span className="text-[10px] font-semibold text-[color:var(--muted)] ml-auto hidden sm:inline tabular-nums">{dayCl.length}c</span>
                             )}
                           </div>
                         </div>
@@ -792,31 +597,28 @@ export default function Calendar() {
                 <div className="min-w-[640px]">
                   <div className="grid grid-cols-[54px_repeat(7,minmax(0,1fr))] gap-1 mb-2">
                     <div />
-                    {weekDates.map((iso) => {
-                      const on = iso === selected;
-                      return (
-                        <button
-                          key={iso}
-                          type="button"
-                          onClick={() => selectDate(iso, true)}
-                          className={cx(
-                            "rounded-xl py-2 text-center border transition-colors",
-                            on
-                              ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
-                              : iso === today
-                                ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-ring)] text-[color:var(--brand-fg)]"
-                                : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--ink)]"
-                          )}
-                        >
-                          <div className="text-[11px] font-bold uppercase">{at(F_WEEKDAY, iso)}</div>
-                          <div className="text-[15px] font-bold tabular-nums">{Number(iso.slice(8, 10))}</div>
-                        </button>
-                      );
-                    })}
+                    {weekDates.map((iso) => (
+                      <button
+                        key={iso}
+                        type="button"
+                        onClick={() => selectDate(iso, true)}
+                        className={cx(
+                          "rounded-xl py-2 text-center border transition-colors",
+                          iso === selected
+                            ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
+                            : iso === today
+                              ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-ring)] text-[color:var(--brand-fg)]"
+                              : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--ink)]"
+                        )}
+                      >
+                        <div className="text-[11px] font-bold">{at(F_WEEKDAY, iso)}</div>
+                        <div className="text-[15px] font-bold tabular-nums">{Number(iso.slice(8, 10))}</div>
+                      </button>
+                    ))}
                   </div>
 
                   <div className="relative grid grid-cols-[54px_repeat(7,minmax(0,1fr))] gap-1">
-                    <div className="space-y-0">
+                    <div>
                       {HOURS.map((h) => (
                         <div key={h} style={{ height: `${Math.round(46 * zoom)}px` }} className="text-[11px] text-[color:var(--muted)] pr-2 text-right tabular-nums">
                           {String(h).padStart(2, "0")}:00
@@ -825,18 +627,13 @@ export default function Calendar() {
                     </div>
 
                     {weekDates.map((iso) => {
-                      const dayCl = classesForDay(iso);
                       const pxPerHr = Math.round(46 * zoom);
                       return (
                         <div key={iso} className="relative rounded-xl bg-[color:var(--inset)]/60 border border-[color:var(--line-soft)]" style={{ height: `${HOURS.length * pxPerHr}px` }}>
                           {HOURS.map((h, idx) => (
-                            <div
-                              key={h}
-                              className="absolute inset-x-0 border-t border-[color:var(--line-soft)]"
-                              style={{ top: `${idx * pxPerHr}px` }}
-                            />
+                            <div key={h} className="absolute inset-x-0 border-t border-[color:var(--line-soft)]" style={{ top: `${idx * pxPerHr}px` }} />
                           ))}
-                          {dayCl.map((c) => {
+                          {classesForDay(iso).map((c) => {
                             const sm = mins(c.start);
                             const em = c.end ? mins(c.end) : sm + 60;
                             const top = Math.max(0, ((sm - 480) / 60) * pxPerHr);
@@ -862,39 +659,32 @@ export default function Calendar() {
               </Card>
             )}
 
-            {view === "day" && (
-              <Card className="p-4 sm:p-5">
-                {renderDayDetail()}
-              </Card>
-            )}
+            {view === "day" && <Card className="p-4 sm:p-5">{renderDayDetail()}</Card>}
 
             {view === "agenda" && (
               <Card className="p-4 sm:p-5 space-y-3">
                 <h3 className="text-[16px] font-bold text-[color:var(--ink)]">Upcoming agenda</h3>
-                {upNextEvents.length === 0 && Object.keys(occsByDate).length === 0 ? (
-                  <p className="text-[13px] text-[color:var(--muted)]">No upcoming events or classes in this range.</p>
+                {upNextEvents.length === 0 ? (
+                  <p className="text-[13px] text-[color:var(--muted)]">No upcoming events.</p>
                 ) : (
                   <div className="space-y-2">
-                    {upNextEvents.map((e) => {
-                      const t = evTone(e);
-                      return (
-                        <button
-                          key={e.id}
-                          type="button"
-                          onClick={() => selectDate(e.start, true)}
-                          className="w-full rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line)] p-3.5 flex items-center justify-between gap-3 text-left hover:border-[color:var(--line-strong)]"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-[14px] font-bold text-[color:var(--ink)] truncate">{e.title}</p>
-                            <p className="text-[12px] text-[color:var(--muted)] mt-0.5 tabular-nums">
-                              {at(F_LONG, e.start)}
-                              {e.end !== e.start ? ` – ${at(F_DM, e.end)}` : ""}
-                            </p>
-                          </div>
-                          <Badge tone={t.badge}>{t.label}</Badge>
-                        </button>
-                      );
-                    })}
+                    {upNextEvents.map((e) => (
+                      <button
+                        key={e.id}
+                        type="button"
+                        onClick={() => selectDate(e.start, true)}
+                        className="w-full rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line)] p-3.5 flex items-center justify-between gap-3 text-left hover:border-[color:var(--line-strong)]"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[14px] font-bold text-[color:var(--ink)] truncate">{e.title}</p>
+                          <p className="text-[12px] text-[color:var(--muted)] mt-0.5 tabular-nums">
+                            {at(F_LONG, e.start)}
+                            {e.end !== e.start ? ` – ${at(F_DM, e.end)}` : ""}
+                          </p>
+                        </div>
+                        <Badge tone={evTone(e).badge}>{evTone(e).label}</Badge>
+                      </button>
+                    ))}
                   </div>
                 )}
               </Card>
@@ -906,7 +696,6 @@ export default function Calendar() {
                   {MONTHS_SHORT.map((mName, idx) => {
                     const mk = monthKey(cursor.y, idx);
                     const evCount = events.filter((e) => e.end >= `${mk}-01` && e.start <= `${mk}-31`).length;
-                    const active = idx === cursor.m;
                     return (
                       <button
                         key={mName}
@@ -917,7 +706,7 @@ export default function Calendar() {
                         }}
                         className={cx(
                           "rounded-2xl border p-3.5 text-left transition-all",
-                          active
+                          idx === cursor.m
                             ? "bg-[color:var(--brand-bg)] border-[color:var(--accent-soft)]"
                             : "bg-[color:var(--inset)] border-[color:var(--line)] hover:border-[color:var(--line-strong)]"
                         )}
@@ -931,10 +720,9 @@ export default function Calendar() {
               </Card>
             )}
 
-            {/* Up next Strip */}
             {upNextEvents.length > 0 && view !== "agenda" && (
               <Card className="p-4 sm:p-5 space-y-3">
-                <h3 className="text-[14px] font-bold uppercase tracking-wider text-[color:var(--muted)]">Up next</h3>
+                <h3 className="text-[15px] font-bold text-[color:var(--ink)]">Up next</h3>
                 <div className="grid sm:grid-cols-2 gap-2.5">
                   {upNextEvents.slice(0, 4).map((e) => (
                     <button
@@ -955,7 +743,6 @@ export default function Calendar() {
             )}
           </div>
 
-          {/* Right Day Inspector on Desktop >=1024px */}
           {view !== "day" && (
             <div className="hidden lg:block lg:col-span-4 sticky top-6">
               <Card className="p-4 sm:p-5">{renderDayDetail()}</Card>
@@ -964,12 +751,10 @@ export default function Calendar() {
         </div>
       )}
 
-      {/* Mobile/Tablet Day Sheet Modal */}
       <Modal open={dayModalOpen} onClose={() => setDayModalOpen(false)} title={at(F_LONG, selected)}>
         {renderDayDetail()}
       </Modal>
 
-      {/* Month Picker Modal */}
       <Modal open={monthPickerOpen} onClose={() => setMonthPickerOpen(false)} title="Jump to month">
         <div className="space-y-4">
           <div className="flex items-center justify-between">
@@ -1004,7 +789,6 @@ export default function Calendar() {
         </div>
       </Modal>
 
-      {/* Add / Edit Event Modal */}
       <Modal
         open={Boolean(eventModal)}
         onClose={() => !eventBusy && setEventModal(null)}
@@ -1020,32 +804,15 @@ export default function Calendar() {
               placeholder="e.g. Diwali Break or Mid-Sem Exam"
               required
             />
-            <Field
-              as="select"
-              label="Type"
-              value={eventModal.type}
-              onChange={(e) => setEventModal((m) => ({ ...m, type: e.target.value }))}
-            >
+            <Field as="select" label="Type" value={eventModal.type} onChange={(e) => setEventModal((m) => ({ ...m, type: e.target.value }))}>
               <option value="holiday">Holiday</option>
               <option value="exam">Exam</option>
               <option value="quiz">Quiz</option>
               <option value="other">Other event</option>
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field
-                label="Start date"
-                type="date"
-                value={eventModal.startDate}
-                onChange={(e) => setEventModal((m) => ({ ...m, startDate: e.target.value }))}
-                required
-              />
-              <Field
-                label="End date"
-                type="date"
-                value={eventModal.endDate}
-                onChange={(e) => setEventModal((m) => ({ ...m, endDate: e.target.value }))}
-                required
-              />
+              <Field label="Start date" type="date" value={eventModal.startDate} onChange={(e) => setEventModal((m) => ({ ...m, startDate: e.target.value }))} required />
+              <Field label="End date" type="date" value={eventModal.endDate} onChange={(e) => setEventModal((m) => ({ ...m, endDate: e.target.value }))} required />
             </div>
             <label className="flex items-center gap-2.5 text-[13.5px] text-[color:var(--body)]">
               <input
@@ -1057,9 +824,7 @@ export default function Calendar() {
               Cancel regular classes during these dates
             </label>
             <div className="flex justify-end gap-2.5 pt-2">
-              <Button variant="glass" disabled={eventBusy} onClick={() => setEventModal(null)}>
-                Cancel
-              </Button>
+              <Button variant="glass" disabled={eventBusy} onClick={() => setEventModal(null)}>Cancel</Button>
               <Button type="submit" loading={eventBusy}>
                 {eventModal.mode === "edit" ? "Save changes" : "Add event"}
               </Button>
@@ -1068,7 +833,6 @@ export default function Calendar() {
         )}
       </Modal>
 
-      {/* Cancelled Override Confirmation with Live % Preview */}
       <Modal
         open={Boolean(overrideTarget)}
         onClose={() => setOverrideTarget(null)}
