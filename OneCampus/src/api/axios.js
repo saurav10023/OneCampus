@@ -5,26 +5,15 @@ import { ENV } from '@/config/env';
 import { clearAppCache, setCacheScope } from '@/lib/appCache';
 
 // ---------------------------------------------------------------------------
-// Base URL (configured via .env)
+// Base URL (locked to Render production URL via .env)
 // ---------------------------------------------------------------------------
 
 export const DEFAULT_BASE_URL =
-  ENV.API_URL ||
-  (__DEV__
-    ? Platform.OS === 'android'
-      ? ENV.ANDROID_EMULATOR_API_URL
-      : ENV.LOCAL_API_URL
-    : ENV.RENDER_API_URL);
+  ENV.RENDER_API_URL || ENV.API_URL || 'https://onecampus-0s7c.onrender.com';
 
 export const API_URL_PRESETS = [
-  ENV.RENDER_API_URL && { key: 'prod', label: 'Render (.env)', url: ENV.RENDER_API_URL },
-  ENV.LOCAL_API_URL && { key: 'usb', label: 'USB / ADB (localhost)', url: ENV.LOCAL_API_URL },
-  ENV.ANDROID_EMULATOR_API_URL && {
-    key: 'emulator',
-    label: 'Emulator (10.0.2.2)',
-    url: ENV.ANDROID_EMULATOR_API_URL,
-  },
-].filter(Boolean);
+  { key: 'prod', label: 'Render (.env)', url: DEFAULT_BASE_URL },
+];
 
 export let BASE_URL = DEFAULT_BASE_URL;
 
@@ -37,20 +26,15 @@ const normBaseUrl = (u) => String(u || '').trim().replace(/\/+$/, '');
 
 export const getApiBaseUrl = () => API.defaults.baseURL || BASE_URL;
 
-export const setApiBaseUrl = async (nextUrl) => {
-  const clean = normBaseUrl(nextUrl) || DEFAULT_BASE_URL;
-  BASE_URL = clean;
-  API.defaults.baseURL = clean;
+export const setApiBaseUrl = async () => {
+  BASE_URL = DEFAULT_BASE_URL;
+  API.defaults.baseURL = DEFAULT_BASE_URL;
   try {
-    if (clean === DEFAULT_BASE_URL) {
-      await AsyncStorage.removeItem('apiBaseUrl');
-    } else {
-      await AsyncStorage.setItem('apiBaseUrl', clean);
-    }
+    await AsyncStorage.removeItem('apiBaseUrl');
   } catch {
     /* ignore */
   }
-  return clean;
+  return DEFAULT_BASE_URL;
 };
 
 // ---------------------------------------------------------------------------
@@ -86,12 +70,10 @@ export const hydrateSession = async () => {
           }
         }
         if (storedBaseUrl) {
-          const clean = normBaseUrl(storedBaseUrl);
-          if (clean) {
-            BASE_URL = clean;
-            API.defaults.baseURL = clean;
-          }
+          AsyncStorage.removeItem('apiBaseUrl').catch(() => {});
         }
+        BASE_URL = DEFAULT_BASE_URL;
+        API.defaults.baseURL = DEFAULT_BASE_URL;
       } catch {
         /* ignore */
       } finally {

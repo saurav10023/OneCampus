@@ -248,18 +248,18 @@ describe('Login and Dashboard flow', () => {
     });
   }, 20000);
 
-  test('displays exact error details box and server switcher on network error', async () => {
+  test('displays error details box on network error and locks API URL to Render without server switcher', async () => {
     jest.spyOn(API, 'get').mockResolvedValue({ data: { data: {} } });
     jest.spyOn(API, 'post').mockRejectedValue({
       message: 'Network Error',
       code: 'ERR_NETWORK',
       config: {
         method: 'post',
-        baseURL: 'http://10.0.2.2:8888',
+        baseURL: 'https://onecampus-0s7c.onrender.com',
         url: '/api/v1/users/login',
       },
       request: {
-        _response: 'Failed to connect to /10.0.2.2:8888',
+        _response: 'Failed to connect to onecampus-0s7c.onrender.com',
       },
     });
 
@@ -325,20 +325,10 @@ describe('Login and Dashboard flow', () => {
 
     expect(allTexts).toContain('Hide error details');
     expect(allTexts).toContain('ERR_NETWORK');
-    expect(allTexts).toContain('POST http://10.0.2.2:8888/api/v1/users/login');
-    expect(allTexts).toContain('Failed to connect to /10.0.2.2:8888');
-    expect(allTexts).toContain('Render (.env)');
-
-    const renderPreset = tree.root
-      .findAll((n) => typeof n.props?.onPress === 'function')
-      .find((n) =>
-        n.findAll((x) => x.children?.some?.((c) => typeof c === 'string' && c.includes('Render (.env)'))).length > 0
-      );
-    expect(renderPreset).toBeTruthy();
-
-    await act(async () => {
-      await renderPreset.props.onPress();
-    });
+    expect(allTexts).toContain('POST https://onecampus-0s7c.onrender.com/api/v1/users/login');
+    expect(allTexts).toContain('Failed to connect to onecampus-0s7c.onrender.com');
+    expect(allTexts).not.toContain('USB / ADB (localhost)');
+    expect(tree.root.findAll((n) => n.props?.accessibilityLabel === 'Server settings')).toHaveLength(0);
 
     expect(getApiBaseUrl()).toBe('https://onecampus-0s7c.onrender.com');
 

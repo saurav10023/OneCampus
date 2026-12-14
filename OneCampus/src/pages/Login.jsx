@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   ArrowRight,
   ChevronRight,
   Eye,
   EyeOff,
   Lock,
-  Server,
   Trash2,
   User,
   Zap,
@@ -17,13 +16,10 @@ import { usePullToRefresh } from '@/ScrollToTop';
 import { Alert, Checkbox } from '@/components/Ui';
 import { AuthHero, AuthInput, AuthTabs, FadeIn, useShake } from '@/components/AuthKit';
 import {
-  API_URL_PRESETS,
-  getApiBaseUrl,
   getSavedAccounts,
   hydrateSession,
   removeSavedAccount,
   saveLoginAccount,
-  setApiBaseUrl,
 } from '@/api/axios';
 import { errDetails } from '@/api/endpoints';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -160,9 +156,6 @@ const Login = () => {
   const [error, setError] = useState('');
   const [errorDetail, setErrorDetail] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [serverUrl, setServerUrl] = useState(() => getApiBaseUrl());
-  const [customUrl, setCustomUrl] = useState(() => getApiBaseUrl());
-  const [showServerConfig, setShowServerConfig] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(null);
 
@@ -177,9 +170,6 @@ const Login = () => {
     aliveRef.current = true;
     Promise.all([hydrateSession(), getSavedAccounts()]).then(([, accounts]) => {
       if (!aliveRef.current) return;
-      const cur = getApiBaseUrl();
-      setServerUrl(cur);
-      setCustomUrl(cur);
       setSavedAccounts(accounts);
     });
     return () => {
@@ -190,9 +180,6 @@ const Login = () => {
   usePullToRefresh(async () => {
     const [, accounts] = await Promise.all([hydrateSession(), getSavedAccounts()]);
     if (!aliveRef.current) return;
-    const cur = getApiBaseUrl();
-    setServerUrl(cur);
-    setCustomUrl(cur);
     setSavedAccounts(accounts);
     setError('');
     setErrorDetail(null);
@@ -207,14 +194,6 @@ const Login = () => {
   const notice = location.state?.registered ? 'Your account is ready. Log in to get started.' : '';
 
   if (user) return <Navigate to={from} replace />;
-
-  const applyServerUrl = async (nextUrl) => {
-    const saved = await setApiBaseUrl(nextUrl);
-    setServerUrl(saved);
-    setCustomUrl(saved);
-    setError('');
-    setErrorDetail(null);
-  };
 
   const runLogin = async ({ id, pw, shouldSave, fromOneTap }) => {
     setError('');
@@ -232,9 +211,6 @@ const Login = () => {
       const details = errDetails(err, "We couldn't log you in. Check your details and try again.");
       setError(details.message);
       setErrorDetail(details);
-      if (details.code === 'ERR_NETWORK' || details.status === 'No HTTP response') {
-        setShowServerConfig(true);
-      }
     } finally {
       if (aliveRef.current) {
         setLoading(false);
@@ -464,80 +440,6 @@ const Login = () => {
             </Panel>
           </Animated.View>
         </FadeIn>
-
-        {/* Server settings, tucked away */}
-        <View style={styles.group}>
-          <Pressable
-            onPress={() => setShowServerConfig((v) => !v)}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showServerConfig }}
-            accessibilityLabel="Server settings"
-            style={({ pressed }) => [styles.serverToggle, well(colors, dark, pressed)]}
-          >
-            <Server size={14} color={colors.muted} />
-            <Text style={[styles.serverToggleText, { color: colors.muted }]} numberOfLines={1}>
-              Server: {serverUrl}
-            </Text>
-            <Text style={[styles.serverToggleAction, { color: accentText(colors, dark) }]}>
-              {showServerConfig ? 'Hide' : 'Change'}
-            </Text>
-          </Pressable>
-
-          {showServerConfig ? (
-            <View style={[styles.serverBox, well(colors, dark)]}>
-              <Text style={[styles.serverHint, { color: colors.muted }]}>
-                On a physical phone, 10.0.2.2 does not reach your PC. Choose Live Server, or run adb
-                reverse tcp:8888 tcp:8888 and use USB / ADB, or enter your PC Wi-Fi IP.
-              </Text>
-              <View style={styles.presetWrap}>
-                {API_URL_PRESETS.map((p) => {
-                  const active = serverUrl === p.url;
-                  return (
-                    <Pressable
-                      key={p.key}
-                      onPress={() => applyServerUrl(p.url)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      style={({ pressed }) => [
-                        styles.presetChip,
-                        active
-                          ? dark
-                            ? tinted(colors.accent, true)
-                            : { backgroundColor: colors.accent }
-                          : well(colors, dark, pressed),
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.presetChipText,
-                          { color: active ? (dark ? colors.ink : '#FFFFFF') : colors.body },
-                        ]}
-                      >
-                        {p.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <View style={styles.customRow}>
-                <TextInput
-                  value={customUrl}
-                  onChangeText={setCustomUrl}
-                  placeholder="http://192.168.1.5:8888"
-                  placeholderTextColor={colors.faint}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  style={[styles.customInput, well(colors, dark), { color: colors.ink }]}
-                />
-                <PrimaryBtn
-                  label="Use"
-                  onPress={() => applyServerUrl(customUrl)}
-                  style={styles.applyBtn}
-                />
-              </View>
-            </View>
-          ) : null}
-        </View>
       </View>
     </View>
   );
@@ -578,18 +480,6 @@ const styles = StyleSheet.create({
   dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   dividerLine: { flex: 1, height: HAIR },
   dividerText: { fontSize: 12, fontWeight: '500' },
-
-  serverToggle: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, borderRadius: 12, paddingHorizontal: 12 },
-  serverToggleText: { flex: 1, fontSize: 12.5 },
-  serverToggleAction: { fontSize: 13, fontWeight: '700' },
-  serverBox: { borderRadius: 12, padding: 10, gap: 8 },
-  serverHint: { fontSize: 12.5, lineHeight: 17 },
-  presetWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  presetChip: { minHeight: 34, justifyContent: 'center', borderRadius: 999, paddingHorizontal: 12 },
-  presetChipText: { fontSize: 12.5, fontWeight: '700' },
-  customRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  customInput: { flex: 1, minWidth: 0, minHeight: 42, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 13 },
-  applyBtn: { minHeight: 42, paddingHorizontal: 18 },
 });
 
 export default Login;
