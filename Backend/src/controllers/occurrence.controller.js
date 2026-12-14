@@ -174,15 +174,12 @@ const annotateLocks = async (rows) => {
 
 // ---------- Read ----------
 
-// Everything in the range is returned in one response (the range is capped at 93 days).
-const listOccurrences = asyncHandler(async (req, res) => {
-  const { from, to, subjectId, status } = req.validatedQuery;
-
-  const filter = { setupId: req.setup._id, date: { $gte: from, $lte: to } };
+const computeRangeData = async ({ setup, userId, from, to, subjectId, status }) => {
+  const filter = { setupId: setup._id, date: { $gte: from, $lte: to } };
   if (subjectId) filter.subjectId = subjectId;
 
   const occurrences = await Occurrence.find(filter).sort({ date: 1, plannedStartTime: 1, _id: 1 }).lean();
-  const { rowByOccurrence, subjectById } = await loadRowsAndSubjects(req.user._id, occurrences);
+  const { rowByOccurrence, subjectById } = await loadRowsAndSubjects(userId, occurrences);
 
   let items = occurrences.map((o) =>
     shapeOccurrence(o, rowByOccurrence.get(String(o._id)), subjectById.get(String(o.subjectId)))
@@ -192,9 +189,14 @@ const listOccurrences = asyncHandler(async (req, res) => {
   const summary = {};
   for (const item of items) summary[item.status] = (summary[item.status] ?? 0) + 1;
 
-  return res
-    .status(200)
-    .json(new ApiResponse(200, { occurrences: items, count: items.length, summary }, 'Classes fetched successfully'));
+  return { occurrences: items, count: items.length, summary };
+};
+
+// Everything in the range is returned in one response (the range is capped at 93 days).
+const listOccurrences = asyncHandler(async (req, res) => {
+  const { from, to, subjectId, status } = req.validatedQuery;
+  const data = await computeRangeData({ setup: req.setup, userId: req.user._id, from, to, subjectId, status });
+  return res.status(200).json(new ApiResponse(200, data, 'Classes fetched successfully'));
 });
 
 const findOccurrence = async (req) => {
@@ -488,20 +490,16 @@ const eventFields = (event) => ({
   affectsClasses: event.affectsClasses,
 });
 
-// The main screen: one day's classes with their marks, the next class, and what comes after.
-// GET /occurrences/today            today in the setup's timezone
-// GET /occurrences/today?date=...   any other day
-const getDay = asyncHandler(async (req, res) => {
-  const { setup, user } = req;
+const computeDayData = async ({ setup, userId, date: requestedDate = null }) => {
   const now = nowInZone(setup.timezone);
-  const date = req.validatedQuery.date ?? fromDateText(now.date);
+  const date = requestedDate ?? fromDateText(now.date);
   const dateText = toDateText(date);
   const isToday = dateText === now.date;
 
   const occurrences = await Occurrence.find({ setupId: setup._id, date })
     .sort({ plannedStartTime: 1, _id: 1 })
     .lean();
-  const { rowByOccurrence, subjectById } = await loadRowsAndSubjects(user._id, occurrences);
+  const { rowByOccurrence, subjectById } = await loadRowsAndSubjects(userId, occurrences);
   const classes = occurrences.map((o) =>
     shapeOccurrence(o, rowByOccurrence.get(String(o._id)), subjectById.get(String(o.subjectId)))
   );
@@ -524,32 +522,34 @@ const getDay = asyncHandler(async (req, res) => {
     nextDay = { date: toDateText(following.date), classCount };
   }
 
-  return res.status(200).json(
-    new ApiResponse(
-      200,
-      {
-        date: dateText,
-        isToday,
-        isWithinSetup: date >= setup.startDate && date <= setup.endDate,
-        now: isToday ? now.time : null,
-        classes,
-        count: classes.length,
-        summary: countByStatus(classes),
-        // only for today: the first class that has not started and is still going ahead
-        nextClass: isToday ? pickNextClass(classes, now.time) : null,
-        events: events.map(eventFields),
-        nextDay,
-      },
-      'Day fetched successfully'
-    )
-  );
+  return {
+    date: dateText,
+    isToday,
+    isWithinSetup: date >= setup.startDate && date <= setup.endDate,
+    now: isToday ? now.time : null,
+    classes,
+    count: classes.length,
+    summary: countByStatus(classes),
+    // only for today: the first class that has not started and is still going ahead
+    nextClass: isToday ? pickNextClass(classes, now.time) : null,
+    events: events.map(eventFields),
+    nextDay,
+  };
+};
+
+// The main screen: one day's classes with their marks, the next class, and what comes after.
+// GET /occurrences/today            today in the setup's timezone
+// GET /occurrences/today?date=...   any other day
+const getDay = asyncHandler(async (req, res) => {
+  const data = await computeDayData({
+    setup: req.setup,
+    userId: req.user._id,
+    date: req.validatedQuery.date,
+  });
+  return res.status(200).json(new ApiResponse(200, data, 'Day fetched successfully'));
 });
 
-// Seven days grouped by date, with the calendar events that touch the week
-// GET /occurrences/week?date=2026-10-22&weekStart=1
-const getWeek = asyncHandler(async (req, res) => {
-  const { setup, user } = req;
-  const { date, weekStart } = req.validatedQuery;
+const computeWeekData = async ({ setup, userId, date = null, weekStart = 1 }) => {
   const now = nowInZone(setup.timezone);
   const { start, end } = weekBounds(date ?? fromDateText(now.date), weekStart);
 
@@ -557,7 +557,7 @@ const getWeek = asyncHandler(async (req, res) => {
     .sort({ date: 1, plannedStartTime: 1, _id: 1 })
     .lean();
   const [{ rowByOccurrence, subjectById }, events] = await Promise.all([
-    loadRowsAndSubjects(user._id, occurrences),
+    loadRowsAndSubjects(userId, occurrences),
     CalendarEvent.find({
       setupId: setup._id,
       confirmedAt: { $ne: null },
@@ -592,19 +592,21 @@ const getWeek = asyncHandler(async (req, res) => {
     };
   });
 
-  return res.status(200).json(
-    new ApiResponse(
-      200,
-      {
-        weekStart: toDateText(start),
-        weekEnd: toDateText(end),
-        days,
-        totalClasses: occurrences.length,
-        events: events.map(eventFields),
-      },
-      'Week fetched successfully'
-    )
-  );
+  return {
+    weekStart: toDateText(start),
+    weekEnd: toDateText(end),
+    days,
+    totalClasses: occurrences.length,
+    events: events.map(eventFields),
+  };
+};
+
+// Seven days grouped by date, with the calendar events that touch the week
+// GET /occurrences/week?date=2026-10-22&weekStart=1
+const getWeek = asyncHandler(async (req, res) => {
+  const { date, weekStart } = req.validatedQuery;
+  const data = await computeWeekData({ setup: req.setup, userId: req.user._id, date, weekStart });
+  return res.status(200).json(new ApiResponse(200, data, 'Week fetched successfully'));
 });
 
 export {
@@ -619,4 +621,7 @@ export {
   deleteClass,
   getDay,
   getWeek,
+  computeDayData,
+  computeWeekData,
+  computeRangeData,
 };

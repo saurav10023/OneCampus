@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { verifyJWT } from '../middlewares/auth.middleware.js';
 import { loadOwnedSetup } from '../middlewares/setup.middleware.js';
+import { syncOnRead } from '../middlewares/syncOnRead.middleware.js';
 import {
   validateCreateSetup,
   validateUpdateSetup,
@@ -18,6 +19,7 @@ import {
   getActiveSetup,
 } from '../controllers/setup.controller.js';
 import { publishSetup } from '../controllers/sharedPublication.controller.js';
+import { getHomeBundle } from '../controllers/home.controller.js';
 
 const router = Router();
 
@@ -33,6 +35,7 @@ router
 
 router.patch('/:setupId/archive', loadOwnedSetup, archiveSetup);
 router.patch('/:setupId/activate', loadOwnedSetup, setActiveSetup);
+router.get('/:setupId/home', loadOwnedSetup, syncOnRead, getHomeBundle);
 router.get('/:setupId/delete-impact', loadOwnedSetup, getSetupDeleteImpact);
 router.post('/:setupId/publish', loadOwnedSetup, validatePublishBody, publishSetup);
 

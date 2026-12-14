@@ -22,11 +22,9 @@ const status = asyncHandler(async (req, res) => {
   return res.status(200).json(new ApiResponse(200, result, 'Official status fetched successfully'));
 });
 
-const schedules = asyncHandler(async (req, res) => {
-  const result = await listJoinableSchedules({ user: req.user, setup: req.setup });
-
-  const matching = result.schedules
-    .filter((s) => matchesSetup(req.setup, s))
+const filterJoinableForSetup = (setup, schedules = []) =>
+  schedules
+    .filter((s) => matchesSetup(setup, s))
     .map((s) => ({
       id: s.id,
       academicYear: s.academicYear,
@@ -39,6 +37,10 @@ const schedules = asyncHandler(async (req, res) => {
       subjectCount: s.subjectCount,
       classCount: s.classCount,
     }));
+
+const schedules = asyncHandler(async (req, res) => {
+  const result = await listJoinableSchedules({ user: req.user, setup: req.setup });
+  const matching = filterJoinableForSetup(req.setup, result.schedules);
 
   return res
     .status(200)
@@ -66,4 +68,4 @@ const leave = asyncHandler(async (req, res) => {
   return res.status(200).json(new ApiResponse(200, result, 'Left the official schedule'));
 });
 
-export { status, schedules, preview, join, leave };
+export { status, schedules, preview, join, leave, filterJoinableForSetup };
