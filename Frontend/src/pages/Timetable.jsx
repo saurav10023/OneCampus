@@ -1,23 +1,34 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, LayoutGrid, ListTodo, Lock, MapPin, Settings2, User } from "lucide-react";
-import { occurrencesApi, errMsg } from "../api/endpoints";
-import { addDays, dayLabel } from "../lib/dates";
+import {
+  CalendarDays,
+  CalendarPlus,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Coffee,
+  LayoutGrid,
+  ListTodo,
+  Lock,
+  MapPin,
+  Settings2,
+  User,
+} from "lucide-react";
+import { errMsg, occurrencesApi, rulesApi } from "../api/endpoints";
+import { addDays, dayLabel, WEEKDAYS } from "../lib/dates";
 import { dayNum } from "../lib/dateui";
-import { Alert, Badge, Button, Card, EmptyState, PageHeader, cx } from "../components/Ui";
-import { FadeIn, Skeleton, Tabs } from "../components/Ux";
+import OfficialConnectPrompt from "../components/OfficialConnectPrompt";
+import { Alert, Badge, Button, Card, EmptyState, Modal, PageHeader, cx } from "../components/Ui";
+import { Skeleton, Tabs } from "../components/Ux";
 import RulesPanel from "./timetable/RulesPanel";
 import "../styles/tones";
 
-/* ---------- constants & helpers ---------- */
-
 const VIEWS = [
-  { key: "day", label: "Day", icon: ListTodo },
-  { key: "week", label: "Week", icon: LayoutGrid },
   { key: "rules", label: "Weekly classes", icon: Settings2 },
+  { key: "week", label: "Week", icon: LayoutGrid },
+  { key: "day", label: "Day", icon: ListTodo },
 ];
 
-// Every status is a tone (see styles/tones.js), so it looks right in light and dark mode.
 const STATUS = {
   present: { label: "Present", tone: "ok" },
   absent: { label: "Absent", tone: "bad" },
@@ -33,8 +44,18 @@ const LOCKS = {
   outside_range: "Outside semester",
 };
 
-const FOCUS =
-  "focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface)]";
+const MATRIX_DAYS = [1, 2, 3, 4, 5, 6]; // Mon -> Sat
+const MATRIX_SLOTS = [
+  { id: 1, label: "8–9", start: "08:00", end: "09:00" },
+  { id: 2, label: "9–10", start: "09:00", end: "10:00" },
+  { id: 3, label: "10–11", start: "10:00", end: "11:00" },
+  { id: 4, label: "11–12", start: "11:00", end: "12:00" },
+  { id: 5, label: "12–12:50", start: "12:00", end: "12:50" },
+  { id: 6, label: "1:30–2:20", start: "13:30", end: "14:20" },
+  { id: 7, label: "2:20–3:20", start: "14:20", end: "15:20" },
+  { id: 8, label: "3:20–4:20", start: "15:20", end: "16:20" },
+  { id: 9, label: "4:20–5:20", start: "16:20", end: "17:20" },
+];
 
 const weekdayShort = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", timeZone: "UTC" });
 const toMin = (t) => {
@@ -45,380 +66,381 @@ const nowMin = () => {
   const d = new Date();
   return d.getHours() * 60 + d.getMinutes();
 };
-const duration = (a, b) => {
-  const m = toMin(b) - toMin(a);
-  if (m <= 0) return "";
-  const h = Math.floor(m / 60);
-  const r = m % 60;
-  return h ? (r ? `${h} h ${r} min` : `${h} h`) : `${r} min`;
-};
 const sortClasses = (list = []) => [...list].sort((a, b) => toMin(a.plannedStartTime) - toMin(b.plannedStartTime));
-const colorOf = (c) => c.subject?.color || "#6366F1";
-const countText = (n) => `${n} class${n === 1 ? "" : "es"}`;
+const colorOf = (c) => c.subject?.color || c.subjectId?.color || "#6366F1";
 
-/* ---------- day strip ---------- */
+const NowCard = ({ days = [] }) => {
+  const todayDay = days.find((d) => d.isToday);
+  if (!todayDay) return null;
+  const activeList = sortClasses(todayDay.classes || []).filter((c) => c.status !== "cancelled");
+  const nm = nowMin();
 
-const DayStrip = ({ days, selected, onSelect }) => (
-  <div className="grid grid-cols-7 gap-1.5 sm:gap-2" role="tablist" aria-label="Days of the week">
-    {days.map((d) => {
-      const on = d.date === selected;
-      const dots = (d.classes || []).slice(0, 4);
-      return (
-        <button
-          key={d.date}
-          role="tab"
-          aria-selected={on}
-          onClick={() => onSelect(d.date)}
-          className={cx(
-            "relative flex flex-col items-center gap-0.5 rounded-2xl py-2.5 sm:py-3 border transition-colors active:scale-[0.98] motion-reduce:transition-none",
-            FOCUS,
-            on
-              ? "ac-bg border-transparent text-white shadow-sm"
-              : "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--ink)] hover:border-[color:var(--line-strong)]",
-            d.isToday && !on && "ring-2 ring-indigo-400/50"
-          )}
-        >
-          <span className={cx("text-[11px] sm:text-[12px] font-medium", on ? "text-white/85" : "text-[color:var(--muted)]")}>{weekdayShort(d.date)}</span>
-          <span className="text-[18px] sm:text-[20px] font-semibold leading-none tabular-nums">{dayNum(d.date)}</span>
-          <span className="flex items-center justify-center gap-[3px] h-2 mt-1">
-            {dots.length === 0 ? (
-              <span className={cx("w-1 h-1 rounded-full", on ? "bg-white/40" : "bg-[color:var(--line-strong)]")} />
-            ) : (
-              dots.map((c, i) => <span key={i} className="w-1.5 h-1.5 rounded-full" style={{ background: on ? "#fff" : colorOf(c) }} />)
-            )}
-          </span>
-        </button>
-      );
-    })}
-  </div>
-);
+  const current = activeList.find((c) => toMin(c.plannedStartTime) <= nm && nm < toMin(c.plannedEndTime));
+  const next = !current ? activeList.find((c) => nm < toMin(c.plannedStartTime)) : null;
 
-/* ---------- a class in the day timeline ---------- */
+  if (!current && !next) return null;
 
-const ClassRow = ({ c, tag }) => {
-  const st = statusOf(c.status);
-  const lock = LOCKS[c.lock];
-  const cancelled = c.status === "cancelled" || c.lock === "official_cancellation";
-  const color = colorOf(c);
+  const target = current || next;
+  const diff = current ? toMin(target.plannedEndTime) - nm : toMin(target.plannedStartTime) - nm;
+  const hr = Math.floor(diff / 60);
+  const rem = diff % 60;
+  const timeText = hr > 0 ? `${hr}h ${rem}m` : `${rem}m`;
 
   return (
-    <div className="flex gap-2.5 sm:gap-4">
-      <div className="w-12 sm:w-16 shrink-0 pt-4 text-right">
-        <p className="text-[14.5px] font-semibold text-[color:var(--ink)] leading-none tabular-nums">{c.plannedStartTime}</p>
-        <p className="text-[12px] text-[color:var(--muted)] mt-1 tabular-nums">{c.plannedEndTime}</p>
-      </div>
-
-      <Card
-        className={cx(
-          "relative flex-1 overflow-hidden p-0 min-w-0",
-          tag === "now" && "tn tn-brand !border-[color:var(--tn-solid)] !bg-[color:var(--tn-bg)]",
-          cancelled && "opacity-70"
-        )}
-      >
-        <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1" style={{ background: color }} />
-        <div className="pl-4 sm:pl-5 pr-3.5 sm:pr-4 py-3.5 sm:py-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className={cx("text-[16px] font-semibold text-[color:var(--ink)]", cancelled && "line-through decoration-[color:var(--faint)]")}>{c.subject?.name || "Class"}</p>
-              {tag === "now" && <Badge tone="brand">Happening now</Badge>}
-              {tag === "next" && <Badge tone="green">Up next</Badge>}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[12.5px] text-[color:var(--muted)] mt-1.5">
-              <span>{duration(c.plannedStartTime, c.plannedEndTime)}</span>
-              {c.room && <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" aria-hidden="true" />{c.room}</span>}
-              {c.professor && <span className="inline-flex items-center gap-1"><User className="w-3.5 h-3.5" aria-hidden="true" />{c.professor}</span>}
-            </div>
-
-            <div className="flex flex-wrap gap-1.5 mt-2.5">
-              {c.classType && <Badge>{c.classType}</Badge>}
-              {c.group && <Badge tone="brand">{c.group}</Badge>}
-              {c.oneOff && <Badge tone="amber">Extra class</Badge>}
-              {c.attendanceUnits > 1 && <Badge>{c.attendanceUnits} units</Badge>}
-              {lock && <Badge tone="red"><Lock className="w-3 h-3 mr-1" aria-hidden="true" />{lock}</Badge>}
-            </div>
-          </div>
-
-          <span className={cx("tn tn-soft inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium shrink-0", `tn-${st.tone}`)}>
-            <span className={cx("tn tn-dot w-1.5 h-1.5 rounded-full", `tn-${st.tone}`)} aria-hidden="true" />
-            {st.label}
+    <Card className="p-4 border-[color:var(--brand-line)] bg-[color:var(--brand-bg)]/55">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="w-10 h-10 rounded-xl bg-[color:var(--accent)] text-white flex items-center justify-center shrink-0">
+            <Clock className="w-5 h-5" />
           </span>
+          <div className="min-w-0">
+            <p className="text-[11.5px] font-bold uppercase tracking-wider text-[color:var(--accent-soft)]">
+              {current ? `In class now · ${timeText} left` : `Next up · in ${timeText}`}
+            </p>
+            <p className="text-[15.5px] font-bold text-[color:var(--ink)] truncate">
+              {target.subject?.name || "Class"}
+            </p>
+          </div>
         </div>
-      </Card>
-    </div>
+        <div className="text-right text-[12.5px] font-semibold text-[color:var(--body)] tabular-nums">
+          {target.plannedStartTime} – {target.plannedEndTime}
+          {target.room ? ` · ${target.room}` : ""}
+        </div>
+      </div>
+    </Card>
   );
 };
 
-/* ---------- page ---------- */
+const WeeklyGrid = ({ rules = [], onSelectRule }) => {
+  const matchesSlot = (r, slot) => r.startTime <= slot.start && r.endTime >= slot.end;
 
-const Timetable = () => {
-  const { setup } = useOutletContext();
+  return (
+    <Card className="p-4 sm:p-5 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-[17px] font-bold text-[color:var(--ink)]">Weekly class matrix</h2>
+          <p className="text-[12.5px] text-[color:var(--muted)]">Mon–Sat period overview across regular weekly classes</p>
+        </div>
+        <Badge tone="neutral">{rules.length} weekly rule{rules.length === 1 ? "" : "s"}</Badge>
+      </div>
+
+      <div className="overflow-x-auto rounded-2xl border border-[color:var(--line)] bg-[color:var(--inset)] p-2">
+        <table className="w-full min-w-[680px] border-separate border-spacing-1.5">
+          <thead>
+            <tr>
+              <th className="w-16 text-left px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-[color:var(--muted)]">Day</th>
+              {MATRIX_SLOTS.map((s) => (
+                <th key={s.id} className="px-1 py-1 text-center text-[11px] font-semibold text-[color:var(--muted)] whitespace-nowrap">
+                  <div>P{s.id}</div>
+                  <div className="text-[10px] font-normal text-[color:var(--faint)]">{s.label}</div>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {MATRIX_DAYS.map((wd) => (
+              <tr key={wd}>
+                <td className="px-2 py-1 text-[12.5px] font-bold text-[color:var(--ink)]">{WEEKDAYS[wd].slice(0, 3)}</td>
+                {MATRIX_SLOTS.map((s) => {
+                  const rule = rules.find((r) => r.isActive !== false && Number(r.weekday) === wd && matchesSlot(r, s));
+                  const subj = rule?.subjectId;
+                  const label = subj?.code || subj?.name?.slice(0, 6) || (rule ? "CLASS" : "");
+                  return (
+                    <td key={s.id} className={cx(s.id === 5 && "pr-2")}>
+                      {rule ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectRule?.(rule)}
+                          title={`${subj?.name || "Class"} (${rule.startTime}–${rule.endTime})`}
+                          className="w-full h-11 rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] px-1 flex flex-col items-center justify-center hover:border-[color:var(--accent-soft)] transition-colors"
+                          style={{ borderTopWidth: "3px", borderTopColor: subj?.color || "var(--accent-soft)" }}
+                        >
+                          <span className="text-[11px] font-bold text-[color:var(--ink)] truncate max-w-[60px]">{label}</span>
+                          <span className="text-[9.5px] text-[color:var(--muted)] uppercase">{(rule.classType || "lec").slice(0, 3)}</span>
+                        </button>
+                      ) : (
+                        <div className="w-full h-11 rounded-xl border border-[color:var(--line-soft)] bg-[color:var(--surface)]/35 flex items-center justify-center text-[11px] text-[color:var(--dim2)]">
+                          –
+                        </div>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+};
+
+export default function Timetable() {
+  const { setup, reload: reloadSetup } = useOutletContext();
+  const setupId = setup._id;
   const [params, setParams] = useSearchParams();
 
-  // The open view lives in the URL (?view=week) so a refresh keeps it.
-  const wanted = params.get("view");
-  const view = VIEWS.some((v) => v.key === wanted) ? wanted : "day";
-  const setView = (key) => setParams({ view: key }, { replace: true });
-
-  const [date, setDate] = useState(null); // null = the current week
-  const [week, setWeek] = useState(null);
-  const [selected, setSelected] = useState(null);
+  const [view, setView] = useState(() => (VIEWS.some((v) => v.key === params.get("view")) ? params.get("view") : "rules"));
+  const [anchor, setAnchor] = useState("");
+  const [selected, setSelected] = useState("");
+  const [days, setDays] = useState([]);
+  const [rules, setRules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const pendingDay = useRef(null);
+  const [sheet, setSheet] = useState(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (date) => {
+    setLoading(true);
     setError("");
     try {
-      setWeek(await occurrencesApi.week(setup._id, date));
+      const [weekRes, rulesRes] = await Promise.all([
+        occurrencesApi.week(setupId, date || undefined, 1),
+        rulesApi.list(setupId).catch(() => []),
+      ]);
+      const d = weekRes?.days || [];
+      setDays(d);
+      setRules(rulesRes);
+      if (d.length) {
+        const tod = d.find((x) => x.isToday)?.date || d[0].date;
+        setAnchor((a) => a || weekRes.weekStart || d[0].date);
+        setSelected((s) => (d.some((x) => x.date === s) ? s : tod));
+      }
     } catch (e) {
-      setError(errMsg(e, "Could not load the week"));
+      setError(errMsg(e, "Could not load timetable"));
     } finally {
       setLoading(false);
     }
-  }, [setup._id, date]);
+  }, [setupId]);
 
   useEffect(() => {
-    if (view !== "rules") load();
-  }, [load, view]);
+    load(anchor);
+  }, [anchor, load]);
 
-  // Choose which day is open whenever a week arrives
-  useEffect(() => {
-    if (!week?.days?.length) return;
-    const dates = week.days.map((d) => d.date);
-    if (pendingDay.current && dates.includes(pendingDay.current)) {
-      setSelected(pendingDay.current);
-      pendingDay.current = null;
-      return;
-    }
-    setSelected((prev) => (prev && dates.includes(prev) ? prev : week.days.find((d) => d.isToday)?.date || week.days.find((d) => d.count > 0)?.date || dates[0]));
-  }, [week]);
-
-  const goWeek = (delta) => week && setDate(addDays(week.weekStart, delta * 7));
-
-  const goDay = (delta) => {
-    if (!selected || !week) return;
-    const next = addDays(selected, delta);
-    if (week.days.some((d) => d.date === next)) setSelected(next);
-    else {
-      pendingDay.current = next;
-      setDate(next);
-    }
+  const setViewSync = (v) => {
+    setView(v);
+    setParams(v === "rules" ? {} : { view: v }, { replace: true });
   };
 
-  const openDay = (iso) => {
-    setSelected(iso);
-    setView("day");
-  };
-
-  const stats = useMemo(() => {
-    const all = (week?.days || []).flatMap((d) => d.classes || []);
-    const count = (s) => all.filter((c) => c.status === s).length;
-    const cancelled = count("cancelled");
-    const present = count("present");
-    const absent = count("absent");
-    const excused = count("excused");
-    const actionable = all.length - cancelled;
-    const marked = present + absent + excused;
-    return { total: all.length, present, absent, toMark: Math.max(0, actionable - marked), pct: actionable ? Math.round((marked / actionable) * 100) : 0 };
-  }, [week]);
-
-  const day = week?.days?.find((d) => d.date === selected);
-  const dayClasses = useMemo(() => sortClasses(day?.classes), [day]);
-
-  // "Happening now" / "Up next" only make sense for today
-  const tags = useMemo(() => {
-    const out = {};
-    if (!day?.isToday) return out;
-    const n = nowMin();
-    const live = dayClasses.find((c) => toMin(c.plannedStartTime) <= n && n < toMin(c.plannedEndTime));
-    if (live) out[live.id] = "now";
-    const next = dayClasses.find((c) => toMin(c.plannedStartTime) > n);
-    if (next) out[next.id] = "next";
-    return out;
-  }, [day, dayClasses]);
-
-  const weekEmpty = week && week.days.every((d) => !d.classes?.length);
-
-  const summary = [
-    { label: "Classes", value: stats.total, tone: null },
-    { label: "Present", value: stats.present, tone: "ok" },
-    { label: "Absent", value: stats.absent, tone: "bad" },
-    { label: "To mark", value: stats.toMark, tone: "warn" },
-  ];
+  const selectedDay = days.find((d) => d.date === selected) || days[0];
+  const dayClasses = useMemo(() => sortClasses(selectedDay?.classes || []), [selectedDay]);
 
   return (
-    <div className="max-w-5xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 py-6 sm:py-10">
-      <PageHeader title="Timetable" subtitle="Your week at a glance. Tap a day to see its classes." />
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5">
+      <PageHeader
+        title="Timetable"
+        subtitle={setup.name}
+        action={
+          <Tabs items={VIEWS} value={view} onChange={setViewSync} size="sm" label="Timetable views" />
+        }
+      />
 
-      <Tabs className="mb-4 sm:mb-5" value={view} onChange={setView} items={VIEWS} />
+      <OfficialConnectPrompt setup={setup} onJoined={() => { reloadSetup?.(); load(anchor); }} />
 
-      {view === "rules" && (
-        <FadeIn>
-          <RulesPanel setup={setup} onChanged={() => setWeek(null)} />
-        </FadeIn>
-      )}
+      {error && <Alert type="error">{error}</Alert>}
 
-      {view !== "rules" && (
-        <div className="space-y-3 sm:space-y-4">
-          {/* week navigation */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      <NowCard days={days} />
+
+      {loading && !days.length ? (
+        <div className="space-y-3">
+          <Skeleton className="h-52 rounded-2xl" />
+          <Skeleton className="h-44 rounded-2xl" />
+        </div>
+      ) : view === "rules" ? (
+        <div className="space-y-5">
+          <WeeklyGrid
+            rules={rules}
+            onSelectRule={(r) =>
+              setSheet({
+                subject: r.subjectId,
+                plannedStartTime: r.startTime,
+                plannedEndTime: r.endTime,
+                classType: r.classType,
+                room: r.room,
+                professor: r.professor,
+                attendanceUnits: r.attendanceUnits,
+                status: "weekly rule",
+              })
+            }
+          />
+          <RulesPanel setup={setup} onChanged={() => load(anchor)} />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Week navigation bar */}
+          <Card className="p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Button variant="glass" size="sm" onClick={() => goWeek(-1)} disabled={!week} aria-label="Previous week"><ChevronLeft className="w-4 h-4" /></Button>
-              <span className="text-[14.5px] font-semibold text-[color:var(--ink)] px-1.5 min-w-[150px] text-center tabular-nums">
-                {week ? `${dayLabel(week.weekStart)} – ${dayLabel(week.weekEnd)}` : "Loading…"}
+              <Button size="sm" variant="glass" onClick={() => setAnchor((a) => addDays(a || days[0]?.date, -7))}>
+                <ChevronLeft className="w-4 h-4" />
+              </Button>
+              <span className="text-[14px] font-bold text-[color:var(--ink)] tabular-nums">
+                {days[0] ? `${dayLabel(days[0].date)} – ${dayLabel(days[days.length - 1].date)}` : "This week"}
               </span>
-              <Button variant="glass" size="sm" onClick={() => goWeek(1)} disabled={!week} aria-label="Next week"><ChevronRight className="w-4 h-4" /></Button>
+              <Button size="sm" variant="glass" onClick={() => setAnchor((a) => addDays(a || days[0]?.date, 7))}>
+                <ChevronRight className="w-4 h-4" />
+              </Button>
             </div>
-            <Button variant="ghost" size="sm" onClick={() => setDate(null)}><CalendarDays className="w-4 h-4" />This week</Button>
-          </div>
+            <Button size="sm" variant="glass" onClick={() => setAnchor("")}>
+              This week
+            </Button>
+          </Card>
 
-          <Alert type="error">{error}</Alert>
-
-          {loading && !week ? (
-            <div className="space-y-2.5 sm:space-y-4" aria-busy="true">
-              <Skeleton className="h-[120px] rounded-2xl" />
-              <Skeleton className="h-28 rounded-2xl" />
-              <Skeleton className="h-28 rounded-2xl" />
-            </div>
-          ) : !week ? null : weekEmpty ? (
-            <EmptyState
-              icon={CalendarPlus}
-              title="No classes this week"
-              text="Either it is a break, or you have not added your weekly classes yet. Add them once and every week is filled in for you."
-              action={<Button onClick={() => setView("rules")}><Settings2 className="w-4 h-4" />Set up weekly classes</Button>}
-            />
-          ) : (
-            <>
-              {/* progress summary */}
-              <Card className="p-3.5 min-[380px]:p-4 sm:p-5">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {summary.map((s) => (
-                    <div key={s.label} className="rounded-xl bg-[color:var(--inset)] px-3.5 py-3">
-                      <p className={cx("text-[24px] font-semibold leading-none tabular-nums", s.tone ? `tn tn-${s.tone} tn-text` : "text-[color:var(--ink)]")}>{s.value}</p>
-                      <p className="text-[12px] text-[color:var(--muted)] mt-1.5">{s.label}</p>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-4">
-                  <div
-                    className="h-1.5 rounded-full bg-[color:var(--track)] overflow-hidden"
-                    role="progressbar"
-                    aria-label="Share of this week's classes marked"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={stats.pct}
-                  >
-                    <div className="h-full rounded-full ac-bg transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${stats.pct}%` }} />
-                  </div>
-                  <p className="text-[12px] text-[color:var(--muted)] mt-1.5 tabular-nums">{stats.pct}% of this week marked</p>
-                </div>
-              </Card>
-
-              {/* DAY VIEW */}
-              {view === "day" && (
-                <FadeIn className="space-y-3 sm:space-y-4">
-                  <DayStrip days={week.days} selected={selected} onSelect={setSelected} />
-
-                  {day && (
-                    <div className="space-y-3 sm:space-y-4">
-                      <div className="flex items-center justify-between gap-3">
-                        <div>
-                          <h2 className="text-[18px] sm:text-[19px] font-semibold tracking-tight text-[color:var(--ink)] flex items-center gap-2">
-                            {dayLabel(day.date, true)}
-                            {day.isToday && <Badge tone="brand">Today</Badge>}
-                          </h2>
-                          <p className="text-[13px] text-[color:var(--muted)] mt-0.5 tabular-nums">{dayClasses.length ? countText(dayClasses.length) : "Nothing scheduled"}</p>
-                        </div>
-                        <div className="flex gap-1.5">
-                          <Button variant="glass" size="sm" onClick={() => goDay(-1)} aria-label="Previous day"><ChevronLeft className="w-4 h-4" /></Button>
-                          <Button variant="glass" size="sm" onClick={() => goDay(1)} aria-label="Next day"><ChevronRight className="w-4 h-4" /></Button>
-                        </div>
+          {view === "week" ? (
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {days.map((d) => {
+                const list = sortClasses(d.classes || []);
+                return (
+                  <Card key={d.date} className={cx("p-4 space-y-2.5", d.isToday && "border-[color:var(--brand-ring)]")}>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-[14.5px] font-bold text-[color:var(--ink)]">{dayLabel(d.date)}</p>
+                        {d.isToday && <span className="text-[11px] font-bold text-[color:var(--accent-soft)]">TODAY</span>}
                       </div>
-
-                      {dayClasses.length === 0 ? (
-                        <Card className="p-6 sm:p-8 text-center">
-                          <span className="tn tn-brand tn-soft mx-auto w-12 h-12 rounded-xl flex items-center justify-center"><CalendarDays className="w-6 h-6" aria-hidden="true" /></span>
-                          <p className="text-[15.5px] font-semibold text-[color:var(--ink)] mt-3">A free day</p>
-                          <p className="text-[13.5px] text-[color:var(--muted)] mt-1">No classes here. Use the arrows or the strip above to look at another day.</p>
-                        </Card>
-                      ) : (
-                        <div className="space-y-2.5 sm:space-y-3">
-                          {dayClasses.map((c, i) => (
-                            <FadeIn key={c.id} delay={Math.min(i, 6) * 45}>
-                              <ClassRow c={c} tag={tags[c.id]} />
-                            </FadeIn>
-                          ))}
-                        </div>
-                      )}
+                      <Badge tone="neutral">{list.length} class{list.length === 1 ? "" : "es"}</Badge>
                     </div>
-                  )}
-                </FadeIn>
-              )}
-
-              {/* WEEK VIEW */}
-              {view === "week" && (
-                <FadeIn>
-                  <div className="grid md:grid-cols-2 gap-2.5 sm:gap-4">
-                    {week.days.map((d, i) => {
-                      const list = sortClasses(d.classes);
-                      return (
-                        <FadeIn key={d.date} delay={i * 40}>
-                          <Card className={cx("p-0 overflow-hidden h-full", d.isToday && "tn tn-brand !border-[color:var(--tn-solid)]")}>
+                    {list.length === 0 ? (
+                      <p className="text-[12.5px] text-[color:var(--muted)] py-2">No classes scheduled.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {list.map((c) => {
+                          const st = statusOf(c.status);
+                          return (
                             <button
-                              onClick={() => openDay(d.date)}
-                              className={cx(
-                                "w-full flex items-center justify-between px-4 sm:px-5 py-3.5 text-left bg-[color:var(--inset)] hover:bg-[color:var(--line-soft)] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-400"
-                              )}
+                              key={c._id || c.id}
+                              type="button"
+                              onClick={() => setSheet(c)}
+                              className="w-full rounded-xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] p-2.5 text-left hover:border-[color:var(--line-strong)] flex items-center justify-between gap-2"
                             >
-                              <span className="flex items-center gap-2.5">
-                                <span className="text-[15px] font-semibold text-[color:var(--ink)]">{dayLabel(d.date)}</span>
-                                {d.isToday && <Badge tone="brand">Today</Badge>}
-                              </span>
-                              <span className="flex items-center gap-1 text-[12.5px] text-[color:var(--muted)] tabular-nums">
-                                {countText(list.length)}<ChevronRight className="w-4 h-4" aria-hidden="true" />
+                              <div className="min-w-0">
+                                <p className="text-[13.5px] font-semibold text-[color:var(--ink)] truncate">{c.subject?.name || "Class"}</p>
+                                <p className="text-[12px] text-[color:var(--muted)] tabular-nums">
+                                  {c.plannedStartTime} – {c.plannedEndTime}{c.room ? ` · ${c.room}` : ""}
+                                </p>
+                              </div>
+                              <span className={`tn tn-${st.tone} tn-soft px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0`}>
+                                {st.label}
                               </span>
                             </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </Card>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* 7-day strip */}
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+                {days.map((d) => {
+                  const on = d.date === selected;
+                  return (
+                    <button
+                      key={d.date}
+                      type="button"
+                      onClick={() => setSelected(d.date)}
+                      className={cx(
+                        "rounded-2xl py-2.5 px-1 flex flex-col items-center border transition-all",
+                        on
+                          ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
+                          : d.isToday
+                            ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-ring)] text-[color:var(--ink)]"
+                            : "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--ink)]"
+                      )}
+                    >
+                      <span className="text-[11px] font-bold uppercase opacity-75">{weekdayShort(d.date)}</span>
+                      <span className="text-[16px] font-bold tabular-nums">{dayNum(d.date)}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-                            {list.length ? (
-                              <ul className="px-4 sm:px-5 py-3.5 space-y-2.5">
-                                {list.map((c) => {
-                                  const st = statusOf(c.status);
-                                  return (
-                                    <li key={c.id} className="flex items-center gap-3">
-                                      <span className="w-1 h-8 rounded-full shrink-0" style={{ background: colorOf(c) }} />
-                                      <span className="text-[12.5px] text-[color:var(--muted)] w-[88px] shrink-0 tabular-nums">{c.plannedStartTime}–{c.plannedEndTime}</span>
-                                      <span className={cx("text-[14px] text-[color:var(--ink)] truncate flex-1", c.status === "cancelled" && "line-through decoration-[color:var(--faint)] opacity-70")}>{c.subject?.name}</span>
-                                      {c.group && <Badge tone="brand">{c.group}</Badge>}
-                                      <span className={cx("tn tn-dot w-2.5 h-2.5 rounded-full shrink-0", `tn-${st.tone}`)} title={st.label} />
-                                    </li>
-                                  );
-                                })}
-                              </ul>
-                            ) : (
-                              <p className="px-4 sm:px-5 py-4 text-[13.5px] text-[color:var(--muted)]">No classes</p>
+              {dayClasses.length === 0 ? (
+                <EmptyState icon={CalendarDays} title="Free day" text="No classes scheduled for this day." />
+              ) : (
+                <div className="space-y-2.5">
+                  {dayClasses.map((c, idx) => {
+                    const prev = idx > 0 ? dayClasses[idx - 1] : null;
+                    const gap = prev ? toMin(c.plannedStartTime) - toMin(prev.plannedEndTime) : 0;
+                    const st = statusOf(c.status);
+                    return (
+                      <div key={c._id || c.id} className="space-y-2.5">
+                        {gap >= 25 && (
+                          <div className="flex items-center gap-2 px-3 text-[12px] font-medium text-[color:var(--muted)]">
+                            <Coffee className="w-3.5 h-3.5" />
+                            <span>{gap} min break</span>
+                          </div>
+                        )}
+                        <Card
+                          onClick={() => setSheet(c)}
+                          className="p-4 cursor-pointer hover:border-[color:var(--line-strong)] flex flex-wrap items-center justify-between gap-3"
+                          style={{ borderLeftWidth: "4px", borderLeftColor: colorOf(c) }}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[12.5px] font-semibold text-[color:var(--muted)] tabular-nums">
+                                {c.plannedStartTime} – {c.plannedEndTime}
+                              </span>
+                              <Badge tone="neutral" className="capitalize">{c.classType || "lecture"}</Badge>
+                            </div>
+                            <h3 className="text-[15.5px] font-bold text-[color:var(--ink)] mt-0.5">{c.subject?.name || "Class"}</h3>
+                            {(c.room || c.professor) && (
+                              <p className="text-[12.5px] text-[color:var(--muted)] mt-0.5">
+                                {[c.room && `Room ${c.room}`, c.professor].filter(Boolean).join(" · ")}
+                              </p>
                             )}
-                          </Card>
-                        </FadeIn>
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mt-4 px-1 text-[12.5px] text-[color:var(--muted)]">
-                    {["present", "absent", "excused", "cancelled", "pending"].map((k) => (
-                      <span key={k} className="inline-flex items-center gap-1.5">
-                        <span className={cx("tn tn-dot w-2.5 h-2.5 rounded-full", `tn-${STATUS[k].tone}`)} />{STATUS[k].label}
-                      </span>
-                    ))}
-                  </div>
-                </FadeIn>
+                          </div>
+                          <span className={`tn tn-${st.tone} tn-soft px-2.5 py-1 rounded-full text-[12px] font-semibold`}>
+                            {st.label}
+                          </span>
+                        </Card>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
-            </>
+            </div>
           )}
         </div>
       )}
+
+      {/* Class Details Modal */}
+      <Modal open={Boolean(sheet)} onClose={() => setSheet(null)} title={sheet?.subject?.name || "Class details"}>
+        {sheet && (
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line)] p-4 space-y-2">
+              <p className="text-[14px] font-semibold text-[color:var(--ink)] flex items-center gap-2 tabular-nums">
+                <Clock className="w-4 h-4 text-[color:var(--accent-soft)]" />
+                {sheet.plannedStartTime} – {sheet.plannedEndTime}
+              </p>
+              {sheet.room && (
+                <p className="text-[13px] text-[color:var(--body)] flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-[color:var(--muted)]" /> Room {sheet.room}
+                </p>
+              )}
+              {sheet.professor && (
+                <p className="text-[13px] text-[color:var(--body)] flex items-center gap-2">
+                  <User className="w-4 h-4 text-[color:var(--muted)]" /> {sheet.professor}
+                </p>
+              )}
+              {sheet.attendanceUnits > 1 && (
+                <p className="text-[12.5px] text-[color:var(--muted)] inline-flex items-center gap-1.5">
+                  <CalendarPlus className="w-4 h-4" /> Counts as {sheet.attendanceUnits} attendance units
+                </p>
+              )}
+            </div>
+
+            {sheet.lock?.locked && (
+              <Alert type="warning">
+                <span className="inline-flex items-center gap-1.5">
+                  <Lock className="w-4 h-4" />
+                  {LOCKS[sheet.lock.reason] || sheet.lock.reason || "Locked"}
+                </span>
+              </Alert>
+            )}
+          </div>
+        )}
+      </Modal>
     </div>
   );
-};
-
-export default Timetable;
+}

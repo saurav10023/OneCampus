@@ -1,7 +1,5 @@
 import API from "./axios";
-
-// API calls used only by the Home page. Self-contained on purpose: it imports nothing
-// but the shared axios instance, so it works whatever your other api file is called.
+import { invalidateCachePrefix } from "../lib/appCache";
 
 const V1 = "/api/v1";
 const S = (id) => `${V1}/setup/${id}`;
@@ -33,16 +31,22 @@ export const initials = (s = "") => s.split(/\s+/).filter(Boolean).slice(0, 3).m
 
 export const normOcc = (o) => ({
   id: o.id ?? o._id,
-  subjectId: o.subject?.id,
+  subjectId: o.subject?.id ?? o.subject?._id,
   name: o.subject?.name || "Class",
   code: o.subject?.code || initials(o.subject?.name),
   color: o.subject?.color || colorFor(o.subject?.id || o.subject?.name),
   start: o.plannedStartTime,
   end: o.plannedEndTime,
   room: o.room || null,
+  professor: o.professor || null,
   type: o.classType || "lecture",
+  group: o.group || null,
+  attendanceUnits: o.attendanceUnits || 1,
+  oneOff: Boolean(o.oneOff),
   status: o.status || "pending",
   lock: o.lock || null,
+  cancelledBy: o.cancelledBy || null,
+  reason: o.reason || null,
 });
 
 export const normEvent = (e) => ({
@@ -55,23 +59,34 @@ export const normEvent = (e) => ({
   confirmed: e.confirmedAt !== null,
 });
 
-// Top-level attendedUnits / heldUnits include extra classes and the ERP match, the same as the
-// percentage. The nested `timetable` counts are only a fallback.
 export const normAttendance = (a, setupTarget = 75) => {
   const subjects = asList(a, "subjects").map((s) => {
     const t = s.timetable ?? {};
-    const att = num(s.attendedUnits, s.attended, t.attendedUnits, t.attended, 0);
-    const held = num(s.heldUnits, s.held, t.heldUnits, t.held, 0);
-    const info = s.subject ?? s;
+    const att = num(s.attendedUnits, s.attended, s.present, t.attendedUnits, t.attended, 0);
+    const held = num(s.heldUnits, s.held, s.conducted, s.total, t.heldUnits, t.held, 0);
+    const subjObj = s.subject && typeof s.subject === "object" ? s.subject : null;
+    const sidObj = s.subjectId && typeof s.subjectId === "object" ? s.subjectId : null;
+    const info = subjObj ?? sidObj ?? s;
+    const id =
+      info.id ??
+      info._id ??
+      (typeof s.subjectId === "string" ? s.subjectId : null) ??
+      (typeof s.subject === "string" ? s.subject : null) ??
+      s.id ??
+      s._id;
+    const name = info.name || s.subjectName || s.name || "Subject";
+    const code = info.code || s.code || "";
     return {
-      id: info.id ?? info._id,
-      name: info.name,
-      code: info.code,
-      color: info.color || colorFor(info.id || info.name),
+      id,
+      name,
+      code,
+      color: info.color || s.color || colorFor(id || name),
       att,
+      attended: att,
       held,
-      pct: num(s.percentage, t.percentage, held ? (att / held) * 100 : null),
-      target: num(info.targetPercentage, s.target, setupTarget),
+      pct: num(s.percentage, s.currentPercentage, t.percentage, held ? (att / held) * 100 : null),
+      target: num(info.targetPercentage, s.targetPercentage, s.target, setupTarget),
+      left: num(s.upcomingUnits, s.left, s.projection?.upcomingUnits),
     };
   });
   const o = a?.overall ?? a?.summary ?? {};
@@ -82,10 +97,23 @@ export const normAttendance = (a, setupTarget = 75) => {
 
 /* ---------- requests ---------- */
 
+const bundleUnsupportedBases = new Set();
+
 export const homeApi = {
   activeSetup: async () => {
     const d = data(await API.get(`${V1}/setup/active`));
     return d?.setup ?? d;
+  },
+  bundle: async (id) => {
+    const base = API.defaults.baseURL || "";
+    if (bundleUnsupportedBases.has(base)) return null;
+    try {
+      return data(await API.get(`${S(id)}/home`));
+    } catch (e) {
+      if (e?.response?.status === 401) throw e;
+      if (e?.response?.status === 404) bundleUnsupportedBases.add(base);
+      return null;
+    }
   },
   today: async (id) => data(await API.get(`${S(id)}/occurrences/today`)),
   week: async (id) => data(await API.get(`${S(id)}/occurrences/week`, { params: { weekStart: 1 } })),
@@ -94,9 +122,29 @@ export const homeApi = {
   official: async (id) => data(await API.get(`${S(id)}/official`)),
   joinable: async (id) => asList(data(await API.get(`${S(id)}/official/schedules`)), "schedules"),
   updates: async (id) => asList(data(await API.get(`${S(id)}/official/updates`)), "updates"),
-  readAll: async (id) => data(await API.post(`${S(id)}/official/updates/read-all`)),
+  readAll: async (id) => {
+    const res = data(await API.post(`${S(id)}/official/updates/read-all`));
+    invalidateCachePrefix("home:");
+    invalidateCachePrefix(`setup:${id}:`);
+    return res;
+  },
   roles: async () => asList(data(await API.get(`${V1}/schedule-roles/mine`)), "roles"),
-  mark: async (id, occId, status, overrideCancellation = false) =>
-    data(await API.patch(`${S(id)}/occurrences/${occId}/status`, { status, overrideCancellation })),
-  clear: async (id, occId) => data(await API.delete(`${S(id)}/occurrences/${occId}/status`)),
+  mark: async (id, occId, status, overrideCancellation = false) => {
+    const res = data(await API.patch(`${S(id)}/occurrences/${occId}/status`, { status, overrideCancellation }));
+    invalidateCachePrefix("home:");
+    invalidateCachePrefix(`setup:${id}:`);
+    return res;
+  },
+  bulkMark: async (id, body) => {
+    const res = data(await API.patch(`${S(id)}/occurrences/status`, body));
+    invalidateCachePrefix("home:");
+    invalidateCachePrefix(`setup:${id}:`);
+    return res;
+  },
+  clear: async (id, occId) => {
+    const res = data(await API.delete(`${S(id)}/occurrences/${occId}/status`));
+    invalidateCachePrefix("home:");
+    invalidateCachePrefix(`setup:${id}:`);
+    return res;
+  },
 };

@@ -1,26 +1,23 @@
 import axios from "axios";
+import { clearAppCache, setCacheScope } from "../lib/appCache";
 
 // ---------------------------------------------------------------------------
 // Base URL
 //
 // VITE_API_URL is the backend address, for example https://onecampus-0s7c.onrender.com
 // (no trailing slash, no /api/v1). In local development use http://localhost:10000.
-// Vite bakes this value in at BUILD time, so after changing it on Vercel you must redeploy.
-// Login does not depend on cookies: the token from the login response is stored and sent
-// in the Authorization header, so it works across Vercel and Render in every browser.
 // ---------------------------------------------------------------------------
 
 const BASE_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
 
 if (!BASE_URL && import.meta.env.PROD) {
-  // eslint-disable-next-line no-console
   console.error("[api] VITE_API_URL is empty. Set it in the Vercel project settings and redeploy.");
 }
 
 const API = axios.create({
   baseURL: BASE_URL,
-  withCredentials: true, // the cookie is only a fallback
-  timeout: 60000, // a Render free-tier cold start can take close to a minute
+  withCredentials: true,
+  timeout: 60000,
 });
 
 // ---------------------------------------------------------------------------
@@ -52,20 +49,27 @@ const storage = {
 };
 
 const setSession = ({ user, accessToken } = {}) => {
-  if (user) storage.set("user", JSON.stringify(user));
+  if (user) {
+    storage.set("user", JSON.stringify(user));
+    setCacheScope(user?._id || user?.id);
+  }
   if (accessToken) storage.set("accessToken", accessToken);
 };
 
 const clearSession = () => {
   storage.remove("user");
   storage.remove("accessToken");
+  clearAppCache();
+  setCacheScope(null);
 };
 
 const getStoredUser = () => {
   const raw = storage.get("user");
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (parsed) setCacheScope(parsed?._id || parsed?.id);
+    return parsed;
   } catch {
     return null;
   }
@@ -85,15 +89,13 @@ API.interceptors.request.use(
 );
 
 // ---------------------------------------------------------------------------
-// Session expiry. Sent once, even if several requests fail together.
+// Session expiry
 // ---------------------------------------------------------------------------
 
 let expiring = false;
 const expireSession = (reason) => {
   if (expiring) return;
   expiring = true;
-  // This line names the request that ended the session, so a "login screen reappears"
-  // problem can be traced in the browser console (F12 -> Console).
   // eslint-disable-next-line no-console
   console.warn("[auth] session ended by a 401:", reason);
   clearSession();
@@ -102,11 +104,6 @@ const expireSession = (reason) => {
     expiring = false;
   }, 1000);
 };
-
-// ---------------------------------------------------------------------------
-// Response interceptor: only a real 401 ends the session.
-// Network errors, timeouts, 404 and 5xx (including a Render cold start) never log the user out.
-// ---------------------------------------------------------------------------
 
 const AUTH_PATHS = ["/login", "/register", "/logout"];
 
@@ -119,10 +116,8 @@ API.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // Nobody was logged in (for example a wrong password on /login)
     if (!storage.get("user")) return Promise.reject(error);
 
-    // A failed login, register or logout must not end the session
     const url = originalRequest.url || "";
     if (AUTH_PATHS.some((p) => url.includes(p))) return Promise.reject(error);
 
@@ -137,11 +132,10 @@ API.interceptors.response.use(
 
 const AUTH_BASE = "/api/v1/users";
 
-// Body: { identifier, password } (identifier = username or 10-digit mobile)
 export const loginUser = async (credentials) => {
   const res = await API.post(`${AUTH_BASE}/login`, credentials);
   const { user, accessToken, accountRestored } = res.data.data;
-  clearSession(); // never mix a previous account's token with this login
+  clearSession();
   setSession({ user, accessToken });
   return { user, accountRestored: Boolean(accountRestored) };
 };
@@ -166,12 +160,88 @@ export const fetchCurrentUser = async () => {
   return user;
 };
 
-// The server returns a fresh token, because the old one stops working after a password change
 export const changePassword = async ({ currentPassword, newPassword }) => {
   const res = await API.patch(`${AUTH_BASE}/me/password`, { currentPassword, newPassword });
   const { accessToken } = res.data.data ?? {};
   if (accessToken) storage.set("accessToken", accessToken);
   return res.data.data;
+};
+
+// ---------------------------------------------------------------------------
+// Saved accounts on device for One-Tap Login
+// ---------------------------------------------------------------------------
+
+const SAVED_ACCOUNTS_KEY = "savedLoginAccounts";
+const MAX_SAVED_ACCOUNTS = 5;
+
+const normalizeSavedAccount = (item) => {
+  if (!item || typeof item !== "object") return null;
+  const identifier = String(item.identifier || "").trim();
+  const password = String(item.password || "");
+  if (!identifier || !password) return null;
+  return {
+    identifier,
+    password,
+    fullName: String(item.fullName || "").trim(),
+    username: String(item.username || "").trim(),
+    role: String(item.role || "").trim(),
+    savedAt: item.savedAt || new Date().toISOString(),
+  };
+};
+
+export const getSavedAccounts = async () => {
+  try {
+    const raw = storage.get(SAVED_ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(normalizeSavedAccount).filter(Boolean).slice(0, MAX_SAVED_ACCOUNTS);
+  } catch {
+    return [];
+  }
+};
+
+export const saveLoginAccount = async ({ identifier, password, user } = {}) => {
+  const cleanId = String(identifier || user?.username || user?.mobile || "").trim();
+  const cleanPw = String(password || "");
+  if (!cleanId || !cleanPw) return getSavedAccounts();
+
+  const existing = await getSavedAccounts();
+  const idLower = cleanId.toLowerCase();
+  const usernameLower = String(user?.username || "").trim().toLowerCase();
+
+  const entry = {
+    identifier: cleanId,
+    password: cleanPw,
+    fullName: String(user?.fullName || "").trim(),
+    username: String(user?.username || "").trim(),
+    role: String(user?.role || "").trim(),
+    savedAt: new Date().toISOString(),
+  };
+
+  const next = [
+    entry,
+    ...existing.filter((a) => {
+      const aId = a.identifier.toLowerCase();
+      const aUser = a.username.toLowerCase();
+      return aId !== idLower && (!usernameLower || (aUser !== usernameLower && aId !== usernameLower));
+    }),
+  ].slice(0, MAX_SAVED_ACCOUNTS);
+
+  storage.set(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+  return next;
+};
+
+export const removeSavedAccount = async (identifier) => {
+  const target = String(identifier || "").trim().toLowerCase();
+  const existing = await getSavedAccounts();
+  const next = existing.filter((a) => a.identifier.toLowerCase() !== target);
+  if (next.length) {
+    storage.set(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+  } else {
+    storage.remove(SAVED_ACCOUNTS_KEY);
+  }
+  return next;
 };
 
 export { getStoredUser, clearSession };

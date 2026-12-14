@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Camera, GraduationCap, ShieldCheck, Trash2 } from "lucide-react";
+import { Camera, ChevronDown, GraduationCap, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { changePassword } from "../api/axios";
 import { profileApi, errMsg } from "../api/endpoints";
-import { Alert, Badge, Button, Card, Field, Modal, PageHeader, fmtDate } from "../components/Ui";
+import { BRANCHES, SECTIONS } from "../lib/academic";
+import { Alert, Badge, Button, Card, Field, Modal, PageHeader, cx, fmtDate } from "../components/Ui";
 
 // Fields PATCH /users/me accepts (college is not editable).
 const FIELDS = [
@@ -123,10 +124,12 @@ const Profile = () => {
     setMsg({ type: "", text: "" });
   };
 
-  /* ---------------- password ---------------- */
+  /* ---------------- password & danger toggles ---------------- */
   const [pw, setPw] = useState({ current: "", next: "", confirm: "" });
+  const [pwOpen, setPwOpen] = useState(false);
   const [pwSaving, setPwSaving] = useState(false);
   const [pwMsg, setPwMsg] = useState({ type: "", text: "" });
+  const [dangerOpen, setDangerOpen] = useState(false);
 
   const savePassword = async (e) => {
     e.preventDefault();
@@ -251,7 +254,10 @@ const Profile = () => {
 
         {/* details */}
         <Card className={CARD_PAD}>
-          <h2 className="text-[17px] font-semibold text-[color:var(--ink)] mb-1">Personal details</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <h2 className="text-[17px] font-semibold text-[color:var(--ink)]">Personal details</h2>
+            {dirty && <Badge tone="amber">Unsaved changes</Badge>}
+          </div>
           <p className="text-[13.5px] text-[color:var(--muted)] mb-5">Your college cannot be changed here.</p>
 
           <form onSubmit={saveProfile} className="space-y-4">
@@ -259,7 +265,7 @@ const Profile = () => {
 
             <div className="grid sm:grid-cols-2 gap-4">
               <Field label="College" value={user?.college || ""} disabled readOnly className="sm:col-span-2" />
-              {FIELDS.map((f) => (
+              {FIELDS.filter((f) => f.name !== "branch" && f.name !== "section").map((f) => (
                 <Field
                   key={f.name}
                   label={f.label}
@@ -272,6 +278,48 @@ const Profile = () => {
                   autoComplete="off"
                 />
               ))}
+
+              <div className="sm:col-span-2 space-y-2">
+                <span className="block text-[13px] font-medium text-[color:var(--body)]">Branch</span>
+                <div className="flex flex-wrap gap-2">
+                  {BRANCHES.map((b) => (
+                    <button
+                      key={b}
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, branch: b }))}
+                      className={cx(
+                        "h-9 px-3.5 rounded-xl border text-[13px] font-semibold transition-colors",
+                        form.branch === b
+                          ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
+                          : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--body)] hover:text-[color:var(--ink)]"
+                      )}
+                    >
+                      {b}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="sm:col-span-2 space-y-2">
+                <span className="block text-[13px] font-medium text-[color:var(--body)]">Section</span>
+                <div className="flex flex-wrap gap-2">
+                  {SECTIONS.map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, section: sec }))}
+                      className={cx(
+                        "h-9 w-11 rounded-xl border text-[13.5px] font-bold transition-colors",
+                        form.section === sec
+                          ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
+                          : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--body)] hover:text-[color:var(--ink)]"
+                      )}
+                    >
+                      {sec}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-3 pt-1">
@@ -287,34 +335,67 @@ const Profile = () => {
           </form>
         </Card>
 
-        {/* password */}
+        {/* password (collapsible) */}
         <Card className={CARD_PAD}>
-          <h2 className="text-[17px] font-semibold text-[color:var(--ink)] mb-1">Change password</h2>
-          <p className="text-[13.5px] text-[color:var(--muted)] mb-5">At least 8 characters. Your other devices will be signed out.</p>
+          <button
+            type="button"
+            onClick={() => setPwOpen((v) => !v)}
+            aria-expanded={pwOpen}
+            className="w-full flex items-center justify-between gap-3 text-left"
+          >
+            <div className="flex items-center gap-3">
+              <span className="w-9 h-9 rounded-xl bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] text-[color:var(--accent-soft)] flex items-center justify-center shrink-0">
+                <KeyRound className="w-4 h-4" />
+              </span>
+              <div>
+                <h2 className="text-[17px] font-semibold text-[color:var(--ink)]">Change password</h2>
+                <p className="text-[13px] text-[color:var(--muted)]">Update your account security</p>
+              </div>
+            </div>
+            <ChevronDown className={cx("w-5 h-5 text-[color:var(--muted)] transition-transform", pwOpen && "rotate-180")} />
+          </button>
 
-          <form onSubmit={savePassword} className="space-y-4 max-w-md">
-            <Alert type={pwMsg.type || "info"}>{pwMsg.text}</Alert>
-            <Field label="Current password" type="password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" required />
-            <Field label="New password" type="password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" minLength={8} required />
-            <Field label="Confirm new password" type="password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} autoComplete="new-password" required />
-            <Button type="submit" loading={pwSaving}>
-              Update password
-            </Button>
-          </form>
+          {pwOpen && (
+            <form onSubmit={savePassword} className="space-y-4 max-w-md mt-5 pt-4 border-t border-[color:var(--line-soft)]">
+              <Alert type={pwMsg.type || "info"}>{pwMsg.text}</Alert>
+              <Field label="Current password" type="password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" required />
+              <Field label="New password" type="password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" minLength={8} required hint="At least 8 characters. Mix uppercase, numbers & symbols for strength." />
+              <Field label="Confirm new password" type="password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} autoComplete="new-password" required />
+              <Button type="submit" loading={pwSaving}>
+                Update password
+              </Button>
+            </form>
+          )}
         </Card>
 
-        {/* danger */}
-        <Card className={`${CARD_PAD} border-rose-200`}>
-          <div className="flex items-center gap-2 text-[#A32A42] mb-1">
-            <Trash2 className="w-5 h-5" />
-            <h2 className="text-[17px] font-semibold">Delete account</h2>
-          </div>
-          <p className="text-[13.5px] text-[color:var(--muted)] mb-4 max-w-xl">
-            Your account is deactivated right away. If you log in again within the grace period, it is restored with your data.
-          </p>
-          <Button variant="danger" onClick={() => { setDelConfirm(""); setDelError(""); setDelOpen(true); }}>
-            Delete my account
-          </Button>
+        {/* danger (collapsible) */}
+        <Card className={`${CARD_PAD} border-[color:var(--bad-line)]`}>
+          <button
+            type="button"
+            onClick={() => setDangerOpen((v) => !v)}
+            aria-expanded={dangerOpen}
+            className="w-full flex items-center justify-between gap-3 text-left"
+          >
+            <div className="flex items-center gap-3 text-[color:var(--bad-fg)]">
+              <Trash2 className="w-5 h-5 shrink-0" />
+              <div>
+                <h2 className="text-[17px] font-semibold">Danger zone</h2>
+                <p className="text-[13px] text-[color:var(--muted)]">Deactivate or delete your account</p>
+              </div>
+            </div>
+            <ChevronDown className={cx("w-5 h-5 text-[color:var(--muted)] transition-transform", dangerOpen && "rotate-180")} />
+          </button>
+
+          {dangerOpen && (
+            <div className="mt-4 pt-4 border-t border-[color:var(--bad-line)] space-y-3">
+              <p className="text-[13.5px] text-[color:var(--muted)] max-w-xl">
+                Your account is deactivated right away. If you log in again within the grace period, it is restored with your data.
+              </p>
+              <Button variant="danger" onClick={() => { setDelConfirm(""); setDelError(""); setDelOpen(true); }}>
+                Delete my account
+              </Button>
+            </div>
+          )}
         </Card>
       </div>
 

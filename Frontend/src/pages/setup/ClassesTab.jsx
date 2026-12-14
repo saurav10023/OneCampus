@@ -7,6 +7,7 @@ import {
   Clock,
   Eye,
   EyeOff,
+  Grid3X3,
   Layers,
   Pencil,
   Plus,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import { rulesApi, subjectsApi, extraApi, errMsg } from "../../api/endpoints";
 import { WEEKDAYS } from "../../lib/dates";
+import BitAddClasses from "../../components/BitAddClasses";
 import { Alert, Badge, Button, Card, EmptyState, Field, PageSpinner, cx } from "../../components/Ui";
 import { FormLabel, FormModal, focusFirstInvalid, shortOf, useNoteDialog } from "../../components/FormKit";
 
@@ -248,6 +250,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [bitOpen, setBitOpen] = useState(false);
   const [ask, noteDialog] = useNoteDialog();
   const [view, setView] = useState("day"); // day | subject
   const [showArchived, setShowArchived] = useState(false);
@@ -740,9 +743,15 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
             <p className="text-[13.5px] text-[color:var(--muted)]">Repeats every week for the whole semester.</p>
           </div>
           {!readOnly && (
-            <Button size="sm" onClick={() => openRule(null)} disabled={noSubjects}>
-              <CalendarPlus className="w-4 h-4" aria-hidden="true" />Add class
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="glass" onClick={() => setBitOpen(true)} disabled={noSubjects}>
+                <Grid3X3 className="w-4 h-4 text-[color:var(--accent-soft)]" aria-hidden="true" />
+                BIT Format (Best)
+              </Button>
+              <Button size="sm" onClick={() => openRule(null)} disabled={noSubjects}>
+                <CalendarPlus className="w-4 h-4" aria-hidden="true" />Add class
+              </Button>
+            </div>
           )}
         </div>
 
@@ -961,6 +970,18 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
       </FormModal>
 
       {noteDialog}
+
+      <BitAddClasses
+        open={bitOpen}
+        onClose={() => setBitOpen(false)}
+        setupId={setupId}
+        subjects={subjects}
+        existingRules={rules}
+        onDone={(count) => {
+          setNotice(`Added ${count} weekly class${count === 1 ? "" : "es"} from BIT Format Grid.`);
+          load();
+        }}
+      />
     </div>
   );
 };

@@ -60,6 +60,7 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
   const [confirmName, setConfirmName] = useState("");
   const [alsoUnpublish, setAlsoUnpublish] = useState(null); // true | false | null (not chosen)
   const [deleting, setDeleting] = useState(false);
+  const [countdown, setCountdown] = useState(0);
   const [deleteError, setDeleteError] = useState("");
   const [dangerOpen, setDangerOpen] = useState(false);
 
@@ -114,6 +115,20 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
     setPendingLeave(null);
     await send(changes, false);
   };
+
+  useEffect(() => {
+    if (countdown <= 0) return undefined;
+    const t = setTimeout(() => {
+      if (countdown === 1) {
+        setCountdown(0);
+        remove();
+      } else {
+        setCountdown((c) => c - 1);
+      }
+    }, 1000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [countdown]);
 
   const remove = async () => {
     setDeleting(true);
@@ -238,14 +253,25 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
 
                 <Field label="Type the setup name to confirm" value={confirmName} onChange={(e) => setConfirmName(e.target.value)} placeholder={setup.name} />
                 <Alert type="error">{deleteError}</Alert>
-                <Button
-                  variant="danger"
-                  loading={deleting}
-                  disabled={confirmName !== setup.name || (published && alsoUnpublish === null)}
-                  onClick={remove}
-                >
-                  Delete setup permanently
-                </Button>
+                {countdown > 0 ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button variant="glass" onClick={() => setCountdown(0)}>
+                      Undo delete ({countdown}s)
+                    </Button>
+                    <Button variant="danger" loading={deleting} onClick={() => { setCountdown(0); remove(); }}>
+                      Delete immediately
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    variant="danger"
+                    loading={deleting}
+                    disabled={confirmName !== setup.name || (published && alsoUnpublish === null)}
+                    onClick={() => setCountdown(5)}
+                  >
+                    Delete setup permanently
+                  </Button>
+                )}
               </div>
             </div>
           </FadeIn>

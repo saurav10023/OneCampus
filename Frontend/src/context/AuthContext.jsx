@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   loginUser,
   logoutUser,
@@ -7,12 +7,14 @@ import {
   clearSession,
   registerUser,
 } from "../api/axios";
+import { resolveActiveSetup } from "../api/endpoints";
 
 export const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [lastLoginRestored, setLastLoginRestored] = useState(false);
 
   const clearUser = useCallback(() => {
     clearSession();
@@ -24,8 +26,6 @@ export const AuthProvider = ({ children }) => {
       const current = await fetchCurrentUser();
       setUser(current || null);
     } catch (error) {
-      // Only a rejected session ends the login. Network errors, timeouts, 404 and 5xx
-      // (a Render cold start, for example) keep the cached user.
       if (error?.response?.status === 401) {
         clearSession();
         setUser(null);
@@ -41,14 +41,13 @@ export const AuthProvider = ({ children }) => {
     const cached = getStoredUser();
 
     if (cached) {
-      // Show the cached user instantly, then confirm with the server.
       setUser(cached);
       refreshUser();
+      resolveActiveSetup().catch(() => {});
     } else {
       setLoading(false);
     }
 
-    // Fired by api/axios.js when the server answers 401 to a logged-in request.
     window.addEventListener("auth:session-expired", clearUser);
 
     return () => {
@@ -56,20 +55,15 @@ export const AuthProvider = ({ children }) => {
     };
   }, [refreshUser, clearUser]);
 
-  // Returns the user. `lastLoginRestored` is true when logging in cancelled a pending deletion.
-  const [lastLoginRestored, setLastLoginRestored] = useState(false);
-
-  const login = async (credentials) => {
+  const login = useCallback(async (credentials) => {
     const { user: loggedIn, accountRestored } = await loginUser(credentials);
     setLastLoginRestored(accountRestored);
 
-    // Confirm the server accepts the token it just issued BEFORE entering the app.
-    // Without this check a server that rejects the token (wrong auth setup) shows up as the
-    // login page flashing back a second later, with no explanation.
     try {
       const confirmed = await fetchCurrentUser();
       const finalUser = confirmed || loggedIn;
       setUser(finalUser);
+      resolveActiveSetup().catch(() => {});
       return finalUser;
     } catch (error) {
       if (error?.response?.status === 401) {
@@ -81,15 +75,14 @@ export const AuthProvider = ({ children }) => {
             "or ACCESS_TOKEN_SECRET differs). Please tell the developer."
         );
       }
-      // Network hiccup or a 5xx: the login itself worked, so keep the user signed in.
       setUser(loggedIn);
       return loggedIn;
     }
-  };
+  }, []);
 
-  const register = async (payload) => registerUser(payload);
+  const register = useCallback(async (payload) => registerUser(payload), []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       await logoutUser();
     } catch (error) {
@@ -97,33 +90,30 @@ export const AuthProvider = ({ children }) => {
     } finally {
       clearUser();
     }
-  };
+  }, [clearUser]);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isAuthenticated: Boolean(user),
-        login,
-        lastLoginRestored,
-        register,
-        logout,
-        setUser,
-        refreshUser,
-        loading,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({
+      user,
+      isAuthenticated: Boolean(user),
+      login,
+      lastLoginRestored,
+      register,
+      logout,
+      setUser,
+      refreshUser,
+      loading,
+    }),
+    [user, login, lastLoginRestored, register, logout, refreshUser, loading]
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = () => {
   const ctx = useContext(AuthContext);
-
   if (!ctx) {
     throw new Error("useAuth must be used inside <AuthProvider>");
   }
-
   return ctx;
 };

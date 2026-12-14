@@ -1,46 +1,97 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, Outlet } from "react-router-dom";
-import { setupsApi, errMsg } from "../api/endpoints";
+import { errMsg, getCachedActiveSetup, hydrateActiveSetup, resolveActiveSetup } from "../api/endpoints";
 import { Alert, Button, PageSpinner } from "./Ui";
 
-const ActiveSetupRoute = () => {
-  const [state, setState] = useState({ loading: true, setup: null, redirect: "", error: "" });
+const REVALIDATE_MS = 15000;
 
-  const load = useCallback(async () => {
+const toState = (resolved) => ({
+  loading: false,
+  setup: resolved?.setup || null,
+  redirect: resolved?.noSetup ? resolved.redirectTo : "",
+  error: "",
+});
+
+const ActiveSetupRoute = () => {
+  const [state, setState] = useState(() => {
+    const cached = getCachedActiveSetup();
+    return cached
+      ? toState(cached)
+      : { loading: true, setup: null, redirect: "", error: "" };
+  });
+
+  const aliveRef = useRef(true);
+  const setupRef = useRef(state.setup);
+
+  useEffect(() => {
+    setupRef.current = state.setup;
+  }, [state.setup]);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    if (!setupRef.current) {
+      hydrateActiveSetup().then((persisted) => {
+        if (aliveRef.current && persisted?.setup && !setupRef.current) {
+          setState(toState(persisted));
+        }
+      });
+    }
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+
+  const load = useCallback(async ({ force = false } = {}) => {
+    const freshCached = !force ? getCachedActiveSetup(REVALIDATE_MS) : null;
+    if (freshCached?.setup && setupRef.current?._id === freshCached.setup._id) {
+      return freshCached.setup;
+    }
+
     try {
-      const setup = await setupsApi.active();
-      setState({ loading: false, setup, redirect: "", error: "" });
+      const resolved = await resolveActiveSetup();
+      if (!aliveRef.current) return null;
+      setState(toState(resolved));
+      return resolved.setup;
     } catch (e) {
-      if (e?.response?.status !== 404) {
-        return setState({ loading: false, setup: null, redirect: "", error: errMsg(e, "Could not load your setup") });
-      }
-      // No ACTIVE setup. Only a user with no setups at all needs onboarding.
-      try {
-        const any = await setupsApi.list();
-        setState({ loading: false, setup: null, redirect: any.length ? "/setups" : "/onboarding/setup", error: "" });
-      } catch (e2) {
-        setState({ loading: false, setup: null, redirect: "", error: errMsg(e2, "Could not load your setups") });
-      }
+      if (!aliveRef.current) return null;
+      if (setupRef.current) return setupRef.current;
+      setState({
+        loading: false,
+        setup: null,
+        redirect: "",
+        error: errMsg(e, "Could not load your setups"),
+      });
+      return null;
     }
   }, []);
 
   useEffect(() => {
-    load();
+    const id = setTimeout(() => {
+      load();
+    }, 0);
+    return () => clearTimeout(id);
   }, [load]);
 
-  if (state.loading) return <PageSpinner />;
+  if (state.loading && !state.setup && !state.redirect) return <PageSpinner />;
   if (state.redirect) return <Navigate to={state.redirect} replace />;
 
   if (state.error || !state.setup) {
     return (
       <div className="max-w-xl mx-auto px-4 py-14 space-y-4">
         <Alert type="error">{state.error || "No active setup."}</Alert>
-        <Button onClick={() => { setState((s) => ({ ...s, loading: true })); load(); }}>Try again</Button>
+        <Button
+          onClick={() => {
+            setState((s) => ({ ...s, loading: true, error: "" }));
+            load({ force: true });
+          }}
+        >
+          Try again
+        </Button>
       </div>
     );
   }
 
-  return <Outlet context={{ setup: state.setup, reload: load }} />;
+  return <Outlet context={{ setup: state.setup, reload: () => load({ force: true }) }} />;
 };
 
 export default ActiveSetupRoute;

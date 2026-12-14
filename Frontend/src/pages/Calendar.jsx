@@ -1,596 +1,1111 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { useOutletContext } from "react-router-dom";
+import { useLocation, useOutletContext } from "react-router-dom";
 import {
-  AlertCircle, Ban, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, ClipboardList,
-  Clock, GraduationCap, MapPin, RefreshCw, ShieldCheck, Sparkles, Sun, X, XCircle,
+  AlertCircle,
+  CalendarDays,
+  CalendarRange,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Clock,
+  Filter,
+  GraduationCap,
+  List,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Sun,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
-import { eventsApi, occurrencesApi, errMsg, toDateInput } from "../api/endpoints";
-import { normOcc } from "../api/home";
-import { cx } from "../components/Ui";
+import { attendanceApi, errMsg, eventsApi, extraApi, occurrencesApi, toDateInput } from "../api/endpoints";
+import { normAttendance, normOcc } from "../api/home";
+import { adviceOf, round1 } from "../lib/attendance";
+import { AttendanceClassRow, projectAttendance } from "../components/AttendanceClassRow";
+import { Alert, Badge, Button, Card, Field, Modal, PageHeader, cx } from "../components/Ui";
+import { SkeletonCards } from "../components/Ux";
 
-/* ------------------------------------------------------------------ *
- *  Calendar: just the month grid. Tap a day to open a pop-up with that
- *  day's events and classes (bottom sheet on phones, centred on desktop).
- *  Route it inside the same layout as Attendance (it reads `setup`
- *  from the outlet context).
- *
- *  Grid layout uses container queries (@xl: / @2xl:):
- *    narrow : day number, class dots, event icon, tinted day, event bar
- *    medium : + class count and event name
- *    wide   : + class chips with time and subject
- * ------------------------------------------------------------------ */
-
-/* ---------- date helpers (YYYY-MM-DD strings, UTC math) ---------- */
 const DAY = 86400000;
-const toUtc = (iso) => { const [y, m, d] = iso.split("-").map(Number); return Date.UTC(y, m - 1, d); };
+const toUtc = (iso) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return Date.UTC(y, m - 1, d);
+};
 const fromUtc = (t) => new Date(t).toISOString().slice(0, 10);
 const addDays = (iso, n) => fromUtc(toUtc(iso) + n * DAY);
-const diffDays = (a, b) => Math.round((toUtc(b) - toUtc(a)) / DAY);
-const dowMon = (iso) => (new Date(toUtc(iso)).getUTCDay() + 6) % 7; // Monday = 0
+const dowMon = (iso) => (new Date(toUtc(iso)).getUTCDay() + 6) % 7;
 const monthKey = (y, m) => `${y}-${String(m + 1).padStart(2, "0")}`;
 const gridFor = (y, m) => {
   const first = `${monthKey(y, m)}-01`;
   const start = addDays(first, -dowMon(first));
   return Array.from({ length: 42 }, (_, i) => addDays(start, i));
 };
-const shiftMonth = (y, m, n) => { const t = new Date(Date.UTC(y, m + n, 1)); return { y: t.getUTCFullYear(), m: t.getUTCMonth() }; };
+const shiftMonth = (y, m, n) => {
+  const t = new Date(Date.UTC(y, m + n, 1));
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth() };
+};
 const todayIn = (tz) => new Intl.DateTimeFormat("en-CA", { timeZone: tz || "Asia/Kolkata" }).format(new Date());
 
 const F_MONTH = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "long", year: "numeric" });
 const F_LONG = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" });
-const F_WEEKDAY = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long" });
+const F_WEEKDAY = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short" });
 const F_DM = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
-const F_ARIA = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
 const at = (f, iso) => f.format(new Date(toUtc(iso)));
-const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-/* ---------- data shaping ---------- */
+const WEEK_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const VIEWS = [
+  { key: "month", label: "Month", icon: CalendarDays },
+  { key: "week", label: "Week", icon: CalendarRange },
+  { key: "day", label: "Day", icon: Clock },
+  { key: "agenda", label: "Agenda", icon: List },
+  { key: "year", label: "Year", icon: Sparkles },
+];
+
+const FILTERS = [
+  { key: "all", label: "All" },
+  { key: "unmarked", label: "Unmarked" },
+  { key: "holiday", label: "Holidays" },
+  { key: "exam", label: "Exams" },
+  { key: "quiz", label: "Quizzes" },
+  { key: "other", label: "Events" },
+];
+
 const occList = (res) => {
   if (Array.isArray(res)) return res;
   for (const x of [res, res?.data, res?.data?.data]) if (Array.isArray(x?.occurrences)) return x.occurrences;
   return [];
 };
 const occDate = (o) => String(o?.date ?? o?.occurrenceDate ?? o?.day ?? "").slice(0, 10);
-const byStart = (a, b) => String(a.start).localeCompare(String(b.start));
+const byStart = (a, b) => String(a.start || "").localeCompare(String(b.start || ""));
+const mins = (t) => {
+  const [h, m] = String(t || "0:0").split(":").map(Number);
+  return h * 60 + (m || 0);
+};
+
 const normEv = (e) => {
   const start = toDateInput(e.startDate ?? e.date ?? e.start);
   const end = toDateInput(e.endDate ?? e.end) || start;
-  return { id: e.id ?? e._id ?? `${e.title}-${start}`, title: e.title || e.name || "Event", type: e.type || "other", start, end, draft: e.confirmed === false };
+  return {
+    id: e.id ?? e._id ?? `${e.title}-${start}`,
+    title: e.title || e.name || "Event",
+    type: e.type || "other",
+    start,
+    end,
+    draft: e.confirmed === false || e.confirmedAt === null,
+    affectsClasses: Boolean(e.affectsClasses),
+    official: Boolean(e.officialItemId || e.source === "official"),
+  };
 };
-const rangeText = (e) => (e.start === e.end ? at(F_DM, e.start) : `${at(F_DM, e.start)} – ${at(F_DM, e.end)}`);
-const lengthText = (e) => { const n = diffDays(e.start, e.end) + 1; return n > 1 ? plural(n, "day", "days") : "1 day"; };
-
-/* ---------- look-up tables (every status has an icon and a text label) ---------- */
-const STATUS = {
-  present: { label: "Present", icon: CheckCircle2, pill: "bg-emerald-50 text-emerald-800 border-emerald-300" },
-  absent: { label: "Absent", icon: XCircle, pill: "bg-rose-50 text-[#9F1239] border-rose-300" },
-  excused: { label: "Excused", icon: ShieldCheck, pill: "bg-sky-50 text-sky-800 border-sky-300" },
-  cancelled: { label: "Cancelled", icon: Ban, pill: "bg-[color:var(--surface)] text-[color:var(--body)] border-[color:var(--line-strong)]" },
-  not_counted: { label: "Not counted", icon: CircleDashed, pill: "bg-amber-50 text-amber-900 border-amber-300" },
-  pending: { label: "Upcoming", icon: Clock, pill: "bg-indigo-50 text-indigo-800 border-indigo-300" },
-  unmarked: { label: "Not marked", icon: AlertCircle, pill: "bg-amber-50 text-amber-900 border-amber-300" },
-};
-const DOT = { present: "#10B981", absent: "#F43F5E", excused: "#0EA5E9", cancelled: "#9AA0B5", not_counted: "#F59E0B" };
-const statusFor = (c, date, today) => (c.status === "pending" ? (date < today ? STATUS.unmarked : STATUS.pending) : STATUS[c.status] || STATUS.pending);
 
 const EV = {
-  holiday: { label: "Holiday", icon: Sun, ink: "text-amber-700", bar: "bg-amber-500", edge: "bg-amber-500", soft: "bg-amber-100 text-amber-900", card: "border-amber-300 bg-amber-50 text-amber-900", tint: "border-amber-300 bg-amber-50" },
-  exam: { label: "Exam", icon: GraduationCap, ink: "text-rose-700", bar: "bg-rose-500", edge: "bg-rose-500", soft: "bg-rose-100 text-[#9F1239]", card: "border-rose-300 bg-rose-50 text-[#9F1239]", tint: "border-rose-300 bg-rose-50" },
-  quiz: { label: "Quiz", icon: ClipboardList, ink: "text-sky-700", bar: "bg-sky-500", edge: "bg-sky-500", soft: "bg-sky-100 text-sky-900", card: "border-sky-300 bg-sky-50 text-sky-900", tint: "border-sky-300 bg-sky-50" },
-  other: { label: "Event", icon: Sparkles, ink: "text-violet-700", bar: "bg-violet-500", edge: "bg-violet-500", soft: "bg-violet-100 text-violet-900", card: "border-violet-300 bg-violet-50 text-violet-900", tint: "border-violet-300 bg-violet-50" },
+  holiday: { label: "Holiday", icon: Sun, dot: "bg-[color:var(--warn-solid)]", badge: "amber", pill: "bg-[color:var(--warn-bg)] border-[color:var(--warn-line)] text-[color:var(--warn-fg)]" },
+  exam: { label: "Exam", icon: GraduationCap, dot: "bg-[color:var(--bad-solid)]", badge: "red", pill: "bg-[color:var(--bad-bg)] border-[color:var(--bad-line)] text-[color:var(--bad-fg)]" },
+  quiz: { label: "Quiz", icon: ClipboardList, dot: "bg-[color:var(--info-solid)]", badge: "info", pill: "bg-[color:var(--info-bg)] border-[color:var(--info-line)] text-[color:var(--info-fg)]" },
+  other: { label: "Event", icon: Sparkles, dot: "bg-[#8B5CF6]", badge: "violet", pill: "bg-[color:var(--violet-bg)] border-[color:var(--violet-line)] text-[color:var(--violet-fg)]" },
 };
 const evTone = (e) => EV[e.type] || EV.other;
 
-/* ---------- shared bits ---------- */
-const SEL = "bg-[#4F46E5] border-[#4F46E5] text-white";
-const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface)]";
+const HOURS = Array.from({ length: 12 }, (_, i) => i + 8); // 08:00 -> 19:00
 
-const GlassBtn = ({ className, ...p }) => (
-  <button
-    type="button"
-    {...p}
-    className={cx(
-      "inline-flex items-center justify-center rounded-xl border border-[color:var(--line-strong)] bg-[color:var(--surface)] text-[color:var(--ink)] transition-colors",
-      "hover:bg-[color:var(--inset)] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none",
-      FOCUS,
-      className
-    )}
-  />
-);
+export default function Calendar() {
+  const { setup } = useOutletContext();
+  const location = useLocation();
+  const setupId = setup._id;
+  const target = setup.targetPercentage ?? 75;
+  const today = useMemo(() => todayIn(setup.timezone), [setup.timezone]);
+  const focusDate = location.state?.focusDate;
 
-const Dot = ({ c, onDark }) => {
-  const base = DOT[c.status];
-  const col = c.color || "#4F46E5";
-  const style = base
-    ? { background: base }
-    : { background: "transparent", boxShadow: `inset 0 0 0 1.75px ${onDark ? "rgba(255,255,255,.95)" : col}` };
-  return <span className={cx("h-2 w-2 shrink-0 rounded-full", base && onDark && "ring-1 ring-white/80")} style={style} />;
-};
+  const initialDate = focusDate && /^\d{4}-\d{2}-\d{2}$/.test(focusDate) ? focusDate : today;
+  const [cursor, setCursor] = useState(() => ({
+    y: Number(initialDate.slice(0, 4)),
+    m: Number(initialDate.slice(5, 7)) - 1,
+  }));
+  const [selected, setSelected] = useState(initialDate);
+  const [view, setView] = useState("month");
+  const [zoom, setZoom] = useState(1); // 0.8 | 1 | 1.25 | 1.5
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
 
-/* ---------- one day cell ---------- */
-const Cell = ({ date, inMonth, selected, isToday, classes, events, tabIndex, onPick }) => {
-  const ev = events[0];
-  const tone = ev ? evTone(ev) : null;
-  const EvIcon = tone?.icon;
-  const weekend = dowMon(date) >= 5;
+  const [occsByDate, setOccsByDate] = useState({});
+  const [events, setEvents] = useState([]);
+  const [att, setAtt] = useState(null);
+  const [erpSet, setErpSet] = useState(new Set());
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [busyId, setBusyId] = useState("");
 
-  const limit = events.length ? 2 : 3;
-  const shown = classes.slice(0, limit);
-  const more = classes.length - shown.length;
-  const strips = events.slice(0, classes.length ? 1 : 2);
-  const hiddenEvents = events.length - strips.length;
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
+  const [dayModalOpen, setDayModalOpen] = useState(false);
+  const [eventModal, setEventModal] = useState(null); // null | { mode: "new"|"edit", id?, title, type, startDate, endDate, affectsClasses }
+  const [eventBusy, setEventBusy] = useState(false);
+  const [eventErr, setEventErr] = useState("");
+  const [overrideTarget, setOverrideTarget] = useState(null);
 
-  const label = `${at(F_ARIA, date)}${isToday ? ", today" : ""}, ${classes.length === 0 ? "no classes" : plural(classes.length, "class", "classes")}${events.length ? `, ${events.map((e) => `${e.title} (${evTone(e).label})`).join(", ")}` : ""}`;
+  const searchRef = useRef(null);
 
-  return (
-    <button
-      type="button"
-      data-date={date}
-      tabIndex={tabIndex}
-      aria-haspopup="dialog"
-      aria-label={label}
-      aria-current={isToday ? "date" : undefined}
-      onClick={() => onPick(date)}
-      className={cx(
-        "relative flex min-h-[64px] min-w-0 flex-col overflow-hidden rounded-xl border p-1.5 text-left transition-colors active:scale-[0.97]",
-        "@xl:min-h-[100px] @xl:p-2 @2xl:min-h-[140px] motion-reduce:transition-none motion-reduce:active:scale-100",
-        FOCUS,
-        isToday && !selected && "ring-2 ring-[#4F46E5] ring-offset-1 ring-offset-[color:var(--surface)]",
-        selected
-          ? SEL
-          : inMonth
-          ? cx(ev ? tone.tint : cx("border-[color:var(--line)]", weekend ? "bg-[color:var(--inset)]" : "bg-[color:var(--surface)]"), "hover:border-[#4F46E5]/60")
-          : "border-transparent bg-[color:var(--inset)] opacity-55 hover:border-[color:var(--line)] hover:opacity-100"
-      )}
-    >
-      <span className="flex items-start justify-between gap-1">
-        <span
-          className={cx(
-            "inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-bold tabular-nums @xl:h-7 @xl:min-w-7 @xl:text-[14px]",
-            isToday
-              ? selected ? "bg-white text-[#4F46E5]" : "bg-[#4F46E5] text-white"
-              : selected ? "text-white" : "text-[color:var(--ink)]"
-          )}
-        >
-          {Number(date.slice(8))}
-        </span>
+  useEffect(() => {
+    if (focusDate && /^\d{4}-\d{2}-\d{2}$/.test(focusDate)) {
+      setSelected(focusDate);
+      setCursor({ y: Number(focusDate.slice(0, 4)), m: Number(focusDate.slice(5, 7)) - 1 });
+    }
+  }, [focusDate]);
 
-        {EvIcon && <EvIcon className={cx("mt-1 h-4 w-4 shrink-0 @xl:hidden", selected ? "text-white" : tone.ink)} aria-hidden="true" />}
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
-        {classes.length > 0 && (
-          <span
-            className={cx(
-              "mt-0.5 hidden h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[12px] font-bold tabular-nums @xl:inline-flex",
-              selected ? "bg-white/25 text-white" : "border border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--ink)]"
-            )}
-            title={plural(classes.length, "class", "classes")}
-          >
-            {classes.length}
-          </span>
-        )}
-      </span>
+  const cells = useMemo(() => gridFor(cursor.y, cursor.m), [cursor.y, cursor.m]);
 
-      {/* wide: class chips */}
-      <span className="mt-1.5 hidden min-w-0 flex-col gap-1 @2xl:flex">
-        {shown.map((c) => (
-          <span
-            key={c.id}
-            className={cx(
-              "flex min-w-0 items-center gap-1.5 rounded-md border-l-[3px] px-1.5 py-[3px] text-[12px] font-medium leading-tight",
-              selected ? "bg-white/20 text-white" : "border-y border-r border-y-[color:var(--line-soft)] border-r-[color:var(--line-soft)] bg-[color:var(--surface)] text-[color:var(--ink)]",
-              c.status === "cancelled" && "line-through opacity-70"
-            )}
-            style={{ borderLeftColor: c.color || "#4F46E5" }}
-          >
-            <Dot c={c} onDark={selected} />
-            <span className="truncate"><span className="font-semibold tabular-nums">{c.start}</span> {c.code || c.name}</span>
-          </span>
-        ))}
-        {more > 0 && <span className={cx("px-1 text-[12px] font-semibold", selected ? "text-white/90" : "text-[color:var(--body)]")}>+{more} more</span>}
-      </span>
+  const loadMonth = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const from = cells[0];
+      const to = cells[cells.length - 1];
+      const [occRes, evRes, attRes, exRes] = await Promise.all([
+        occurrencesApi.range(setupId, { from, to }),
+        eventsApi.list(setupId),
+        attendanceApi.overview(setupId, false).catch(() => null),
+        extraApi.list(setupId).catch(() => []),
+      ]);
 
-      {/* narrow and medium: class dots */}
-      <span className="mt-auto flex flex-wrap gap-1 pt-1 @2xl:hidden">
-        {classes.slice(0, 6).map((c) => <Dot key={c.id} c={c} onDark={selected} />)}
-        {classes.length > 6 && <span className={cx("text-[11px] font-bold leading-none", selected ? "text-white/90" : "text-[color:var(--body)]")}>+{classes.length - 6}</span>}
-      </span>
+      const map = {};
+      for (const raw of occList(occRes)) {
+        const d = occDate(raw);
+        if (!d) continue;
+        if (!map[d]) map[d] = [];
+        map[d].push(normOcc(raw));
+      }
+      Object.values(map).forEach((arr) => arr.sort(byStart));
 
-      {/* narrow: coloured bar */}
-      {ev && <span aria-hidden="true" className={cx("mt-1 h-1.5 rounded-full @xl:hidden", selected ? "bg-white/80" : tone.bar)} />}
+      setOccsByDate(map);
+      setEvents((evRes || []).map(normEv));
+      if (attRes) setAtt(normAttendance(attRes, target));
+      const exArr = Array.isArray(exRes) ? exRes : exRes?.extraClasses || exRes?.items || [];
+      setErpSet(
+        new Set(
+          exArr
+            .filter((x) => (Number(x.attended) || 0) !== 0 || (Number(x.held) || 0) !== 0)
+            .map((x) => String(x.subjectId?._id || x.subjectId || x.subject || ""))
+        )
+      );
+    } catch (e) {
+      setError(errMsg(e, "Could not load calendar"));
+    } finally {
+      setLoading(false);
+    }
+  }, [cells, setupId, target]);
 
-      {/* medium and wide: event strip with name; multi-day events read as one band */}
-      {events.length > 0 && (
-        <span className={cx("mt-1 hidden min-w-0 flex-col gap-1 @xl:flex", classes.length === 0 && "mt-auto")}>
-          {strips.map((e, i) => {
-            const t = evTone(e);
-            const Icon = t.icon;
-            const starts = e.start === date;
-            const ends = e.end === date;
-            const showTitle = starts || dowMon(date) === 0 || date.slice(8) === "01";
+  useEffect(() => {
+    loadMonth();
+  }, [loadMonth]);
+
+  const bySubject = useMemo(() => {
+    const m = {};
+    for (const s of att?.subjects || []) {
+      const id = String(s.id ?? s._id ?? "");
+      if (id) m[id] = s;
+    }
+    return m;
+  }, [att]);
+
+  const q = query.trim().toLowerCase();
+
+  const eventsForDay = useCallback(
+    (iso) =>
+      events.filter((e) => {
+        if (e.start > iso || e.end < iso) return false;
+        if (filter !== "all" && filter !== "unmarked" && e.type !== filter) return false;
+        if (q && !e.title.toLowerCase().includes(q) && !e.type.toLowerCase().includes(q)) return false;
+        return true;
+      }),
+    [events, filter, q]
+  );
+
+  const classesForDay = useCallback(
+    (iso) =>
+      (occsByDate[iso] || []).filter((c) => {
+        if (filter === "unmarked" && !(c.status === "pending" && !c.lock?.locked)) return false;
+        if (q && !c.name.toLowerCase().includes(q) && !(c.code || "").toLowerCase().includes(q)) return false;
+        return true;
+      }),
+    [filter, occsByDate, q]
+  );
+
+  // Month stats
+  const monthPrefix = monthKey(cursor.y, cursor.m);
+  const stats = useMemo(() => {
+    let present = 0;
+    let absent = 0;
+    let unmarked = 0;
+    let oldestUnmarked = null;
+    Object.entries(occsByDate).forEach(([d, list]) => {
+      if (!d.startsWith(monthPrefix)) return;
+      for (const c of list) {
+        if (c.status === "present") present += 1;
+        else if (c.status === "absent") absent += 1;
+        else if (c.status === "pending" && d <= today && !c.lock?.locked) {
+          unmarked += 1;
+          if (!oldestUnmarked || d < oldestUnmarked) oldestUnmarked = d;
+        }
+      }
+    });
+    const monthEvents = events.filter((e) => e.end >= `${monthPrefix}-01` && e.start <= `${monthPrefix}-31`).length;
+    return { present, absent, unmarked, oldestUnmarked, monthEvents };
+  }, [events, monthPrefix, occsByDate, today]);
+
+  const upNextEvents = useMemo(
+    () =>
+      events
+        .filter((e) => e.end >= today)
+        .filter((e) => !q || e.title.toLowerCase().includes(q))
+        .sort((a, b) => a.start.localeCompare(b.start))
+        .slice(0, 6),
+    [events, q, today]
+  );
+
+  const weekDates = useMemo(() => {
+    const start = addDays(selected, -dowMon(selected));
+    return Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  }, [selected]);
+
+  const handleMark = async (c, nextStatus, override = false) => {
+    if (busyId) return;
+    if (c.status === "cancelled" && !override) {
+      setOverrideTarget({ c, nextStatus });
+      return;
+    }
+    const prevStatus = c.status || "pending";
+    const clearing = nextStatus === "pending" || prevStatus === nextStatus;
+    const eff = clearing ? "pending" : nextStatus;
+
+    setBusyId(c.id);
+    setNote("");
+    try {
+      await (clearing ? occurrencesApi.clear(setupId, c.id) : occurrencesApi.mark(setupId, c.id, eff, override));
+      await loadMonth();
+    } catch (e) {
+      setNote(errMsg(e, "Could not update attendance"));
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const openNewEvent = (start = selected) => {
+    setEventErr("");
+    setEventModal({
+      mode: "new",
+      title: "",
+      type: "holiday",
+      startDate: start,
+      endDate: start,
+      affectsClasses: true,
+    });
+  };
+
+  const saveEvent = async (e) => {
+    e.preventDefault();
+    if (!eventModal?.title.trim()) return setEventErr("Enter an event title.");
+    if (eventModal.endDate < eventModal.startDate) return setEventErr("End date cannot be before start date.");
+    setEventBusy(true);
+    setEventErr("");
+    try {
+      const payload = {
+        title: eventModal.title.trim(),
+        type: eventModal.type,
+        startDate: eventModal.startDate,
+        endDate: eventModal.endDate,
+        affectsClasses: Boolean(eventModal.affectsClasses),
+      };
+      if (eventModal.mode === "edit" && eventModal.id) {
+        await eventsApi.update(setupId, eventModal.id, payload);
+      } else {
+        await eventsApi.create(setupId, payload);
+      }
+      setEventModal(null);
+      await loadMonth();
+    } catch (err) {
+      setEventErr(errMsg(err, "Could not save event"));
+    } finally {
+      setEventBusy(false);
+    }
+  };
+
+  const confirmDraft = async (id) => {
+    setNote("");
+    try {
+      await eventsApi.confirm(setupId, id);
+      await loadMonth();
+    } catch (err) {
+      setNote(errMsg(err, "Could not confirm event"));
+    }
+  };
+
+  const deleteEvent = async (id) => {
+    setNote("");
+    try {
+      await eventsApi.remove(setupId, id);
+      await loadMonth();
+    } catch (err) {
+      setNote(errMsg(err, "Could not remove event"));
+    }
+  };
+
+  const shiftNav = (dir) => {
+    if (view === "month" || view === "agenda") {
+      setCursor((c) => shiftMonth(c.y, c.m, dir));
+    } else if (view === "week") {
+      const next = addDays(selected, dir * 7);
+      setSelected(next);
+      setCursor({ y: Number(next.slice(0, 4)), m: Number(next.slice(5, 7)) - 1 });
+    } else if (view === "day") {
+      const next = addDays(selected, dir);
+      setSelected(next);
+      setCursor({ y: Number(next.slice(0, 4)), m: Number(next.slice(5, 7)) - 1 });
+    } else if (view === "year") {
+      setCursor((c) => ({ ...c, y: c.y + dir }));
+    }
+  };
+
+  const selectDate = (iso, openMobileSheet = false) => {
+    setSelected(iso);
+    setCursor({ y: Number(iso.slice(0, 4)), m: Number(iso.slice(5, 7)) - 1 });
+    if (openMobileSheet && window.innerWidth < 1024) setDayModalOpen(true);
+  };
+
+  const dayClasses = classesForDay(selected);
+  const dayEvents = eventsForDay(selected);
+
+  const renderDayDetail = () => (
+    <div className="space-y-4">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="text-[11.5px] font-bold uppercase tracking-wider text-[color:var(--accent-soft)]">
+            {selected === today ? "Today" : at(F_WEEKDAY, selected)}
+          </p>
+          <h3 className="text-[19px] font-bold text-[color:var(--ink)]">{at(F_LONG, selected)}</h3>
+        </div>
+        <Button size="sm" variant="glass" onClick={() => openNewEvent(selected)}>
+          <Plus className="w-3.5 h-3.5" /> Event
+        </Button>
+      </div>
+
+      {/* Events for selected day */}
+      {dayEvents.length > 0 && (
+        <div className="space-y-2">
+          {dayEvents.map((ev) => {
+            const t = evTone(ev);
+            const EvIcon = t.icon;
             return (
-              <span
-                key={e.id}
-                className={cx(
-                  "flex h-5 min-w-0 items-center gap-1 px-1.5 text-[11px] font-bold leading-none @2xl:h-[22px] @2xl:text-[12px]",
-                  selected ? "bg-white/25 text-white" : t.soft,
-                  starts ? "rounded-l-md" : "-ml-1.5 rounded-l-none pl-3 @2xl:-ml-2",
-                  ends ? "rounded-r-md" : "-mr-1.5 rounded-r-none @2xl:-mr-2",
-                  e.draft && "border border-dashed border-current/50"
-                )}
-              >
-                {showTitle ? (
-                  <>
-                    <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{e.title}</span>
-                    {i === strips.length - 1 && hiddenEvents > 0 && <span className="shrink-0 opacity-90">+{hiddenEvents}</span>}
-                  </>
-                ) : (
-                  <span aria-hidden="true" className="block h-full w-full" />
-                )}
-              </span>
+              <div key={ev.id} className={cx("rounded-2xl border p-3 space-y-2", t.pill)}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <EvIcon className="w-4 h-4 shrink-0" />
+                    <span className="text-[13.5px] font-bold truncate">{ev.title}</span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {ev.draft && (
+                      <button
+                        type="button"
+                        onClick={() => confirmDraft(ev.id)}
+                        className="h-6 px-2 rounded-lg bg-[color:var(--accent)] text-white text-[11px] font-semibold"
+                      >
+                        Confirm
+                      </button>
+                    )}
+                    {!ev.official && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEventModal({
+                              mode: "edit",
+                              id: ev.id,
+                              title: ev.title,
+                              type: ev.type,
+                              startDate: ev.start,
+                              endDate: ev.end,
+                              affectsClasses: ev.affectsClasses,
+                            })
+                          }
+                          aria-label="Edit event"
+                          className="w-7 h-7 rounded-lg hover:bg-black/10 flex items-center justify-center"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteEvent(ev.id)}
+                          aria-label="Delete event"
+                          className="w-7 h-7 rounded-lg hover:bg-black/10 flex items-center justify-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <p className="text-[11.5px] opacity-85">
+                  {t.label} · {ev.start === ev.end ? at(F_DM, ev.start) : `${at(F_DM, ev.start)} – ${at(F_DM, ev.end)}`}
+                  {ev.draft ? " · Unconfirmed draft" : ""}
+                </p>
+              </div>
             );
           })}
-        </span>
-      )}
-    </button>
-  );
-};
-
-/* ---------- pop-up cards ---------- */
-const EventCard = ({ e }) => {
-  const t = evTone(e);
-  const Icon = t.icon;
-  return (
-    <div className={cx("relative flex items-start gap-3 overflow-hidden rounded-xl border py-2.5 pl-4 pr-3", t.card, e.draft && "border-dashed")}>
-      <span aria-hidden="true" className={cx("absolute inset-y-0 left-0 w-1.5", t.edge)} />
-      <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[color:var(--surface)]/80">
-        <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <p className="min-w-0 break-words text-[15px] font-bold leading-snug">{e.title}</p>
-          <span className="inline-flex h-5 items-center rounded-full border border-current/40 bg-[color:var(--surface)]/60 px-2 text-[12px] font-semibold">{t.label}{e.draft ? " (draft)" : ""}</span>
         </div>
-        <p className="mt-0.5 text-[13px] font-medium tabular-nums opacity-90">
-          {rangeText(e)}{e.start !== e.end ? ` · ${lengthText(e)}` : ""}
+      )}
+
+      {/* Classes for selected day */}
+      <div className="space-y-2.5">
+        <p className="text-[12px] font-bold uppercase tracking-wider text-[color:var(--muted)]">
+          Classes ({dayClasses.length})
         </p>
+        {dayClasses.length === 0 ? (
+          <div className="rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] p-5 text-center">
+            <p className="text-[13.5px] font-semibold text-[color:var(--ink)]">No classes matching filter</p>
+            <p className="text-[12px] text-[color:var(--muted)] mt-0.5">Select another date or clear active filters.</p>
+          </div>
+        ) : (
+          dayClasses.map((c) => {
+            const subj = bySubject[String(c.subjectId ?? "")];
+            const adv = subj ? adviceOf(subj, target, c.attendanceUnits || 1) : null;
+            const hasErp = erpSet.has(String(c.subjectId ?? ""));
+            return (
+              <div key={c.id} className="space-y-1">
+                {hasErp && selected < today && (
+                  <p className="text-[11.5px] text-[color:var(--warn-fg)] px-1 flex items-center gap-1">
+                    <AlertCircle className="w-3 h-3 shrink-0" />
+                    ERP-matched subject — manual backfill may shift your extra-class offset.
+                  </p>
+                )}
+                <AttendanceClassRow
+                  c={c}
+                  advice={adv}
+                  busy={busyId === c.id}
+                  onMark={handleMark}
+                />
+              </div>
+            );
+          })
+        )}
       </div>
     </div>
   );
-};
 
-const ClassRow = ({ c, date, today }) => {
-  const st = statusFor(c, date, today);
-  const StIcon = st.icon;
-  const cancelled = c.status === "cancelled";
+  const overrideSubject = overrideTarget?.c ? bySubject[String(overrideTarget.c.subjectId ?? "")] : null;
+  const overrideAdvice = overrideSubject
+    ? adviceOf(overrideSubject, target, overrideTarget?.c?.attendanceUnits || 1)
+    : null;
+  const overrideProj = overrideAdvice && overrideTarget?.c ? projectAttendance(overrideAdvice, overrideTarget.c) : null;
+
   return (
-    <li className="relative grid grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-2 overflow-hidden rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] py-3 pl-5 pr-3">
-      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5" style={{ background: c.color || "#4F46E5" }} />
-      <div className="rounded-lg bg-[color:var(--inset)] py-1 text-center text-[12.5px] leading-tight tabular-nums text-[color:var(--body)]">
-        <span className="block text-[15px] font-bold text-[color:var(--ink)]">{c.start}</span>{c.end}
-      </div>
-      <div className="min-w-0">
-        <p className={cx("break-words text-[15.5px] font-bold leading-snug text-[color:var(--ink)]", cancelled && "line-through opacity-60")}>{c.name || c.code}</p>
-        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] font-medium capitalize text-[color:var(--body)]">
-          {c.type && <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" aria-hidden="true" />{c.type}</span>}
-          {c.room && <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" aria-hidden="true" />{c.room}</span>}
-        </p>
-      </div>
-      <span className={cx("col-start-2 inline-flex h-7 w-fit items-center gap-1.5 rounded-full border px-2.5 text-[12.5px] font-semibold", st.pill)}>
-        <StIcon className="h-3.5 w-3.5" aria-hidden="true" />{st.label}
-      </span>
-    </li>
-  );
-};
-
-/* ---------- the day pop-up ---------- */
-// theme variables the pop-up needs; copied from the calendar because the pop-up is rendered on <body>
-const THEME_VARS = ["--surface", "--inset", "--line", "--line-soft", "--line-strong", "--ink", "--body", "--muted", "--faint", "--track"];
-
-const DayDialog = ({ anchor, date, today, classes, events, loading, failed, onRetry, onClose, onStep }) => {
-  const closeRef = useRef(null);
-  const themeStyle = useMemo(() => {
-    const out = {};
-    if (anchor.current) {
-      const cs = getComputedStyle(anchor.current);
-      THEME_VARS.forEach((v) => { const val = cs.getPropertyValue(v); if (val) out[v] = val; });
-    }
-    return out;
-  }, [anchor]);
-
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    closeRef.current?.focus();
-    return () => { document.body.style.overflow = prev; };
-  }, []);
-
-  const onKeyDown = (e) => {
-    if (e.key === "Escape") { e.stopPropagation(); onClose(); }
-    else if (e.key === "ArrowLeft") { e.preventDefault(); onStep(-1); }
-    else if (e.key === "ArrowRight") { e.preventDefault(); onStep(1); }
-    else if (e.key === "Tab") {
-      // keep focus inside the dialog
-      const nodes = e.currentTarget.querySelectorAll("button:not([disabled])");
-      if (!nodes.length) return;
-      const first = nodes[0], last = nodes[nodes.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    }
-  };
-
-  const rel = date === today ? "Today" : date === addDays(today, 1) ? "Tomorrow" : date === addDays(today, -1) ? "Yesterday" : at(F_WEEKDAY, date);
-  const hasHoliday = events.some((e) => e.type === "holiday");
-  const summary = [classes.length ? plural(classes.length, "class", "classes") : null, events.length ? plural(events.length, "event", "events") : null].filter(Boolean).join(" · ");
-
-  // portal to <body> with a very high z-index so no footer, nav bar or transformed parent can cover it
-  return createPortal(
-    <div className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4" style={{ ...themeStyle, zIndex: 100000 }} onKeyDown={onKeyDown}>
-      <div aria-hidden="true" onClick={onClose} className="cal-fade absolute inset-0 bg-slate-900/50 backdrop-blur-[2px]" />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={at(F_ARIA, date)}
-        className="cal-sheet relative flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-[color:var(--line)] bg-[color:var(--surface)] shadow-2xl sm:max-w-md sm:rounded-3xl"
-      >
-        <div className="flex items-start justify-between gap-3 border-b border-[color:var(--line)] px-4 pb-3 pt-4 sm:px-5">
-          <div className="min-w-0">
-            <h2 className="truncate text-[24px] font-bold leading-tight tracking-tight text-[color:var(--ink)]">{rel}</h2>
-            <p className="mt-0.5 text-[13.5px] font-medium text-[color:var(--body)]">
-              {at(F_LONG, date)}{summary ? ` · ${summary}` : ""}
-            </p>
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-4">
+      <PageHeader
+        title="Calendar"
+        subtitle={`${setup.name} · Academic events and daily attendance`}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="glass" onClick={loadMonth}>
+              <RefreshCw className={cx("w-4 h-4", loading && "animate-spin")} />
+              Refresh
+            </Button>
+            <Button size="sm" onClick={() => openNewEvent(selected)}>
+              <Plus className="w-4 h-4" />
+              Add event
+            </Button>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <GlassBtn aria-label="Previous day" onClick={() => onStep(-1)} className="h-10 w-10"><ChevronLeft className="h-4 w-4" aria-hidden="true" /></GlassBtn>
-            <GlassBtn aria-label="Next day" onClick={() => onStep(1)} className="h-10 w-10"><ChevronRight className="h-4 w-4" aria-hidden="true" /></GlassBtn>
-            <button
-              ref={closeRef}
-              type="button"
-              aria-label="Close"
-              onClick={onClose}
-              className={cx("ml-1 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[color:var(--ink)] text-[color:var(--surface)] transition-opacity hover:opacity-85 active:scale-[0.97] motion-reduce:transition-none", FOCUS)}
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
+        }
+      />
+
+      {error && <Alert type="error">{error}</Alert>}
+      {note && <Alert type="error">{note}</Alert>}
+
+      {/* Controls Bar: Views, Search, Zoom, Date Jump */}
+      <Card className="p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* View tabs */}
+          <div className="flex items-center gap-1 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-1 overflow-x-auto max-w-full oc-noscroll">
+            {VIEWS.map((v) => {
+              const ViewIcon = v.icon;
+              const on = view === v.key;
+              return (
+                <button
+                  key={v.key}
+                  type="button"
+                  onClick={() => setView(v.key)}
+                  className={cx(
+                    "inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-semibold whitespace-nowrap transition-all",
+                    on
+                      ? "bg-[color:var(--surface)] text-[color:var(--ink)] sh-card border border-[color:var(--line)]"
+                      : "text-[color:var(--muted)] hover:text-[color:var(--ink)]"
+                  )}
+                >
+                  <ViewIcon className="w-3.5 h-3.5" />
+                  <span>{v.label}</span>
+                </button>
+              );
+            })}
           </div>
-        </div>
 
-        <div className="space-y-2 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5" aria-live="polite">
-          {events.map((e) => <EventCard key={e.id} e={e} />)}
+          {/* Search & Zoom */}
+          <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
+            <div className="relative flex-1 sm:w-52 min-w-[150px]">
+              <Search className="w-3.5 h-3.5 text-[color:var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={searchRef}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search (press /)"
+                aria-label="Search classes and events"
+                className="w-full h-9 pl-8 pr-3 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[13px] text-[color:var(--ink)] placeholder:text-[color:var(--faint)] focus:outline-none focus:border-[color:var(--ring)]"
+              />
+            </div>
 
-          {failed && !classes.length ? (
-            <div className="rounded-xl border border-dashed border-[color:var(--line-strong)] bg-[color:var(--inset)] px-4 py-6 text-center">
-              <p className="text-[15px] font-bold text-[color:var(--ink)]">Couldn't load classes</p>
-              <p className="mt-1 text-[13.5px] text-[color:var(--body)]">Check your connection and try again.</p>
+            <div className="inline-flex items-center rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-0.5">
               <button
                 type="button"
-                onClick={onRetry}
-                className={cx("mt-3 inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#4F46E5] px-5 text-[14px] font-semibold text-white transition-colors hover:bg-[#4338CA] active:scale-[0.98] motion-reduce:transition-none", FOCUS)}
+                onClick={() => setZoom((z) => Math.max(0.8, Math.round((z - 0.15) * 100) / 100))}
+                aria-label="Zoom out"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-[color:var(--muted)] hover:text-[color:var(--ink)]"
               >
-                <RefreshCw className="h-4 w-4" aria-hidden="true" />Try again
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(1)}
+                title="Reset zoom"
+                className="px-2 text-[11.5px] font-bold text-[color:var(--ink)] tabular-nums"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(1.5, Math.round((z + 0.15) * 100) / 100))}
+                aria-label="Zoom in"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-[color:var(--muted)] hover:text-[color:var(--ink)]"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
               </button>
             </div>
-          ) : loading && !classes.length ? (
-            <ul className="space-y-2" aria-busy="true" aria-label="Loading classes">
-              {[0, 1].map((i) => <li key={i} className="h-[76px] animate-pulse rounded-xl bg-[color:var(--line-soft)] motion-reduce:animate-none" style={{ opacity: 1 - i * 0.25 }} />)}
-            </ul>
-          ) : classes.length ? (
-            <ul className="space-y-2">{classes.map((c) => <ClassRow key={c.id} c={c} date={date} today={today} />)}</ul>
-          ) : events.length ? null : (
-            <div className="rounded-xl border border-dashed border-[color:var(--line-strong)] bg-[color:var(--inset)] px-4 py-8 text-center">
-              <span className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700">
-                {hasHoliday ? <Sun className="h-5 w-5" aria-hidden="true" /> : <Sparkles className="h-5 w-5" aria-hidden="true" />}
-              </span>
-              <p className="text-[15px] font-bold text-[color:var(--ink)]">No classes</p>
-              <p className="mt-1 text-[13.5px] text-[color:var(--body)]">Nothing scheduled this day.</p>
-            </div>
-          )}
+          </div>
         </div>
-      </div>
-    </div>,
-    document.body
-  );
-};
 
-const CSS = `
-@keyframes cal-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@keyframes cal-bar{0%{transform:translateX(-100%)}100%{transform:translateX(320%)}}
-@keyframes cal-fade{from{opacity:0}to{opacity:1}}
-@keyframes cal-sheet{from{opacity:0;transform:translateY(28px) scale(.98)}to{opacity:1;transform:none}}
-.cal-in{animation:cal-in .3s cubic-bezier(0.32,0.72,0,1) both}
-.cal-bar{animation:cal-bar 1.1s ease-in-out infinite}
-.cal-fade{animation:cal-fade .18s ease-out both}
-.cal-sheet{animation:cal-sheet .26s cubic-bezier(0.32,0.72,0,1) both}
-@media (prefers-reduced-motion:reduce){.cal-in,.cal-bar,.cal-fade,.cal-sheet{animation:none}}
-`;
-
-/* ================================================================== */
-export default function Calendar() {
-  const { setup } = useOutletContext();
-  const setupId = setup._id;
-  const today = useMemo(() => todayIn(setup.timezone), [setup.timezone]);
-
-  const [cursor, setCursor] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }));
-  const [selected, setSelected] = useState(today);
-  const [open, setOpen] = useState(false);
-  const [months, setMonths] = useState({}); // `${setupId}|${YYYY-MM}` -> { status, days, message }
-  const [events, setEvents] = useState([]);
-  const [evError, setEvError] = useState(false);
-
-  const asked = useRef(new Set());
-  const gridRef = useRef(null);
-  const focusNext = useRef(null);
-  const touch = useRef(null);
-  const rootRef = useRef(null);
-
-  const mk = monthKey(cursor.y, cursor.m);
-  const cacheKey = `${setupId}|${mk}`;
-  const grid = useMemo(() => gridFor(cursor.y, cursor.m), [cursor]);
-  const cur = months[cacheKey];
-
-  /* classes for the visible 6-week grid (one request per month, cached) */
-  const loadMonth = useCallback(async (ck, g) => {
-    if (asked.current.has(ck)) return;
-    asked.current.add(ck);
-    setMonths((s) => ({ ...s, [ck]: { status: "loading", days: s[ck]?.days || {} } }));
-    try {
-      const res = await occurrencesApi.range(setupId, { from: g[0], to: g[g.length - 1] });
-      const days = Object.fromEntries(g.map((d) => [d, []]));
-      for (const o of occList(res)) {
-        const d = occDate(o);
-        if (days[d]) days[d].push({ ...normOcc(o), date: d });
-      }
-      Object.values(days).forEach((a) => a.sort(byStart));
-      setMonths((s) => ({ ...s, [ck]: { status: "ready", days } }));
-    } catch (e) {
-      console.error("Calendar: could not load", ck, e);
-      asked.current.delete(ck);
-      setMonths((s) => ({ ...s, [ck]: { status: "error", days: s[ck]?.days || {}, message: errMsg(e, "Could not load this month") } }));
-    }
-  }, [setupId]);
-
-  useEffect(() => { loadMonth(cacheKey, grid); }, [cacheKey, grid, loadMonth]);
-
-  /* holidays, exams, quizzes */
-  useEffect(() => {
-    let dead = false;
-    setEvError(false);
-    eventsApi.list(setupId)
-      .then((l) => { if (!dead) setEvents(l.map(normEv).filter((e) => e.start)); })
-      .catch(() => { if (!dead) setEvError(true); });
-    return () => { dead = true; };
-  }, [setupId]);
-
-  const eventsOn = useCallback((d) => events.filter((e) => e.start <= d && e.end >= d), [events]);
-  const classesOn = (d) => cur?.days?.[d] || [];
-
-  /* navigation */
-  const select = (d, focus) => {
-    setSelected(d);
-    const y = Number(d.slice(0, 4)), m = Number(d.slice(5, 7)) - 1;
-    if (y !== cursor.y || m !== cursor.m) setCursor({ y, m });
-    if (focus) focusNext.current = d;
-  };
-  const goMonth = (n) => {
-    const next = shiftMonth(cursor.y, cursor.m, n);
-    setCursor(next);
-    setSelected(monthKey(next.y, next.m) === today.slice(0, 7) ? today : `${monthKey(next.y, next.m)}-01`);
-  };
-  const goToday = () => select(today);
-  const pick = (d) => { select(d); setOpen(true); };
-  const close = () => { focusNext.current = selected; setOpen(false); };
-
-  // give focus back to the day cell after keyboard moves and after the pop-up closes
-  useEffect(() => {
-    if (open || !focusNext.current) return;
-    gridRef.current?.querySelector(`[data-date="${focusNext.current}"]`)?.focus();
-    focusNext.current = null;
-  }, [selected, cursor, open]);
-
-  const onKey = (e) => {
-    const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
-    if (!delta) return;
-    e.preventDefault();
-    select(addDays(selected, delta), true);
-  };
-  const onTouchStart = (e) => { const t = e.touches[0]; touch.current = { x: t.clientX, y: t.clientY }; };
-  const onTouchEnd = (e) => {
-    const s = touch.current; touch.current = null;
-    if (!s) return;
-    const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) goMonth(dx < 0 ? 1 : -1);
-  };
-
-  const loading = cur?.status === "loading";
-  const failed = cur?.status === "error";
-  const onToday = selected === today && mk === today.slice(0, 7);
-
-  // the pop-up may step into a month that is not loaded yet; the cursor follows `selected`, so it loads too
-  const dayClasses = classesOn(selected);
-  const dayEvents = eventsOn(selected);
-
-  return (
-    <div className="mx-auto max-w-6xl px-2 py-3 min-[380px]:px-3 sm:px-6 sm:py-6 xl:max-w-7xl">
-      <style>{CSS}</style>
-
-      <section ref={rootRef} className="@container relative overflow-hidden rounded-2xl border border-[color:var(--line)] bg-[color:var(--surface)] shadow-[0_1px_2px_rgba(27,31,51,0.05),0_8px_24px_-12px_rgba(27,31,51,0.10)]">
-        {loading && (
-          <span aria-hidden="true" className="absolute inset-x-0 top-0 z-10 h-1 overflow-hidden bg-[color:var(--track)]">
-            <span className="cal-bar block h-full w-1/4 rounded-full bg-[#4F46E5]" />
-          </span>
-        )}
-
-        <div className="p-2.5 min-[380px]:p-3 sm:p-5" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ touchAction: "pan-y" }}>
-          {/* month bar */}
-          <div className="flex items-center justify-between gap-2">
-            <h1 className="min-w-0 truncate text-[22px] font-bold tracking-tight text-[color:var(--ink)] sm:text-[26px]" aria-live="polite">{at(F_MONTH, `${mk}-01`)}</h1>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <GlassBtn aria-label="Previous month" onClick={() => goMonth(-1)} className="h-10 w-10"><ChevronLeft className="h-5 w-5" aria-hidden="true" /></GlassBtn>
-              <GlassBtn onClick={goToday} disabled={onToday} className="h-10 gap-1.5 px-3.5 text-[14px] font-semibold">
-                <CalendarDays className="h-4 w-4" aria-hidden="true" />Today
-              </GlassBtn>
-              <GlassBtn aria-label="Next month" onClick={() => goMonth(1)} className="h-10 w-10"><ChevronRight className="h-5 w-5" aria-hidden="true" /></GlassBtn>
-            </div>
+        {/* Navigation + Filter Legend */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[color:var(--line-soft)]">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => shiftNav(-1)}
+              aria-label="Previous"
+              className="w-9 h-9 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] flex items-center justify-center hover:bg-[color:var(--hover)]"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMonthPickerOpen(true)}
+              className="h-9 px-3.5 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[14px] font-bold text-[color:var(--ink)] hover:bg-[color:var(--hover)]"
+            >
+              {view === "year" ? cursor.y : at(F_MONTH, `${monthKey(cursor.y, cursor.m)}-01`)}
+            </button>
+            <button
+              type="button"
+              onClick={() => shiftNav(1)}
+              aria-label="Next"
+              className="w-9 h-9 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] flex items-center justify-center hover:bg-[color:var(--hover)]"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => selectDate(today)}
+              className="h-9 px-3 rounded-xl bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] text-[12.5px] font-semibold text-[color:var(--brand-fg)]"
+            >
+              Today
+            </button>
           </div>
 
-          {(failed || evError) && (
-            <p role="status" className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] font-medium text-amber-900">
-              <span className="min-w-0">{failed ? cur.message : "Couldn't load holidays and events."}</span>
-              {failed && (
-                <button type="button" onClick={() => loadMonth(cacheKey, grid)} className={cx("inline-flex items-center gap-1 rounded-md font-semibold underline underline-offset-2", FOCUS)}>
-                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />Retry
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Filter className="w-3.5 h-3.5 text-[color:var(--muted)] mr-0.5 hidden sm:inline" />
+            {FILTERS.map((f) => {
+              const on = filter === f.key;
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setFilter(f.key)}
+                  className={cx(
+                    "h-7 px-2.5 rounded-full border text-[11.5px] font-semibold transition-colors",
+                    on
+                      ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
+                      : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--body)] hover:text-[color:var(--ink)]"
+                  )}
+                >
+                  {f.label}
                 </button>
-              )}
-            </p>
-          )}
+              );
+            })}
+          </div>
+        </div>
+      </Card>
 
-          <div className="mt-3 grid grid-cols-7 gap-1 @xl:gap-1.5" aria-hidden="true">
-            {WEEK.map((w, i) => (
-              <span key={w} className={cx("py-1 text-center text-[12.5px] font-bold", i >= 5 ? "text-[color:var(--muted)]" : "text-[color:var(--body)]")}>{w}</span>
-            ))}
+      {/* Month Stats Tiles */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+        <Card className="p-3.5">
+          <p className="text-[11.5px] font-semibold text-[color:var(--muted)] uppercase tracking-wider">Present (month)</p>
+          <p className="text-[22px] font-bold text-[color:var(--ok-fg)] tabular-nums mt-0.5">{stats.present}</p>
+        </Card>
+        <Card className="p-3.5">
+          <p className="text-[11.5px] font-semibold text-[color:var(--muted)] uppercase tracking-wider">Absent (month)</p>
+          <p className="text-[22px] font-bold text-[color:var(--bad-fg)] tabular-nums mt-0.5">{stats.absent}</p>
+        </Card>
+        <Card
+          onClick={() => stats.oldestUnmarked && selectDate(stats.oldestUnmarked, true)}
+          className={cx("p-3.5", stats.oldestUnmarked && "cursor-pointer hover:border-[color:var(--warn-line)]")}
+        >
+          <p className="text-[11.5px] font-semibold text-[color:var(--muted)] uppercase tracking-wider">To mark</p>
+          <div className="flex items-baseline justify-between gap-2 mt-0.5">
+            <p className={cx("text-[22px] font-bold tabular-nums", stats.unmarked > 0 ? "text-[color:var(--warn-fg)]" : "text-[color:var(--ink)]")}>
+              {stats.unmarked}
+            </p>
+            {stats.oldestUnmarked && (
+              <span className="text-[11px] font-semibold text-[color:var(--accent-soft)]">Jump →</span>
+            )}
+          </div>
+        </Card>
+        <Card className="p-3.5">
+          <p className="text-[11.5px] font-semibold text-[color:var(--muted)] uppercase tracking-wider">Events</p>
+          <p className="text-[22px] font-bold text-[color:var(--ink)] tabular-nums mt-0.5">{stats.monthEvents}</p>
+        </Card>
+      </div>
+
+      {loading && Object.keys(occsByDate).length === 0 ? (
+        <SkeletonCards count={2} cols="lg:grid-cols-2" height="h-64" />
+      ) : (
+        <div className="grid lg:grid-cols-12 gap-4 items-start">
+          {/* Primary Calendar Canvas */}
+          <div className="lg:col-span-8 space-y-4 min-w-0">
+            {view === "month" && (
+              <Card className="p-3 sm:p-4 overflow-hidden">
+                <div className="grid grid-cols-7 gap-1 mb-2 text-center">
+                  {WEEK_NAMES.map((w) => (
+                    <div key={w} className="text-[11.5px] font-bold uppercase tracking-wider text-[color:var(--muted)] py-1">
+                      {w}
+                    </div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+                  {cells.map((iso) => {
+                    const inMonth = iso.startsWith(monthPrefix);
+                    const isSel = iso === selected;
+                    const isT = iso === today;
+                    const dayEv = eventsForDay(iso);
+                    const dayCl = classesForDay(iso);
+                    const hasUnmarked = dayCl.some((c) => c.status === "pending" && iso <= today && !c.lock?.locked);
+                    const minH = Math.round(64 * zoom);
+
+                    return (
+                      <button
+                        key={iso}
+                        type="button"
+                        onClick={() => selectDate(iso, true)}
+                        style={{ minHeight: `${minH}px` }}
+                        className={cx(
+                          "rounded-xl border p-1.5 sm:p-2 flex flex-col items-start justify-between text-left transition-all relative overflow-hidden",
+                          isSel
+                            ? "bg-[color:var(--brand-bg)] border-[color:var(--accent-soft)] ring-1 ring-[color:var(--accent-soft)]"
+                            : isT
+                              ? "bg-[color:var(--surface)] border-[color:var(--brand-ring)]"
+                              : "bg-[color:var(--inset)]/70 border-[color:var(--line-soft)] hover:border-[color:var(--line-strong)]",
+                          !inMonth && "opacity-45"
+                        )}
+                      >
+                        <div className="w-full flex items-center justify-between gap-1">
+                          <span
+                            className={cx(
+                              "text-[12.5px] sm:text-[13.5px] font-bold tabular-nums",
+                              isT ? "text-[color:var(--accent-soft)]" : "text-[color:var(--ink)]"
+                            )}
+                          >
+                            {Number(iso.slice(8, 10))}
+                          </span>
+                          {hasUnmarked && (
+                            <span className="w-2 h-2 rounded-full bg-[color:var(--warn-solid)]" title="Unmarked classes" />
+                          )}
+                        </div>
+
+                        <div className="w-full space-y-0.5 mt-1">
+                          {dayEv.slice(0, 2).map((e) => (
+                            <div
+                              key={e.id}
+                              className={cx("truncate rounded px-1 py-0.5 text-[10px] font-semibold border hidden sm:block", evTone(e).pill)}
+                            >
+                              {e.title}
+                            </div>
+                          ))}
+                          <div className="flex flex-wrap items-center gap-0.5">
+                            {dayEv.length > 0 && (
+                              <span className={cx("w-1.5 h-1.5 rounded-full sm:hidden", evTone(dayEv[0]).dot)} />
+                            )}
+                            {dayCl.slice(0, 4).map((c) => (
+                              <span
+                                key={c.id}
+                                className="w-1.5 h-1.5 rounded-full"
+                                style={{
+                                  backgroundColor:
+                                    c.status === "present"
+                                      ? "var(--ok-solid)"
+                                      : c.status === "absent"
+                                        ? "var(--bad-solid)"
+                                        : c.color || "var(--accent-soft)",
+                                }}
+                              />
+                            ))}
+                            {dayCl.length > 0 && (
+                              <span className="text-[10px] font-semibold text-[color:var(--muted)] ml-auto hidden sm:inline tabular-nums">
+                                {dayCl.length}c
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </Card>
+            )}
+
+            {view === "week" && (
+              <Card className="p-3 sm:p-4 overflow-x-auto">
+                <div className="min-w-[640px]">
+                  <div className="grid grid-cols-[54px_repeat(7,minmax(0,1fr))] gap-1 mb-2">
+                    <div />
+                    {weekDates.map((iso) => {
+                      const on = iso === selected;
+                      return (
+                        <button
+                          key={iso}
+                          type="button"
+                          onClick={() => selectDate(iso, true)}
+                          className={cx(
+                            "rounded-xl py-2 text-center border transition-colors",
+                            on
+                              ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
+                              : iso === today
+                                ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-ring)] text-[color:var(--brand-fg)]"
+                                : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--ink)]"
+                          )}
+                        >
+                          <div className="text-[11px] font-bold uppercase">{at(F_WEEKDAY, iso)}</div>
+                          <div className="text-[15px] font-bold tabular-nums">{Number(iso.slice(8, 10))}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="relative grid grid-cols-[54px_repeat(7,minmax(0,1fr))] gap-1">
+                    <div className="space-y-0">
+                      {HOURS.map((h) => (
+                        <div key={h} style={{ height: `${Math.round(46 * zoom)}px` }} className="text-[11px] text-[color:var(--muted)] pr-2 text-right tabular-nums">
+                          {String(h).padStart(2, "0")}:00
+                        </div>
+                      ))}
+                    </div>
+
+                    {weekDates.map((iso) => {
+                      const dayCl = classesForDay(iso);
+                      const pxPerHr = Math.round(46 * zoom);
+                      return (
+                        <div key={iso} className="relative rounded-xl bg-[color:var(--inset)]/60 border border-[color:var(--line-soft)]" style={{ height: `${HOURS.length * pxPerHr}px` }}>
+                          {HOURS.map((h, idx) => (
+                            <div
+                              key={h}
+                              className="absolute inset-x-0 border-t border-[color:var(--line-soft)]"
+                              style={{ top: `${idx * pxPerHr}px` }}
+                            />
+                          ))}
+                          {dayCl.map((c) => {
+                            const sm = mins(c.start);
+                            const em = c.end ? mins(c.end) : sm + 60;
+                            const top = Math.max(0, ((sm - 480) / 60) * pxPerHr);
+                            const height = Math.max(22, ((em - sm) / 60) * pxPerHr - 2);
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={() => selectDate(iso, true)}
+                                style={{ top: `${top}px`, height: `${height}px`, borderLeftColor: c.color || "var(--accent-soft)" }}
+                                className="absolute inset-x-1 rounded-lg bg-[color:var(--surface)] border border-[color:var(--line)] border-l-[3px] px-1.5 py-0.5 text-left overflow-hidden shadow-xs hover:z-10"
+                              >
+                                <p className="text-[11px] font-bold text-[color:var(--ink)] truncate">{c.code || c.name}</p>
+                                <p className="text-[9.5px] text-[color:var(--muted)] truncate tabular-nums">{c.start}</p>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </Card>
+            )}
+
+            {view === "day" && (
+              <Card className="p-4 sm:p-5">
+                {renderDayDetail()}
+              </Card>
+            )}
+
+            {view === "agenda" && (
+              <Card className="p-4 sm:p-5 space-y-3">
+                <h3 className="text-[16px] font-bold text-[color:var(--ink)]">Upcoming agenda</h3>
+                {upNextEvents.length === 0 && Object.keys(occsByDate).length === 0 ? (
+                  <p className="text-[13px] text-[color:var(--muted)]">No upcoming events or classes in this range.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {upNextEvents.map((e) => {
+                      const t = evTone(e);
+                      return (
+                        <button
+                          key={e.id}
+                          type="button"
+                          onClick={() => selectDate(e.start, true)}
+                          className="w-full rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line)] p-3.5 flex items-center justify-between gap-3 text-left hover:border-[color:var(--line-strong)]"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-[14px] font-bold text-[color:var(--ink)] truncate">{e.title}</p>
+                            <p className="text-[12px] text-[color:var(--muted)] mt-0.5 tabular-nums">
+                              {at(F_LONG, e.start)}
+                              {e.end !== e.start ? ` – ${at(F_DM, e.end)}` : ""}
+                            </p>
+                          </div>
+                          <Badge tone={t.badge}>{t.label}</Badge>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </Card>
+            )}
+
+            {view === "year" && (
+              <Card className="p-4 sm:p-5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                  {MONTHS_SHORT.map((mName, idx) => {
+                    const mk = monthKey(cursor.y, idx);
+                    const evCount = events.filter((e) => e.end >= `${mk}-01` && e.start <= `${mk}-31`).length;
+                    const active = idx === cursor.m;
+                    return (
+                      <button
+                        key={mName}
+                        type="button"
+                        onClick={() => {
+                          setCursor({ y: cursor.y, m: idx });
+                          setView("month");
+                        }}
+                        className={cx(
+                          "rounded-2xl border p-3.5 text-left transition-all",
+                          active
+                            ? "bg-[color:var(--brand-bg)] border-[color:var(--accent-soft)]"
+                            : "bg-[color:var(--inset)] border-[color:var(--line)] hover:border-[color:var(--line-strong)]"
+                        )}
+                      >
+                        <p className="text-[15px] font-bold text-[color:var(--ink)]">{mName}</p>
+                        <p className="text-[12px] text-[color:var(--muted)] mt-1">{evCount} event{evCount === 1 ? "" : "s"}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </Card>
+            )}
+
+            {/* Up next Strip */}
+            {upNextEvents.length > 0 && view !== "agenda" && (
+              <Card className="p-4 sm:p-5 space-y-3">
+                <h3 className="text-[14px] font-bold uppercase tracking-wider text-[color:var(--muted)]">Up next</h3>
+                <div className="grid sm:grid-cols-2 gap-2.5">
+                  {upNextEvents.slice(0, 4).map((e) => (
+                    <button
+                      key={e.id}
+                      type="button"
+                      onClick={() => selectDate(e.start, true)}
+                      className="rounded-xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:border-[color:var(--line-strong)]"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-semibold text-[color:var(--ink)] truncate">{e.title}</p>
+                        <p className="text-[12px] text-[color:var(--muted)] tabular-nums">{at(F_DM, e.start)}</p>
+                      </div>
+                      <Badge tone={evTone(e).badge}>{evTone(e).label}</Badge>
+                    </button>
+                  ))}
+                </div>
+              </Card>
+            )}
           </div>
 
-          <div
-            key={mk}
-            ref={gridRef}
-            role="group"
-            aria-label={`Days of ${at(F_MONTH, `${mk}-01`)}`}
-            onKeyDown={onKey}
-            className="cal-in mt-1 grid grid-cols-7 gap-1 @xl:gap-1.5"
-          >
-            {grid.map((d) => (
-              <Cell
-                key={d}
-                date={d}
-                inMonth={d.slice(0, 7) === mk}
-                selected={open && d === selected}
-                isToday={d === today}
-                classes={classesOn(d)}
-                events={eventsOn(d)}
-                tabIndex={d === selected ? 0 : -1}
-                onPick={pick}
-              />
+          {/* Right Day Inspector on Desktop >=1024px */}
+          {view !== "day" && (
+            <div className="hidden lg:block lg:col-span-4 sticky top-6">
+              <Card className="p-4 sm:p-5">{renderDayDetail()}</Card>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Mobile/Tablet Day Sheet Modal */}
+      <Modal open={dayModalOpen} onClose={() => setDayModalOpen(false)} title={at(F_LONG, selected)}>
+        {renderDayDetail()}
+      </Modal>
+
+      {/* Month Picker Modal */}
+      <Modal open={monthPickerOpen} onClose={() => setMonthPickerOpen(false)} title="Jump to month">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <Button variant="glass" size="sm" onClick={() => setCursor((c) => ({ ...c, y: c.y - 1 }))}>
+              <ChevronLeft className="w-4 h-4" />
+            </Button>
+            <span className="text-[16px] font-bold text-[color:var(--ink)]">{cursor.y}</span>
+            <Button variant="glass" size="sm" onClick={() => setCursor((c) => ({ ...c, y: c.y + 1 }))}>
+              <ChevronRight className="w-4 h-4" />
+            </Button>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {MONTHS_SHORT.map((m, idx) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  setCursor((c) => ({ ...c, m: idx }));
+                  setMonthPickerOpen(false);
+                }}
+                className={cx(
+                  "h-10 rounded-xl border text-[13.5px] font-semibold",
+                  cursor.m === idx
+                    ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
+                    : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--ink)] hover:bg-[color:var(--hover)]"
+                )}
+              >
+                {m}
+              </button>
             ))}
           </div>
         </div>
-      </section>
+      </Modal>
 
-      {open && (
-        <DayDialog
-          anchor={rootRef}
-          date={selected}
-          today={today}
-          classes={dayClasses}
-          events={dayEvents}
-          loading={loading}
-          failed={failed}
-          onRetry={() => loadMonth(cacheKey, grid)}
-          onClose={close}
-          onStep={(n) => select(addDays(selected, n))}
-        />
-      )}
+      {/* Add / Edit Event Modal */}
+      <Modal
+        open={Boolean(eventModal)}
+        onClose={() => !eventBusy && setEventModal(null)}
+        title={eventModal?.mode === "edit" ? "Edit calendar event" : "Add calendar event"}
+      >
+        {eventModal && (
+          <form onSubmit={saveEvent} className="space-y-4">
+            <Alert type="error">{eventErr}</Alert>
+            <Field
+              label="Title"
+              value={eventModal.title}
+              onChange={(e) => setEventModal((m) => ({ ...m, title: e.target.value }))}
+              placeholder="e.g. Diwali Break or Mid-Sem Exam"
+              required
+            />
+            <Field
+              as="select"
+              label="Type"
+              value={eventModal.type}
+              onChange={(e) => setEventModal((m) => ({ ...m, type: e.target.value }))}
+            >
+              <option value="holiday">Holiday</option>
+              <option value="exam">Exam</option>
+              <option value="quiz">Quiz</option>
+              <option value="other">Other event</option>
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field
+                label="Start date"
+                type="date"
+                value={eventModal.startDate}
+                onChange={(e) => setEventModal((m) => ({ ...m, startDate: e.target.value }))}
+                required
+              />
+              <Field
+                label="End date"
+                type="date"
+                value={eventModal.endDate}
+                onChange={(e) => setEventModal((m) => ({ ...m, endDate: e.target.value }))}
+                required
+              />
+            </div>
+            <label className="flex items-center gap-2.5 text-[13.5px] text-[color:var(--body)]">
+              <input
+                type="checkbox"
+                checked={eventModal.affectsClasses}
+                onChange={(e) => setEventModal((m) => ({ ...m, affectsClasses: e.target.checked }))}
+                className="w-4 h-4 accent-[color:var(--accent)]"
+              />
+              Cancel regular classes during these dates
+            </label>
+            <div className="flex justify-end gap-2.5 pt-2">
+              <Button variant="glass" disabled={eventBusy} onClick={() => setEventModal(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={eventBusy}>
+                {eventModal.mode === "edit" ? "Save changes" : "Add event"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Cancelled Override Confirmation with Live % Preview */}
+      <Modal
+        open={Boolean(overrideTarget)}
+        onClose={() => setOverrideTarget(null)}
+        title="Cancelled class"
+        footer={
+          <div className="flex flex-wrap justify-end gap-3">
+            <Button variant="glass" onClick={() => setOverrideTarget(null)}>Cancel</Button>
+            <Button
+              onClick={async () => {
+                const t = overrideTarget;
+                setOverrideTarget(null);
+                if (t) await handleMark(t.c, t.nextStatus, true);
+              }}
+            >
+              Mark anyway
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3 text-[14px] text-[color:var(--body)]">
+          <p>
+            <strong>{overrideTarget?.c?.name}</strong> is currently cancelled
+            {overrideTarget?.c?.cancelledBy?.title ? ` (${overrideTarget.c.cancelledBy.title})` : ""}. Override cancellation and mark{" "}
+            <strong>{overrideTarget?.nextStatus}</strong>?
+          </p>
+          {overrideProj && (
+            <div className="rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-3 text-[13px]">
+              Projected attendance:{" "}
+              <strong className="text-[color:var(--ink)] tabular-nums">
+                {overrideTarget?.nextStatus === "present"
+                  ? `${round1(overrideProj.presentPct ?? 0)}%`
+                  : `${round1(overrideProj.absentPct ?? 0)}%`}
+              </strong>
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

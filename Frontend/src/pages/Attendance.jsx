@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useOutletContext } from "react-router-dom";
-import { AlertTriangle, CalendarClock, Calculator, CheckCircle2, ChevronDown, RefreshCw, Undo2 } from "lucide-react";
-import { attendanceApi, extraApi, errMsg } from "../api/endpoints";
+import { Link, useOutletContext } from "react-router-dom";
+import { AlertTriangle, ArrowRight, CalendarClock, CalendarRange, Calculator, CheckCircle2, ChevronDown, RefreshCw, Undo2 } from "lucide-react";
+import { attendanceApi, extraApi, errMsg, getCachedSetupOverview } from "../api/endpoints";
 import { STATUS_META, overallOf, plural, readRow, rowsOf, semesterPlan, statusOf, toneBox, toneText } from "../lib/attendance";
 import { useRemainingClasses } from "../lib/useRemainingClasses";
 import { Alert, Button, Card, EmptyState, Field, Modal, PageHeader, PageSpinner, ProgressBar, cx } from "../components/Ui";
@@ -68,13 +68,15 @@ const Attendance = () => {
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
 
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(() => getCachedSetupOverview(setupId, false, 180000));
+  const [extras, setExtras] = useState([]);
   const [showArchived, setShowArchived] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedSetupOverview(setupId, false, 180000));
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("all"); // "all" | "critical"
   const [openIds, setOpenIds] = useState(() => new Set());
   const [showCritical, setShowCritical] = useState(false);
+  const [showPastPrompt, setShowPastPrompt] = useState(false);
 
   // college record (ERP) match
   const [erp, setErp] = useState(null);
@@ -88,14 +90,20 @@ const Attendance = () => {
   const plannerRef = useRef(null);
   const criticalRef = useRef(null);
 
-  // classes still to happen (holidays and cancelled classes already excluded by the server)
-  const remaining = useRemainingClasses(setup);
+  const rawRows = useMemo(() => rowsOf(data).map(readRow), [data]);
+  const remaining = useRemainingClasses(setup, { subjects: rawRows, enabled: Boolean(setupId) });
   const remainingReady = remaining.status === "ready";
 
   const load = useCallback(async () => {
     setError("");
     try {
-      setData(await attendanceApi.overview(setupId, showArchived));
+      const [overview, exRes] = await Promise.all([
+        attendanceApi.overview(setupId, showArchived),
+        extraApi.list(setupId).catch(() => []),
+      ]);
+      setData(overview);
+      const exList = Array.isArray(exRes) ? exRes : exRes?.extraClasses || exRes?.items || [];
+      setExtras(exList);
     } catch (e) {
       setError(errMsg(e, "Could not load attendance"));
     } finally {
@@ -108,9 +116,11 @@ const Attendance = () => {
   }, [load]);
 
   const rows = useMemo(
-    () => rowsOf(data).map(readRow).map((r) => ({ ...r, left: remainingReady ? remaining.bySubject[String(r.id)] || 0 : null })),
-    [data, remaining.bySubject, remainingReady]
+    () => rawRows.map((r) => ({ ...r, left: r.left != null ? Number(r.left) : remainingReady ? remaining.bySubject[String(r.id)] || 0 : null })),
+    [rawRows, remaining.bySubject, remainingReady]
   );
+
+  const erpSubjects = useMemo(() => extras.filter((x) => (Number(x.attended) || 0) !== 0 || (Number(x.held) || 0) !== 0), [extras]);
 
   const overall = useMemo(() => {
     if (!data) return null;
@@ -299,8 +309,8 @@ const Attendance = () => {
         </Card>
       )}
 
-      {/* ---------------- critical subjects ---------------- */}
-      {showCritical && critical.length > 0 && (
+          {/* ---------------- critical subjects ---------------- */}
+          {showCritical && critical.length > 0 && (
         <section id="critical-section" ref={criticalRef} className="att-in mb-3 scroll-mt-6 sm:mb-4" aria-label="Critical subjects">
           <Card className="p-3.5 min-[380px]:p-4 sm:p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -329,6 +339,50 @@ const Attendance = () => {
           </Card>
         </section>
       )}
+
+          {/* ---------------- mark previous classes on Calendar ---------------- */}
+          <Card className="mb-3 sm:mb-4 p-3.5 min-[380px]:p-4">
+            <button
+              type="button"
+              onClick={() => setShowPastPrompt((v) => !v)}
+              aria-expanded={showPastPrompt}
+              className="flex w-full items-center justify-between gap-3 text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] text-[color:var(--accent-soft)] flex items-center justify-center shrink-0">
+                  <CalendarRange className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[14px] font-semibold text-[color:var(--ink)]">Missed marking previous classes?</p>
+                  <p className="text-[12.5px] text-[color:var(--muted)] truncate">
+                    Jump to past dates on Calendar to mark or fix earlier lectures.
+                  </p>
+                </div>
+              </div>
+              <ChevronDown className={cx("w-4 h-4 text-[color:var(--muted)] shrink-0 transition-transform duration-200", showPastPrompt && "rotate-180")} />
+            </button>
+
+            {showPastPrompt && (
+              <div className="mt-3 pt-3 border-t border-[color:var(--line-soft)] space-y-3">
+                {erpSubjects.length > 0 && (
+                  <Alert type="warning">
+                    Note: {erpSubjects.length} subject{erpSubjects.length === 1 ? " uses" : "s use"} college ERP matching adjustments. If you also backfill old dates manually, re-run &quot;Match college ERP&quot; afterwards to stay aligned.
+                  </Alert>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[13px] text-[color:var(--body)]">
+                    Every past lecture since the start of your semester can be marked Present, Absent, or Excluded in Calendar.
+                  </p>
+                  <Link
+                    to="/calendar"
+                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[color:var(--accent)] text-white text-[13px] font-semibold"
+                  >
+                    Open Calendar <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
+              </div>
+            )}
+          </Card>
 
       {/* ---------------- subjects ---------------- */}
       {rows.length === 0 ? (

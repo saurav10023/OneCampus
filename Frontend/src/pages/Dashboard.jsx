@@ -1,834 +1,712 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
-import { Ban, CalendarClock, CalendarOff, ChevronLeft, ChevronRight, ClipboardList, GraduationCap, Lock, PartyPopper, Sparkles, Sun } from "lucide-react";
-import { asList, attendanceApi, errMsg, occurrencesApi } from "../api/endpoints";
-import { STATUS_META, overallOf, plural, statusOf } from "../lib/attendance";
-import { Alert, Badge, Button, Card, Modal, PageHeader, PageSpinner, ProgressBar, cx } from "../components/Ui";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Ban,
+  CalendarClock,
+  Check,
+  ChevronDown,
+  Clock,
+  HelpCircle,
+  Layers,
+  Lock,
+  MapPin,
+  RefreshCw,
+  ShieldCheck,
+  SlidersHorizontal,
+  User,
+  X,
+} from "lucide-react";
+import { attendanceApi, errMsg, getCachedSetupOverview, occurrencesApi } from "../api/endpoints";
+import { normAttendance, normOcc } from "../api/home";
+import { getCached, setCached } from "../lib/appCache";
+import { adviceOf, round1, shiftCounts, statusDelta } from "../lib/attendance";
+import { addDays, dayLabel } from "../lib/dates";
+import { useRemainingClasses } from "../lib/useRemainingClasses";
+import { AttendanceClassRow, AdviceLine, MarkButtons, projectAttendance } from "../components/AttendanceClassRow";
+import OfficialConnectPrompt from "../components/OfficialConnectPrompt";
 import Ring from "../components/Ring";
+import { Alert, Badge, Button, Card, EmptyState, Modal, PageHeader, cx } from "../components/Ui";
+import { SkeletonCards } from "../components/Ux";
 
-/* ------------------------------------------------------------------------------------------
-   Theme. Light values are exactly the old Tailwind colours; dark values are new.
-   Dark mode is detected from <html>/<body> class "dark", data-theme="dark" or data-mode="dark".
-   If your app switches themes another way, change DARK / DARK_PAGE and nothing else.
------------------------------------------------------------------------------------------- */
+const DAY_MS = 86400000;
+const isoUtc = (d) => d.toISOString().slice(0, 10);
 
-const DARK = ':is(.dark,[data-theme="dark"],[data-mode="dark"]) .dbd';
-const DARK_PAGE = 'html:is(.dark,[data-theme="dark"],[data-mode="dark"]) body,body:is(.dark,[data-theme="dark"],[data-mode="dark"])';
-
-const themeCss = `
-/* ---------- light (same look as before) ---------- */
-.dbd{--acc:#4F46E5;--acc-solid:#4F46E5;--ok:#047857;--warn:#B45309;--bad:#A32A42}
-.dbd .t-acc{color:var(--acc)}
-.dbd .t-ok{color:var(--ok)}
-.dbd .t-warn{color:var(--warn)}
-.dbd .t-bad{color:var(--bad)}
-.dbd .dbd-ring{--tw-ring-color:#A5B4FC}
-
-/* one set of variables per kind: bg, border, box text, chip text, solid colour, icon colour */
-.dbd .k-violet{--k-bg:#F5F3FF;--k-bd:#DDD6FE;--k-tx:#2E1065;--k-chip:#5B21B6;--k-solid:#8B5CF6;--k-on:#fff}
-.dbd .k-amber {--k-bg:#FFFBEB;--k-bd:#FDE68A;--k-tx:#78350F;--k-chip:#92400E;--k-solid:#F59E0B;--k-on:#fff}
-.dbd .k-rose  {--k-bg:#FFF1F2;--k-bd:#FECDD3;--k-tx:#A32A42;--k-chip:#A32A42;--k-solid:#F43F5E;--k-on:#fff}
-.dbd .k-indigo{--k-bg:#EEF2FF;--k-bd:#C7D2FE;--k-tx:#312E81;--k-chip:#3730A3;--k-solid:#4F46E5;--k-on:#fff}
-.dbd .k-sky   {--k-bg:#F0F9FF;--k-bd:#BAE6FD;--k-tx:#0C4A6E;--k-chip:#0369A1;--k-solid:#0EA5E9;--k-on:#fff}
-
-.dbd .kx-box{background:var(--k-bg);border-color:var(--k-bd);color:var(--k-tx)}
-.dbd .kx-soft{background:color-mix(in srgb,var(--k-bg) 70%,transparent);border-color:var(--k-bd)}
-.dbd .kx-tile{background:var(--k-solid);color:var(--k-on)}
-.dbd .kx-dot{background:var(--k-solid)}
-/* zero specificity: where a chip also has bg-[color:var(--surface)] that one still wins, as before */
-:where(.dbd .kx-chip){background:var(--k-bg);border-color:var(--k-bd);color:var(--k-chip)}
-
-/* ---------- dark ---------- */
-${DARK_PAGE}{background:#0D1018}
-${DARK}{
-  color-scheme:dark;
-  --surface:#151A26;--inset:#1B2130;--track:#2B3347;
-  --line:#2B3347;--line-soft:#232A3B;--line-strong:#46526E;
-  --ink:#F2F4FA;--body:#CDD2E1;--muted:#9BA4BA;--faint:#7F89A1;
-  --acc:#A5ACFF;--acc-solid:#5B54EA;--ok:#5EE0A8;--warn:#FBBF58;--bad:#FF8FA3;
-  color:var(--body);
-}
-${DARK} .dbd-ring{--tw-ring-color:rgba(139,147,255,.65)}
-
-${DARK} .k-violet{--k-bg:rgba(139,92,246,.17);--k-bd:rgba(167,139,250,.40);--k-tx:#EBE5FF;--k-chip:#D8CCFF;--k-solid:#8B5CF6;--k-on:#fff}
-${DARK} .k-amber {--k-bg:rgba(245,158,11,.14);--k-bd:rgba(251,191,36,.38);--k-tx:#FDEBB8;--k-chip:#FCDC93;--k-solid:#F59E0B;--k-on:#1C1300}
-${DARK} .k-rose  {--k-bg:rgba(244,63,94,.15);--k-bd:rgba(251,113,133,.42);--k-tx:#FFC9D3;--k-chip:#FFB6C3;--k-solid:#F43F5E;--k-on:#fff}
-${DARK} .k-indigo{--k-bg:rgba(99,102,241,.20);--k-bd:rgba(129,140,248,.45);--k-tx:#DEE1FF;--k-chip:#CBD0FF;--k-solid:#5B54EA;--k-on:#fff}
-${DARK} .k-sky   {--k-bg:rgba(14,165,233,.15);--k-bd:rgba(56,189,248,.40);--k-tx:#D3F0FF;--k-chip:#AEE4FF;--k-solid:#0EA5E9;--k-on:#04141F}
-
-/* skeleton, inputs, dividers */
-${DARK} .animate-pulse{opacity:.7}
-${DARK} input,${DARK} select,${DARK} textarea{background:var(--inset);color:var(--ink);border-color:var(--line)}
-${DARK} input::placeholder,${DARK} textarea::placeholder{color:var(--faint)}
-
-/* Safety net for light-only Tailwind colours used by shared components (Card, Badge, Button,
-   PageHeader, Alert, ProgressBar) that live in other files. */
-${DARK} .bg-white,${DARK} [class*="bg-white/"]{background-color:var(--surface)!important}
-${DARK} .bg-slate-50,${DARK} .bg-gray-50,${DARK} .bg-slate-100,${DARK} .bg-gray-100{background-color:var(--inset)!important}
-${DARK} .text-slate-900,${DARK} .text-slate-800,${DARK} .text-gray-900,${DARK} .text-gray-800{color:var(--ink)!important}
-${DARK} .text-slate-700,${DARK} .text-slate-600,${DARK} .text-gray-700,${DARK} .text-gray-600{color:var(--body)!important}
-${DARK} .text-slate-500,${DARK} .text-gray-500{color:var(--muted)!important}
-${DARK} .text-slate-400,${DARK} .text-gray-400{color:var(--faint)!important}
-${DARK} .border-slate-100,${DARK} .border-slate-200,${DARK} .border-gray-100,${DARK} .border-gray-200{border-color:var(--line)!important}
-${DARK} .bg-indigo-50,${DARK} .bg-indigo-100{background-color:rgba(139,147,255,.16)!important}
-${DARK} .text-indigo-600,${DARK} .text-indigo-700,${DARK} .text-indigo-800{color:#A5ACFF!important}
-${DARK} .bg-emerald-50{background-color:rgba(52,211,153,.15)!important}
-${DARK} .text-emerald-600,${DARK} .text-emerald-700,${DARK} .text-emerald-800{color:#5EE0A8!important}
-${DARK} .bg-amber-50{background-color:rgba(251,191,36,.15)!important}
-${DARK} .text-amber-600,${DARK} .text-amber-700,${DARK} .text-amber-800{color:#FBBF58!important}
-${DARK} .bg-rose-50{background-color:rgba(251,113,133,.15)!important}
-${DARK} .text-rose-600,${DARK} .text-rose-700,${DARK} .text-rose-800{color:#FF8FA3!important}
-${DARK} .border-rose-200,${DARK} .border-amber-200,${DARK} .border-indigo-200{border-color:var(--line-strong)!important}
-`;
-
-/* ------------------------------------------------------------------------------------------
-   Dates. All plain YYYY-MM-DD strings in the setup's time zone, never converted by the browser.
------------------------------------------------------------------------------------------- */
-
-const DAY = 86400000;
-const WINDOW = 14; // days shown in the slider
-const ymd = (d) => (d ? String(d).slice(0, 10) : "");
-const parse = (s) => new Date(`${s}T00:00:00Z`);
-const shift = (s, n) => new Date(parse(s).getTime() + n * DAY).toISOString().slice(0, 10);
-const fmt = (s, opts) => (s ? new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", ...opts }).format(parse(s)) : "");
-const longDate = (s) => fmt(s, { weekday: "long", day: "numeric", month: "short" });
-const shortDate = (s) => fmt(s, { weekday: "short", day: "numeric", month: "short" });
-const weekdayShort = (s) => fmt(s, { weekday: "short" });
-const dayNumber = (s) => parse(s).getUTCDate();
-const rangeLabel = (a, b) => {
-  const m1 = fmt(a, { month: "short" });
-  const m2 = fmt(b, { month: "short" });
-  const y = fmt(b, { year: "numeric" });
-  return m1 === m2 ? `${m1} ${y}` : `${m1} - ${m2} ${y}`;
+const occList = (res) => {
+  if (Array.isArray(res)) return res;
+  for (const x of [res, res?.data, res?.data?.data]) {
+    if (Array.isArray(x?.occurrences)) return x.occurrences;
+  }
+  return [];
 };
 
-const toMin = (t) => {
-  const [h, m] = String(t || "0:0").split(":").map(Number);
-  return h * 60 + (m || 0);
-};
-const untilText = (now, start) => {
-  const d = toMin(start) - toMin(now);
-  if (d <= 0) return "now";
-  if (d < 60) return `in ${d} min`;
-  return `in ${Math.floor(d / 60)}h${d % 60 ? ` ${d % 60}m` : ""}`;
-};
+const occDate = (o) => String(o?.date ?? o?.occurrenceDate ?? o?.day ?? "").slice(0, 10);
 
-/* ------------------------------------------------------------------------------------------
-   What can happen to a class or a day, and how each one looks.
-   Colours carry meaning (amber = day off, rose = cancelled, sky = quiz, indigo = exam,
-   violet = mass bunk) and every kind also has a text label.
-   The actual colours live in themeCss above (one variable set per kind, light and dark).
------------------------------------------------------------------------------------------- */
-
-const tint = (c) => ({
-  box: `kx-box k-${c}`,
-  soft: `kx-soft k-${c}`,
-  tile: `kx-tile k-${c}`,
-  chip: `kx-chip k-${c}`,
-  dot: `kx-dot k-${c}`,
+const normalizeDay = (res) => ({
+  date: res?.date || "",
+  classes: (res?.classes || []).map(normOcc).sort((a, b) => String(a.start || "").localeCompare(String(b.start || ""))),
 });
 
-const KINDS = {
-  mass_bunk: { label: "Mass bunk", icon: PartyPopper, ...tint("violet") },
-  holiday: { label: "Holiday", icon: Sun, ...tint("amber") },
-  calendar_event: { label: "Day off", icon: CalendarOff, ...tint("amber") },
-  class_cancel: { label: "Class cancelled", icon: Ban, ...tint("rose") },
-  exam: { label: "Exam", icon: GraduationCap, ...tint("indigo") },
-  quiz: { label: "Quiz", icon: ClipboardList, ...tint("sky") },
-  event: {
-    label: "Event",
-    icon: Sparkles,
-    box: "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--ink)]",
-    soft: "bg-[color:var(--inset)] border-[color:var(--line)]",
-    tile: "bg-[color:var(--muted)] text-white",
-    chip: "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--body)]",
-    dot: "bg-[color:var(--muted)]",
-  },
-};
-
-const EVENT_KIND = { holiday: "holiday", break: "holiday", exam: "exam", quiz: "quiz", event: "event" };
-const SHORT = { mass_bunk: "Bunk", calendar_event: "Off", class_cancel: "Cancelled" };
-
-// The server accepts only present / absent / excused from a student.
-// "Cancelled" is never a student choice: it comes from a holiday, mass bunk or CR cancellation.
-// Unmarked: surface with a hairline border. Marked: solid emerald / rose / sky.
-const STATUSES = [
-  { key: "present", label: "Present", on: "bg-emerald-500 text-white border-emerald-500" },
-  { key: "absent", label: "Absent", on: "bg-rose-600 text-white border-rose-600" },
-  { key: "excused", label: "Excused", on: "bg-sky-500 text-white border-sky-500" },
-];
-
-const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[color:var(--surface)]";
-const HIDE_SCROLLBAR = "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
-
-// Banners for a day: calendar events from the server, plus mass bunks and class cancellations
-// found on the classes themselves (those are not calendar events).
-const buildBanners = (day) => {
-  const out = [];
-
-  for (const ev of day?.events || []) {
-    const kind = EVENT_KIND[ev.type] || "event";
-    const start = ymd(ev.startDate);
-    const end = ymd(ev.endDate);
-    const multi = end && start && end > start;
-    out.push({
-      key: `e-${ev._id || ev.id || ev.title}`,
-      kind,
-      title: ev.title || KINDS[kind].label,
-      text: [multi ? `${shortDate(start)} to ${shortDate(end)}.` : "", ev.affectsClasses ? "Classes are cancelled." : kind === "quiz" || kind === "exam" ? "" : "Classes run as usual."]
-        .filter(Boolean)
-        .join(" "),
-      chip: ev.affectsClasses ? "Classes off" : KINDS[kind].label,
-    });
-  }
-
-  const groups = {};
-  for (const c of day?.classes || []) {
-    const t = c.cancelledBy?.type;
-    if (t !== "mass_bunk" && t !== "class_cancel") continue;
-    const g = (groups[t] ||= { kind: t, count: 0, reason: "", official: false });
-    g.count += 1;
-    g.reason ||= c.reason || "";
-    g.official ||= c.lock === "official_cancellation";
-  }
-  for (const g of Object.values(groups)) {
-    out.push({
-      key: g.kind,
-      kind: g.kind,
-      title: g.kind === "mass_bunk" ? "Mass bunk" : "Class cancelled",
-      text: [g.official ? "Announced by your CR." : "", g.reason ? (/[.!?]$/.test(g.reason) ? g.reason : `${g.reason}.`) : "", "Cancelled classes don't change your percentage."]
-        .filter(Boolean)
-        .join(" "),
-      chip: plural(g.count, "class") + " off",
-    });
-  }
-  return out;
-};
-
-// Per-day summary for the slider, built from the occurrences list.
-const buildInfo = (occ) => {
-  const map = {};
-  for (const o of occ || []) {
-    if (o.status === "not_counted") continue;
-    const d = ymd(o.date);
-    const i = (map[d] ||= { total: 0, active: 0, cancelled: 0, causes: {} });
-    i.total += 1;
-    if (o.status === "cancelled") {
-      i.cancelled += 1;
-      const k = o.cancelledBy?.type || "calendar_event";
-      i.causes[k] = (i.causes[k] || 0) + 1;
-    } else {
-      i.active += 1;
-    }
-  }
-  for (const i of Object.values(map)) i.kind = ["mass_bunk", "class_cancel", "calendar_event"].find((k) => i.causes[k]) || null;
-  return map;
-};
-
-/* ------------------------------------------------------------------------------------------
-   Data hooks. A request counter drops answers that arrive after a newer request started.
------------------------------------------------------------------------------------------- */
-
-const useDay = (setupId, date, enabled = true) => {
-  const [day, setDay] = useState(null);
-  const [loading, setLoading] = useState(enabled);
-  const [error, setError] = useState("");
-  const seq = useRef(0);
-
-  const load = useCallback(async () => {
-    if (!enabled) return;
-    const mine = ++seq.current;
-    try {
-      const d = await occurrencesApi.today(setupId, date || undefined);
-      if (mine !== seq.current) return;
-      setDay(d);
-      setError("");
-    } catch (e) {
-      if (mine === seq.current) setError(errMsg(e, "We couldn't load your classes. Check your connection and try again."));
-    } finally {
-      if (mine === seq.current) setLoading(false);
-    }
-  }, [setupId, date, enabled]);
-
-  useEffect(() => {
-    if (!enabled) return;
-    setLoading(true);
-    load();
-  }, [load, enabled]);
-
-  return { day, loading, error, reload: load };
-};
-
-const useStrip = (setupId, start) => {
-  const [occ, setOcc] = useState(null);
-  const [loading, setLoading] = useState(Boolean(start));
-  const [error, setError] = useState("");
-  const seq = useRef(0);
-
-  const load = useCallback(async () => {
-    if (!start) return;
-    const mine = ++seq.current;
-    try {
-      const res = await occurrencesApi.range(setupId, { from: start, to: shift(start, WINDOW - 1) });
-      if (mine !== seq.current) return;
-      setOcc(asList(res, "occurrences"));
-      setError("");
-    } catch (e) {
-      if (mine === seq.current) setError(errMsg(e, "We couldn't load the day slider. Try the arrows again."));
-    } finally {
-      if (mine === seq.current) setLoading(false);
-    }
-  }, [setupId, start]);
-
-  useEffect(() => {
-    if (!start) return;
-    setLoading(true);
-    load();
-  }, [load, start]);
-
-  const info = useMemo(() => buildInfo(occ), [occ]);
-  return { info, loading, error, reload: load };
-};
-
-/* ------------------------------------------------------------------------------------------
-   Pieces
------------------------------------------------------------------------------------------- */
-
-const Skeleton = () => (
-  <div className="space-y-2.5" aria-hidden="true">
-    {[0, 1, 2].map((i) => (
-      <div key={i} className="h-[76px] rounded-xl bg-[color:var(--line-soft)] animate-pulse motion-reduce:animate-none" />
-    ))}
-  </div>
-);
-
-const Banner = ({ b }) => {
-  const K = KINDS[b.kind] || KINDS.event;
-  const Icon = K.icon;
-  return (
-    <div className={cx("rounded-xl border px-3.5 sm:px-4 py-3.5 flex items-start gap-3", K.box)} role="status">
-      <span className={cx("w-10 h-10 rounded-xl flex items-center justify-center shrink-0", K.tile)}>
-        <Icon className="w-5 h-5" aria-hidden="true" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <p className="text-[15px] font-semibold leading-snug break-words">{b.title}</p>
-          {b.chip && <span className={cx("inline-flex items-center h-5 px-2 rounded-full border text-[11.5px] font-medium bg-[color:var(--surface)]", K.chip)}>{b.chip}</span>}
-        </div>
-        {b.text && <p className="text-[13px] mt-0.5 leading-relaxed">{b.text}</p>}
-      </div>
-    </div>
-  );
-};
-
-const ClassRow = ({ c, future, busy, onMark }) => {
-  const official = c.lock === "official_cancellation";
-  const outside = c.lock === "outside_range";
-  const byCause = c.lock === "cancelled_by_cause";
-  const locked = official || outside;
-  const cancelled = c.status === "cancelled";
-  const causeType = c.cancelledBy?.type;
-  const kind = cancelled ? (KINDS[causeType] ? causeType : official ? "class_cancel" : "calendar_event") : null;
-  const K = kind ? KINDS[kind] : null;
-  const KIcon = K?.icon;
-
-  return (
-    <div className={cx("rounded-xl px-3 sm:px-4 py-3.5", K ? cx("border", K.soft) : "bg-[color:var(--inset)]")}>
-      <div className="flex items-start gap-2.5 sm:gap-3">
-        <div className="w-12 sm:w-14 shrink-0 text-right">
-          <p className={cx("text-[14.5px] sm:text-[15px] font-semibold leading-tight tabular-nums", cancelled ? "text-[color:var(--muted)]" : "text-[color:var(--ink)]")}>{c.plannedStartTime}</p>
-          <p className="text-[12px] text-[color:var(--muted)] tabular-nums">{c.plannedEndTime}</p>
-        </div>
-        <span className="w-1 self-stretch rounded-full shrink-0" style={{ background: c.subject?.color || "#6366F1", opacity: cancelled ? 0.4 : 1 }} />
-        <div className="min-w-0 flex-1">
-          <p className={cx("text-[15px] font-semibold leading-snug break-words", cancelled ? "text-[color:var(--muted)]" : "text-[color:var(--ink)]")}>{c.subject?.name || "Class"}</p>
-          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-            {K && (
-              <span className={cx("inline-flex items-center gap-1 h-6 px-2.5 rounded-full border text-[12px] font-medium bg-[color:var(--surface)]", K.chip)}>
-                <KIcon className="w-3.5 h-3.5" aria-hidden="true" />
-                {K.label}
-                {official && (
-                  <>
-                    <Lock className="w-3 h-3 ml-0.5" aria-hidden="true" />
-                    <span>by your CR</span>
-                  </>
-                )}
-              </span>
-            )}
-            {outside && <Badge tone="neutral">Outside semester</Badge>}
-            {c.classType && <Badge>{c.classType}</Badge>}
-            {c.group && <Badge tone="brand">{c.group}</Badge>}
-            {c.attendanceUnits > 1 && <Badge>{c.attendanceUnits} units</Badge>}
-            {c.oneOff && <Badge tone="amber">Extra class</Badge>}
-          </div>
-          {cancelled && c.reason && <p className="text-[12.5px] text-[color:var(--muted)] mt-1.5">{c.reason}</p>}
-        </div>
-      </div>
-
-      {!locked && (
-        <div className="mt-3 sm:pl-[72px]">
-          {/* three equal, thumb-sized buttons on phones; compact pills from sm up */}
-          <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap" role="group" aria-label={`Mark ${c.subject?.name || "class"}`}>
-            {STATUSES.map((s) => {
-              const futureBlocked = s.key === "present" && future;
-              return (
-                <button
-                  key={s.key}
-                  type="button"
-                  disabled={futureBlocked || busy}
-                  aria-pressed={c.status === s.key}
-                  onClick={() => onMark(c, s.key)}
-                  className={cx(
-                    "h-11 sm:h-9 px-2 sm:px-4 rounded-full text-[13.5px] sm:text-[13px] font-medium border transition-colors disabled:opacity-60 disabled:cursor-not-allowed motion-reduce:transition-none active:scale-[0.98]",
-                    FOCUS,
-                    c.status === s.key ? s.on : "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--body)] hover:border-[color:var(--line-strong)]"
-                  )}
-                >
-                  {s.label}
-                </button>
-              );
-            })}
-          </div>
-          {future && <p className="text-[12px] text-[color:var(--muted)] mt-2">This class hasn't happened yet, so it can't be marked Present.</p>}
-          {byCause && <p className="text-[12px] text-[color:var(--muted)] mt-2">This class was cancelled. Marking it will override the cancellation.</p>}
-        </div>
-      )}
-    </div>
-  );
-};
-
-// One day: header, banners, classes. The parent decides the card around it.
-//   variant: "today" | "tomorrow" | "detail"
-const DayBlock = ({ variant, heading, date, state, todayStr, busyId, onMark, onJump }) => {
-  const { day } = state;
-  const waiting = !day && !state.error;
-  const shown = ymd(day?.date) || date;
-  const future = Boolean(todayStr && shown && shown > todayStr);
-  const classes = day?.classes || [];
-  const active = classes.filter((c) => c.status !== "cancelled" && c.status !== "not_counted");
-  const marked = active.filter((c) => c.status !== "pending").length;
-  const allOff = classes.length > 0 && active.length === 0;
-  const banners = buildBanners(day);
-  const next = variant === "today" ? day?.nextClass : null;
-  const firstTime = active.length ? active.map((c) => c.plannedStartTime).sort()[0] : null;
-  const isToday = variant === "today";
-
-  return (
-    <div>
-      <div className="px-3.5 min-[380px]:px-4 sm:px-5 pt-4 sm:pt-5 pb-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className={cx("font-semibold tracking-tight text-[color:var(--ink)]", isToday ? "text-[24px] sm:text-[26px] leading-tight" : "text-[17px] sm:text-[18px]")}>{heading}</h2>
-            <p className="text-[13.5px] text-[color:var(--muted)] mt-0.5">{longDate(shown)}</p>
-          </div>
-
-          {next && day?.now && (
-            <div className="w-full sm:w-auto rounded-xl bg-[color:var(--inset)] px-3.5 py-2.5 flex items-center gap-3">
-              <CalendarClock className="w-5 h-5 t-acc shrink-0" aria-hidden="true" />
-              <div className="min-w-0">
-                <p className="text-[12px] text-[color:var(--muted)]">Next class</p>
-                <p className="text-[14px] font-semibold text-[color:var(--ink)] leading-tight break-words">
-                  {next.subject?.name || "Class"} <span className="t-acc whitespace-nowrap tabular-nums">{untilText(day.now, next.plannedStartTime)}</span>
-                </p>
-              </div>
-            </div>
-          )}
-
-          {!isToday && day && active.length > 0 && (
-            <p className="text-[13px] text-[color:var(--muted)] tabular-nums">
-              {plural(active.length, "class")}
-              {firstTime ? `, starts ${firstTime}` : ""}
-            </p>
-          )}
-        </div>
-
-        {isToday && active.length > 0 && (
-          <div className="mt-4">
-            <div className="flex items-center justify-between text-[12.5px] text-[color:var(--muted)] tabular-nums">
-              <span>{marked} of {active.length} marked</span>
-              {marked === active.length && <span className="t-ok font-medium">All done</span>}
-            </div>
-            <div
-              className="h-1.5 rounded-full bg-[color:var(--track)] mt-1.5 overflow-hidden"
-              role="progressbar"
-              aria-label="Classes marked today"
-              aria-valuemin={0}
-              aria-valuemax={active.length}
-              aria-valuenow={marked}
-            >
-              <div
-                className="h-full rounded-full bg-[color:var(--acc-solid)] transition-[width] duration-500 motion-reduce:transition-none"
-                style={{ width: `${(marked / active.length) * 100}%` }}
-              />
-            </div>
-            {marked < active.length && <p className="text-[12.5px] text-[color:var(--muted)] mt-2">Tap Present, Absent or Excused for each class. Tap the same one again to undo.</p>}
-          </div>
-        )}
-      </div>
-
-      <div className="px-3.5 min-[380px]:px-4 sm:px-5 pb-4 sm:pb-5 space-y-2.5">
-        {waiting ? (
-          <Skeleton />
-        ) : !day ? null : (
-          <>
-            {banners.map((b) => <Banner key={b.key} b={b} />)}
-
-            {day && day.isWithinSetup === false && (
-              <p className="text-[13px] text-[color:var(--muted)]">This date is outside your semester, so classes here are not counted.</p>
-            )}
-
-            {classes.length > 0 ? (
-              classes.map((c) => <ClassRow key={c.id} c={c} future={future} busy={busyId === c.id} onMark={onMark} />)
-            ) : (
-              <div className="rounded-xl bg-[color:var(--inset)] px-4 py-6 text-center">
-                <CalendarClock className="w-6 h-6 text-[color:var(--muted)] mx-auto" aria-hidden="true" />
-                <p className="text-[14.5px] font-semibold text-[color:var(--ink)] mt-2">No classes {isToday ? "today" : variant === "tomorrow" ? "tomorrow" : "on this day"}</p>
-                <p className="text-[13px] text-[color:var(--muted)] mt-1">
-                  {day?.nextDay ? `Your next class day is ${shortDate(ymd(day.nextDay.date))} (${plural(day.nextDay.classCount, "class")}).` : "Add weekly classes in your timetable to see them here."}
-                </p>
-                {day?.nextDay ? (
-                  <Button variant="glass" size="sm" className="mt-3" onClick={() => onJump(ymd(day.nextDay.date))}>
-                    View {shortDate(ymd(day.nextDay.date))}
-                  </Button>
-                ) : (
-                  <Link to="/timetable" className="inline-block mt-3"><Button size="sm">Open timetable</Button></Link>
-                )}
-              </div>
-            )}
-
-            {allOff && (
-              <p className="text-[12.5px] text-[color:var(--muted)]">Every class on this day is cancelled, so there is nothing to mark.</p>
-            )}
-          </>
-        )}
-      </div>
-    </div>
-  );
-};
-
-const DayChip = ({ date, info, selected, isToday, onSelect }) => {
-  const total = info?.total || 0;
-  const full = total > 0 && info.active === 0;
-  const kind = info?.kind;
-  const K = kind ? KINDS[kind] : null;
-  const Icon = K?.icon;
-
-  let sub;
-  if (total === 0) {
-    sub = <span className="text-[11px] opacity-70">No class</span>;
-  } else if (full) {
-    sub = (
-      <span className="inline-flex items-center gap-1 text-[11px] font-semibold">
-        {Icon && <Icon className="w-3 h-3" aria-hidden="true" />}
-        {SHORT[kind] || "Off"}
-      </span>
-    );
-  } else {
-    sub = (
-      <span className="inline-flex items-center gap-1 text-[11px] font-medium">
-        {info.cancelled > 0 && <span className={cx("w-1.5 h-1.5 rounded-full", K?.dot || "bg-rose-500")} />}
-        {info.active} {info.active === 1 ? "class" : "classes"}
-      </span>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      data-date={date}
-      aria-pressed={selected}
-      aria-label={`${longDate(date)}${isToday ? ", today" : ""}: ${total === 0 ? "no classes" : full ? SHORT[kind] || "day off" : plural(info.active, "class")}`}
-      onClick={() => onSelect(date)}
-      className={cx(
-        "snap-start shrink-0 w-[72px] sm:w-[78px] rounded-xl border px-1.5 sm:px-2 py-2.5 text-center transition-colors motion-reduce:transition-none active:scale-[0.98]",
-        FOCUS,
-        selected
-          ? "bg-[color:var(--acc-solid)] border-[color:var(--acc-solid)] text-white"
-          : full && K
-          ? K.chip
-          : "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--ink)] hover:border-[color:var(--line-strong)]",
-        isToday && !selected && "ring-2 dbd-ring"
-      )}
-    >
-      <span className={cx("block text-[12px]", selected ? "text-white/85" : "text-[color:var(--muted)]", full && !selected && "text-current")}>{isToday ? "Today" : weekdayShort(date)}</span>
-      <span className="block text-[22px] font-semibold leading-tight tabular-nums">{dayNumber(date)}</span>
-      <span className="mt-1 block">{sub}</span>
-    </button>
-  );
-};
-
-/* ------------------------------------------------------------------------------------------
-   Page
------------------------------------------------------------------------------------------- */
-
-const Dashboard = () => {
-  const { setup } = useOutletContext();
+export default function Dashboard() {
+  const { setup, reload: reloadSetup } = useOutletContext();
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
 
-  const [overall, setOverall] = useState(null);
-  const [busyId, setBusyId] = useState(null);
-  const [markError, setMarkError] = useState("");
-  const [pendingOverride, setPendingOverride] = useState(null); // { c, status }
-  const [winStart, setWinStart] = useState(null);
-  const [selected, setSelected] = useState(null);
-  const overallTimer = useRef(null);
-  const stripRef = useRef(null);
-  const browserRef = useRef(null);
+  const [today, setToday] = useState(() => {
+    const c = getCached(`setup:${setupId}:today`, 180000)?.value;
+    return c ? normalizeDay(c) : null;
+  });
+  const [att, setAtt] = useState(() => {
+    const c = getCachedSetupOverview(setupId, false, 180000);
+    return c ? normAttendance(c, target) : null;
+  });
+  const [tomorrow, setTomorrow] = useState(null);
+  const [backlog, setBacklog] = useState([]);
+  const [cancelledUpcoming, setCancelledUpcoming] = useState([]);
+  const [rangeCache, setRangeCache] = useState({});
+  const [dayOffset, setDayOffset] = useState(0);
+  const [showTomorrow, setShowTomorrow] = useState(false);
 
-  const today = useDay(setupId, null);
-  const todayStr = today.day?.isToday && today.day.date ? ymd(today.day.date) : null;
-  const tomorrowStr = todayStr ? shift(todayStr, 1) : null;
-  const tomorrow = useDay(setupId, tomorrowStr, Boolean(tomorrowStr));
-  const detail = useDay(setupId, selected, Boolean(selected));
-  const strip = useStrip(setupId, winStart);
+  const [loading, setLoading] = useState(() => !today && !att);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [busyId, setBusyId] = useState("");
+  const [bulkBusy, setBulkBusy] = useState("");
+  const [inspect, setInspect] = useState(null);
+  const [overrideTarget, setOverrideTarget] = useState(null);
+  const [helpOpen, setHelpOpen] = useState(false);
 
-  const loadOverall = useCallback(async () => {
-    try {
-      setOverall(overallOf(await attendanceApi.overview(setupId)));
-    } catch {
-      /* keep the previous number */
+  const aliveRef = useRef(true);
+
+  const remaining = useRemainingClasses(setup, {
+    subjects: att?.subjects,
+    enabled: Boolean(setupId),
+  });
+
+  const loadAll = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) setLoading((prev) => prev || (!today && !att));
+      setError("");
+      try {
+        const now = new Date();
+        const todayIso = now.toISOString().slice(0, 10);
+        const tomIso = addDays(todayIso, 1);
+        const backFrom = addDays(todayIso, -7);
+        const futTo = addDays(todayIso, 14);
+
+        const [tRes, tomRes, aRes, rangeRes] = await Promise.allSettled([
+          occurrencesApi.today(setupId),
+          occurrencesApi.today(setupId, tomIso),
+          attendanceApi.overview(setupId, false),
+          occurrencesApi.range(setupId, { from: backFrom, to: futTo }),
+        ]);
+
+        if (!aliveRef.current) return;
+
+        if (tRes.status === "fulfilled" && tRes.value) {
+          setCached(`setup:${setupId}:today`, tRes.value);
+          setToday(normalizeDay(tRes.value));
+        } else if (tRes.status === "rejected" && aRes.status === "rejected") {
+          throw tRes.reason;
+        }
+
+        if (tomRes.status === "fulfilled" && tomRes.value) {
+          setTomorrow(normalizeDay(tomRes.value));
+        }
+
+        if (aRes.status === "fulfilled" && aRes.value) {
+          setAtt(normAttendance(aRes.value, target));
+        }
+
+        if (rangeRes.status === "fulfilled") {
+          const allOccs = occList(rangeRes.value);
+          const liveToday = tRes.status === "fulfilled" && tRes.value?.date ? String(tRes.value.date).slice(0, 10) : todayIso;
+          const bMap = new Map();
+          const cUpcoming = [];
+          const byD = {};
+
+          for (const raw of allOccs) {
+            const d = occDate(raw);
+            if (!d) continue;
+            const o = normOcc(raw);
+            if (!byD[d]) byD[d] = [];
+            byD[d].push(o);
+
+            if (d < liveToday && d >= addDays(liveToday, -7) && o.status === "pending" && !o.lock) {
+              if (!bMap.has(d)) bMap.set(d, []);
+              bMap.get(d).push(o);
+            }
+            if (d >= liveToday && d <= addDays(liveToday, 14) && o.status === "cancelled") {
+              cUpcoming.push({ ...o, date: d });
+            }
+          }
+
+          Object.values(byD).forEach((arr) => arr.sort((a, b) => String(a.start || "").localeCompare(String(b.start || ""))));
+          setRangeCache(byD);
+          setBacklog(
+            [...bMap.entries()]
+              .map(([date, classes]) => ({
+                date,
+                classes: classes.sort((a, b) => String(a.start || "").localeCompare(String(b.start || ""))),
+              }))
+              .sort((a, b) => b.date.localeCompare(a.date))
+          );
+          setCancelledUpcoming(cUpcoming.slice(0, 8));
+        }
+      } catch (e) {
+        if (aliveRef.current) setError(errMsg(e, "Could not load today's classes"));
+      } finally {
+        if (aliveRef.current) setLoading(false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [setupId, target]
+  );
+
+  useEffect(() => {
+    aliveRef.current = true;
+    loadAll();
+    return () => {
+      aliveRef.current = false;
+    };
+  }, [loadAll]);
+
+  const bySubject = useMemo(() => {
+    const m = {};
+    for (const s of att?.subjects || []) {
+      const id = String(s.id ?? s._id ?? "");
+      if (id) m[id] = s;
     }
-  }, [setupId]);
+    return m;
+  }, [att]);
 
-  useEffect(() => {
-    loadOverall();
-  }, [loadOverall]);
+  const criticalSubjects = useMemo(
+    () =>
+      (att?.subjects || [])
+        .filter((s) => s.held > 0 && (s.pct ?? (s.att / s.held) * 100) < (s.target ?? target))
+        .sort((a, b) => (a.pct ?? 0) - (b.pct ?? 0)),
+    [att, target]
+  );
 
-  useEffect(() => () => clearTimeout(overallTimer.current), []);
+  const applyOptimistic = (c, nextStatus) => {
+    const prevStatus = c.status || "pending";
+    const { dAtt, dHeld, dLeft } = statusDelta(prevStatus, nextStatus, c.attendanceUnits || 1);
 
-  // Slider starts on today.
-  useEffect(() => {
-    if (todayStr && !winStart) setWinStart(todayStr);
-  }, [todayStr, winStart]);
+    setToday((prev) =>
+      prev
+        ? { ...prev, classes: prev.classes.map((x) => (x.id === c.id ? { ...x, status: nextStatus } : x)) }
+        : prev
+    );
+    setTomorrow((prev) =>
+      prev
+        ? { ...prev, classes: prev.classes.map((x) => (x.id === c.id ? { ...x, status: nextStatus } : x)) }
+        : prev
+    );
+    setRangeCache((prev) => {
+      const next = { ...prev };
+      for (const k of Object.keys(next)) {
+        next[k] = next[k].map((x) => (x.id === c.id ? { ...x, status: nextStatus } : x));
+      }
+      return next;
+    });
 
-  // Default pick for the slider's detail: the next class day after tomorrow.
-  useEffect(() => {
-    if (selected || !todayStr || !tomorrow.day) return;
-    const nextDay = tomorrow.day.nextDay?.date ? ymd(tomorrow.day.nextDay.date) : shift(todayStr, 2);
-    setSelected(nextDay);
-    if (nextDay > shift(todayStr, WINDOW - 1)) setWinStart(shift(nextDay, -2));
-  }, [selected, todayStr, tomorrow.day]);
-
-  // Keep the selected chip centred in the slider.
-  useEffect(() => {
-    const box = stripRef.current;
-    const el = box?.querySelector(`[data-date="${selected}"]`);
-    if (!box || !el) return;
-    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    box.scrollTo({ left: el.offsetLeft - box.clientWidth / 2 + el.clientWidth / 2, behavior: calm ? "auto" : "smooth" });
-  }, [selected, winStart, strip.loading]);
-
-  const refreshOverallSoon = () => {
-    clearTimeout(overallTimer.current);
-    overallTimer.current = setTimeout(loadOverall, 600);
-  };
-
-  const reloadAll = async () => {
-    await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload()]);
-    refreshOverallSoon();
-  };
-
-  const applyMark = async (c, status, override = false) => {
-    setBusyId(c.id);
-    setMarkError("");
-    try {
-      if (!c.lock && c.status === status) await occurrencesApi.clear(setupId, c.id);
-      else await occurrencesApi.mark(setupId, c.id, status, override);
-      await reloadAll();
-    } catch (e) {
-      setMarkError(errMsg(e, "We couldn't save your attendance. Please try again."));
-    } finally {
-      setBusyId(null);
+    if (att && (dAtt || dHeld || dLeft)) {
+      const sid = String(c.subjectId ?? "");
+      setAtt((prev) => {
+        if (!prev) return prev;
+        const base = shiftCounts(prev, dAtt, dHeld, dLeft);
+        return {
+          ...base,
+          subjects: (prev.subjects || []).map((s) =>
+            String(s.id ?? s._id ?? "") === sid ? shiftCounts(s, dAtt, dHeld, dLeft) : s
+          ),
+        };
+      });
     }
   };
 
-  const mark = (c, status) => {
-    if (c.lock === "official_cancellation" || c.lock === "outside_range") return;
-
-    if (c.lock === "cancelled_by_cause") {
-      // A cause holds this class: only a real mark with an override is allowed, never "clear".
-      if (status === c.status) return;
-      setPendingOverride({ c, status });
+  const handleMark = async (c, nextStatus, override = false) => {
+    if (busyId) return;
+    if (c.status === "cancelled" && !override) {
+      setOverrideTarget({ c, nextStatus });
       return;
     }
-    applyMark(c, status);
+    const prevStatus = c.status || "pending";
+    const clearing = nextStatus === "pending" || prevStatus === nextStatus;
+    const effectiveNext = clearing ? "pending" : nextStatus;
+
+    setNote("");
+    setBusyId(c.id);
+    applyOptimistic(c, effectiveNext);
+    try {
+      await (clearing
+        ? occurrencesApi.clear(setupId, c.id)
+        : occurrencesApi.mark(setupId, c.id, effectiveNext, override));
+      await loadAll({ silent: true });
+    } catch (e) {
+      applyOptimistic({ ...c, status: effectiveNext }, prevStatus);
+      setNote(errMsg(e, "Could not update attendance"));
+    } finally {
+      setBusyId("");
+    }
   };
 
-  const confirmOverride = async () => {
-    const p = pendingOverride;
-    setPendingOverride(null);
-    if (p) await applyMark(p.c, p.status, true);
+  const handleBulkToday = async (status) => {
+    const pendingIds = (today?.classes || [])
+      .filter((c) => (!c.status || c.status === "pending") && !c.lock?.locked)
+      .map((c) => c.id);
+    if (!pendingIds.length || bulkBusy) return;
+    setBulkBusy(status);
+    setNote("");
+    try {
+      await occurrencesApi.bulkMark(setupId, { occurrenceIds: pendingIds, status });
+      await loadAll({ silent: true });
+    } catch (e) {
+      setNote(errMsg(e, "Could not mark all classes"));
+    } finally {
+      setBulkBusy("");
+    }
   };
 
-  const selectDate = (d) => {
-    setSelected(d);
-    if (winStart && (d < winStart || d > shift(winStart, WINDOW - 1))) setWinStart(shift(d, -2));
-  };
+  const todayIso = today?.date || isoUtc(new Date());
+  const pendingTodayCount = (today?.classes || []).filter((c) => (!c.status || c.status === "pending") && !c.lock?.locked).length;
+  const totalBacklog = backlog.reduce((a, g) => a + g.classes.length, 0);
 
-  // From a "next class day" button: pick the day and bring the slider into view.
-  const jumpTo = (d) => {
-    selectDate(d);
-    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    browserRef.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
-  };
+  const browseIso = isoUtc(new Date(new Date(`${todayIso}T00:00:00Z`).getTime() + dayOffset * DAY_MS));
+  const browseClasses = rangeCache[browseIso] || [];
 
-  const days = winStart ? Array.from({ length: WINDOW }, (_, i) => shift(winStart, i)) : [];
-
-  const upcoming = days
-    .filter((d) => todayStr && d >= todayStr && strip.info[d]?.cancelled > 0)
-    .slice(0, 5);
-
-  const overallStatus = statusOf(overall?.pct, target);
-  const overallTone = STATUS_META[overallStatus].tone;
-
-  const error = today.error || tomorrow.error || detail.error || markError;
-
-  if (today.loading && !today.day) return <PageSpinner />;
+  const inspectLive = inspect
+    ? [...(today?.classes || []), ...(tomorrow?.classes || []), ...browseClasses].find((x) => x.id === inspect.id) || inspect
+    : null;
+  const inspectSubject = inspectLive ? bySubject[String(inspectLive.subjectId ?? "")] : null;
+  const inspectAdvice = inspectSubject
+    ? adviceOf(inspectSubject, target, inspectLive.attendanceUnits || 1, remaining?.bySubject?.[String(inspectLive.subjectId ?? "")])
+    : null;
+  const inspectProj = inspectAdvice && inspectLive ? projectAttendance(inspectAdvice, inspectLive) : null;
 
   return (
-    <div className="dbd max-w-5xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 py-6 sm:py-10">
-      <style>{themeCss}</style>
-      <PageHeader title="Dashboard" subtitle={`${setup.name} - ${[setup.branch, setup.section].filter(Boolean).join(" ")}`} />
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5">
+      <PageHeader
+        title="Today"
+        subtitle={`${setup.name} · Target ${target}%`}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to={`/setups/${setupId}`}
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--surface)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--inset)] transition-colors"
+            >
+              <SlidersHorizontal className="w-4 h-4 text-[color:var(--muted)]" />
+              Setup
+            </Link>
+            <Button variant="glass" size="sm" onClick={() => loadAll()} className="h-10">
+              <RefreshCw className={cx("w-4 h-4", loading && "animate-spin")} />
+              Refresh
+            </Button>
+          </div>
+        }
+      />
 
-      <Alert type="error" className="mb-2.5 sm:mb-4">{error}</Alert>
+      <OfficialConnectPrompt setup={setup} onJoined={() => { reloadSetup?.(); loadAll(); }} />
 
-      {/* Phones: one column, attendance summary first. Large screens: two columns with a sticky side panel. */}
-      <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-3 lg:gap-4 lg:items-start">
-        <div className="order-2 lg:order-none lg:col-span-2 space-y-2.5 sm:space-y-4 min-w-0">
-          {/* today */}
-          <Card className="overflow-hidden">
-            <DayBlock variant="today" heading="Today" date={todayStr} state={today} todayStr={todayStr} busyId={busyId} onMark={mark} onJump={jumpTo} />
-          </Card>
+      {error && <Alert type="error">{error}</Alert>}
+      {note && <Alert type="error">{note}</Alert>}
 
-          {/* tomorrow */}
-          {tomorrowStr && (
-            <Card className="overflow-hidden">
-              <DayBlock variant="tomorrow" heading="Tomorrow" date={tomorrowStr} state={tomorrow} todayStr={todayStr} busyId={busyId} onMark={mark} onJump={jumpTo} />
-            </Card>
-          )}
-
-          {/* day slider */}
-          <Card className="overflow-hidden">
-            <div ref={browserRef} className="scroll-mt-4 px-3.5 min-[380px]:px-4 sm:px-5 pt-4 sm:pt-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-[17px] sm:text-[18px] font-semibold tracking-tight text-[color:var(--ink)]">Browse other days</h2>
-                  {winStart && <p className="text-[13px] text-[color:var(--muted)] mt-0.5">{rangeLabel(winStart, shift(winStart, WINDOW - 1))}</p>}
-                </div>
-                <div className="flex items-center gap-2">
-                  {todayStr && winStart !== todayStr && (
-                    <Button variant="ghost" size="sm" onClick={() => setWinStart(todayStr)}>Back to today</Button>
-                  )}
-                  <Button variant="glass" size="sm" className="!px-0 w-10 sm:w-9" aria-label="Show earlier days" disabled={!winStart} onClick={() => setWinStart((w) => shift(w, -7))}>
-                    <ChevronLeft className="w-4 h-4" />
-                  </Button>
-                  <Button variant="glass" size="sm" className="!px-0 w-10 sm:w-9" aria-label="Show later days" disabled={!winStart} onClick={() => setWinStart((w) => shift(w, 7))}>
-                    <ChevronRight className="w-4 h-4" />
-                  </Button>
-                </div>
-              </div>
-
-              {/* the strip bleeds to the card edges on phones */}
-              <div className="-mx-3.5 min-[380px]:-mx-4 sm:-mx-5">
-                <div
-                  ref={stripRef}
-                  className={cx("flex gap-2 overflow-x-auto snap-x scroll-px-4 pb-3 pt-4 px-3.5 min-[380px]:px-4 sm:px-5", HIDE_SCROLLBAR)}
-                  role="group"
-                  aria-label="Days"
-                >
-                  {days.length === 0 || (strip.loading && Object.keys(strip.info).length === 0)
-                    ? Array.from({ length: 7 }, (_, i) => <div key={i} className="shrink-0 w-[72px] sm:w-[78px] h-[92px] rounded-xl bg-[color:var(--line-soft)] animate-pulse motion-reduce:animate-none" />)
-                    : days.map((d) => <DayChip key={d} date={d} info={strip.info[d]} selected={d === selected} isToday={d === todayStr} onSelect={selectDate} />)}
-                </div>
-              </div>
-              {strip.error && <p className="text-[12.5px] t-warn pb-2">{strip.error}</p>}
-            </div>
-
-            {selected && (
-              <div className="border-t border-[color:var(--line-soft)]">
-                <DayBlock variant="detail" heading={selected === todayStr ? "Today" : selected === tomorrowStr ? "Tomorrow" : shortDate(selected)} date={selected} state={detail} todayStr={todayStr} busyId={busyId} onMark={mark} onJump={jumpTo} />
-              </div>
-            )}
-          </Card>
-        </div>
-
-        {/* side panel: `contents` on phones so its cards can be ordered with the main column */}
-        <aside className="contents lg:block lg:space-y-4 lg:sticky lg:top-6">
-          <Card className="order-1 lg:order-none p-3.5 min-[380px]:p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-[16px] font-semibold text-[color:var(--ink)]">Overall attendance</h2>
-              <Link to="/attendance" className="lg:hidden text-[13px] font-medium t-acc hover:underline">Details</Link>
-            </div>
-            {overall?.pct != null ? (
-              <>
-                <div className="flex items-center gap-4 mt-3">
-                  <Ring value={overall.pct} target={target} tone={overallTone} size={96} className="shrink-0">
-                    <span className="text-[19px] font-semibold text-[color:var(--ink)] leading-none tabular-nums">{overall.pct}%</span>
+      {loading ? (
+        <SkeletonCards count={4} cols="lg:grid-cols-2" height="h-52" />
+      ) : (
+        <div className="space-y-5">
+          {/* Top Summary Grid: Overall Ring + Critical Alerts */}
+          {att && (
+            <Card className="p-4 sm:p-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <Ring
+                    value={att.pct ?? 0}
+                    size={88}
+                    stroke={8}
+                    tone={att.pct == null ? "neutral" : att.pct >= target ? "green" : "amber"}
+                    target={target}
+                  >
+                    <span className="text-[18px] font-bold text-[color:var(--ink)] tabular-nums">
+                      {att.pct == null ? "–" : `${round1(att.pct)}%`}
+                    </span>
                   </Ring>
-                  <div className="min-w-0">
-                    <p className={cx("text-[14.5px] font-semibold", { green: "t-ok", amber: "t-warn", red: "t-bad", neutral: "text-[color:var(--muted)]" }[overallTone])}>{STATUS_META[overallStatus].label}</p>
-                    <p className="text-[12.5px] text-[color:var(--muted)] mt-1 tabular-nums">Attended {overall.attended} of {overall.held} classes</p>
-                    <p className="text-[12.5px] text-[color:var(--muted)] tabular-nums">Your target is {target}%</p>
+                  <div>
+                    <p className="text-[12px] font-bold uppercase tracking-wider text-[color:var(--muted)]">Overall attendance</p>
+                    <p className="text-[20px] font-bold text-[color:var(--ink)] tabular-nums mt-0.5">
+                      {att.att ?? 0} / {att.held ?? 0} units
+                    </p>
+                    <p className="text-[12.5px] text-[color:var(--muted)] mt-0.5">
+                      {att.pct == null
+                        ? "Mark classes below to start tracking."
+                        : att.pct >= target
+                          ? `Above your ${target}% target`
+                          : `${round1(target - att.pct)}% below your ${target}% target`}
+                    </p>
                   </div>
                 </div>
-                <div className="mt-4"><ProgressBar value={overall.pct} target={target} /></div>
-              </>
-            ) : (
-              <p className="text-[14px] text-[color:var(--muted)] mt-2">Mark your classes to see your attendance percentage here.</p>
-            )}
-            <Link to="/attendance" className="hidden lg:inline-block mt-4"><Button variant="glass" size="sm">Subject breakdown and planner</Button></Link>
-          </Card>
 
-          {upcoming.length > 0 && (
-            <Card className="order-3 lg:order-none p-3.5 min-[380px]:p-4 sm:p-5">
-              <h2 className="text-[16px] font-semibold text-[color:var(--ink)]">Coming up</h2>
-              <p className="text-[12.5px] text-[color:var(--muted)] mt-0.5">Classes cancelled in the next two weeks. Tap one to view that day.</p>
-              <ul className="mt-3 space-y-2">
-                {upcoming.map((d) => {
-                  const i = strip.info[d];
-                  const K = KINDS[i.kind] || KINDS.calendar_event;
-                  const Icon = K.icon;
-                  const full = i.active === 0;
-                  return (
-                    <li key={d}>
-                      <button
-                        type="button"
-                        onClick={() => jumpTo(d)}
-                        className={cx("w-full text-left rounded-xl border px-3 py-2.5 flex items-center gap-3 transition-colors hover:border-[color:var(--line-strong)] motion-reduce:transition-none", FOCUS, K.soft)}
-                      >
-                        <span className={cx("w-9 h-9 rounded-xl flex items-center justify-center shrink-0", K.tile)}>
-                          <Icon className="w-[18px] h-[18px]" aria-hidden="true" />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block text-[13.5px] font-semibold text-[color:var(--ink)] truncate">{K.label}</span>
-                          <span className="block text-[12.5px] text-[color:var(--muted)] tabular-nums">
-                            {shortDate(d)} - {full ? "all classes off" : `${plural(i.cancelled, "class")} off`}
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+                {criticalSubjects.length > 0 ? (
+                  <Link
+                    to="/attendance"
+                    className="rounded-2xl bg-[color:var(--bad-bg)] border border-[color:var(--bad-line)] px-4 py-3 flex items-center gap-3 hover:brightness-95 transition-all"
+                  >
+                    <AlertTriangle className="w-5 h-5 text-[color:var(--bad-icon)] shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-bold text-[color:var(--bad-fg)]">
+                        {criticalSubjects.length} subject{criticalSubjects.length === 1 ? "" : "s"} below {target}%
+                      </p>
+                      <p className="text-[12px] text-[color:var(--bad-fg)]/80 truncate">
+                        {criticalSubjects.map((s) => `${s.name} (${round1(s.pct)}%)`).join(", ")}
+                      </p>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-[color:var(--bad-fg)] shrink-0" />
+                  </Link>
+                ) : (
+                  <div className="rounded-2xl bg-[color:var(--ok-bg)] border border-[color:var(--ok-line)] px-4 py-3 flex items-center gap-2.5 text-[color:var(--ok-ink)]">
+                    <ShieldCheck className="w-5 h-5 text-[color:var(--ok-icon)] shrink-0" />
+                    <span className="text-[13.5px] font-semibold">All active subjects on track</span>
+                  </div>
+                )}
+              </div>
             </Card>
           )}
-        </aside>
-      </div>
 
-      <Modal open={Boolean(pendingOverride)} onClose={() => setPendingOverride(null)} title="Mark this cancelled class?">
-        <div className="space-y-5">
-          <p className="text-[14px] leading-relaxed text-[color:var(--body)]">
-            This class was cancelled by one of your calendar events. If you mark it, it will count towards your attendance again.
-          </p>
-          <div className="flex flex-col-reverse sm:flex-row gap-3">
-            <Button variant="glass" className="w-full sm:w-auto" onClick={() => setPendingOverride(null)}>Keep it cancelled</Button>
-            <Button className="w-full sm:w-auto" onClick={confirmOverride}>Mark anyway</Button>
+          {/* Main 2-column grid on desktop: Today + Backlog/Tomorrow/Browse */}
+          <div className="grid lg:grid-cols-12 gap-5 items-start">
+            {/* Left: Today's classes + bulk catchup */}
+            <div className="lg:col-span-7 space-y-4">
+              <Card className="p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-[18px] font-bold text-[color:var(--ink)]">Today&apos;s classes</h2>
+                    <p className="text-[12.5px] text-[color:var(--muted)]">{dayLabel(todayIso, true)}</p>
+                  </div>
+
+                  {pendingTodayCount > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={Boolean(bulkBusy)}
+                        onClick={() => handleBulkToday("present")}
+                        className="inline-flex items-center gap-1 h-8 px-3 rounded-xl bg-[color:var(--ok-btn)] text-white text-[12px] font-semibold hover:brightness-95 disabled:opacity-50"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        {bulkBusy === "present" ? "Saving…" : `All present (${pendingTodayCount})`}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(bulkBusy)}
+                        onClick={() => handleBulkToday("absent")}
+                        className="inline-flex items-center gap-1 h-8 px-3 rounded-xl bg-[color:var(--bad-btn)] text-white text-[12px] font-semibold hover:brightness-95 disabled:opacity-50"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        {bulkBusy === "absent" ? "Saving…" : "All absent"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {!today || today.classes.length === 0 ? (
+                  <EmptyState
+                    icon={CalendarClock}
+                    title="No classes today"
+                    text="Enjoy the break — check tomorrow or browse other days on the right."
+                  />
+                ) : (
+                  <div className="space-y-2.5">
+                    {today.classes.map((c) => {
+                      const subj = bySubject[String(c.subjectId ?? "")];
+                      const adv = subj
+                        ? adviceOf(subj, target, c.attendanceUnits || 1, remaining?.bySubject?.[String(c.subjectId ?? "")])
+                        : null;
+                      return (
+                        <AttendanceClassRow
+                          key={c.id}
+                          c={c}
+                          advice={adv}
+                          busy={busyId === c.id}
+                          onMark={handleMark}
+                          onInspect={(item) => setInspect(item)}
+                          onHelpPress={() => setHelpOpen(true)}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </Card>
+            </div>
+
+            {/* Right column: Unmarked backlog, Tomorrow, Browse 14 days, Coming up cancelled */}
+            <div className="lg:col-span-5 space-y-4">
+              {/* Unmarked Backlog (last 7 days) */}
+              <Card className="p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-[16px] font-bold text-[color:var(--ink)]">Unmarked backlog</h3>
+                    <p className="text-[12px] text-[color:var(--muted)]">Last 7 days</p>
+                  </div>
+                  <Badge tone={totalBacklog > 0 ? "amber" : "green"}>
+                    {totalBacklog > 0 ? `${totalBacklog} pending` : "All caught up"}
+                  </Badge>
+                </div>
+
+                {backlog.length === 0 ? (
+                  <p className="text-[13px] text-[color:var(--muted)]">
+                    No unmarked classes left from the past 7 days.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {backlog.map((grp) => (
+                      <Link
+                        key={grp.date}
+                        to="/calendar"
+                        state={{ focusDate: grp.date }}
+                        className="flex items-center justify-between gap-3 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] px-3.5 py-2.5 hover:border-[color:var(--line-strong)] transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[13.5px] font-semibold text-[color:var(--ink)]">{dayLabel(grp.date)}</p>
+                          <p className="text-[12px] text-[color:var(--muted)] truncate">
+                            {grp.classes.map((c) => c.name).join(", ")}
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-[12px] font-bold text-[color:var(--accent-soft)]">
+                          Mark {grp.classes.length} →
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </Card>
+
+              {/* Collapsible Tomorrow */}
+              <Card className="p-4 sm:p-5">
+                <button
+                  type="button"
+                  onClick={() => setShowTomorrow((v) => !v)}
+                  aria-expanded={showTomorrow}
+                  className="w-full flex items-center justify-between gap-2 text-left"
+                >
+                  <div>
+                    <h3 className="text-[16px] font-bold text-[color:var(--ink)]">Tomorrow</h3>
+                    <p className="text-[12px] text-[color:var(--muted)]">
+                      {tomorrow?.classes?.length
+                        ? `${tomorrow.classes.length} class${tomorrow.classes.length === 1 ? "" : "es"} scheduled`
+                        : "No classes scheduled"}
+                    </p>
+                  </div>
+                  <ChevronDown className={cx("w-4 h-4 text-[color:var(--muted)] transition-transform duration-200", showTomorrow && "rotate-180")} />
+                </button>
+
+                {showTomorrow && (
+                  <div className="mt-3 pt-3 border-t border-[color:var(--line-soft)] space-y-2.5">
+                    {!tomorrow?.classes?.length ? (
+                      <p className="text-[13px] text-[color:var(--muted)]">Nothing scheduled for tomorrow.</p>
+                    ) : (
+                      tomorrow.classes.map((c) => {
+                        const subj = bySubject[String(c.subjectId ?? "")];
+                        const adv = subj
+                          ? adviceOf(subj, target, c.attendanceUnits || 1, remaining?.bySubject?.[String(c.subjectId ?? "")])
+                          : null;
+                        return (
+                          <AttendanceClassRow
+                            key={c.id}
+                            c={c}
+                            advice={adv}
+                            busy={busyId === c.id}
+                            onMark={handleMark}
+                            onInspect={(item) => setInspect(item)}
+                          />
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </Card>
+
+              {/* Browse 14 days */}
+              <Card className="p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-[16px] font-bold text-[color:var(--ink)]">Browse other days</h3>
+                    <p className="text-[12px] text-[color:var(--muted)]">{dayLabel(browseIso, true)}</p>
+                  </div>
+                  <span className="text-[12px] font-bold text-[color:var(--accent-soft)] tabular-nums">
+                    {dayOffset === 0 ? "Today" : dayOffset > 0 ? `+${dayOffset}d` : `${dayOffset}d`}
+                  </span>
+                </div>
+
+                <input
+                  type="range"
+                  min={-7}
+                  max={14}
+                  value={dayOffset}
+                  onChange={(e) => setDayOffset(Number(e.target.value))}
+                  aria-label="Select day offset"
+                  className="w-full accent-[color:var(--accent)] cursor-pointer"
+                />
+
+                {browseClasses.length === 0 ? (
+                  <p className="text-[13px] text-[color:var(--muted)]">No classes on this day.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {browseClasses.slice(0, 5).map((c) => (
+                      <div
+                        key={c.id}
+                        onClick={() => setInspect(c)}
+                        className="cursor-pointer rounded-xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] px-3.5 py-2.5 flex items-center justify-between gap-2 hover:border-[color:var(--line-strong)]"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[13.5px] font-semibold text-[color:var(--ink)] truncate">{c.name}</p>
+                          <p className="text-[12px] text-[color:var(--muted)] tabular-nums">
+                            {c.start} – {c.end}{c.room ? ` · ${c.room}` : ""}
+                          </p>
+                        </div>
+                        <Badge tone={c.status === "present" ? "green" : c.status === "absent" ? "red" : "neutral"} className="capitalize">
+                          {c.status || "pending"}
+                        </Badge>
+                      </div>
+                    ))}
+                    <Link to="/calendar" state={{ focusDate: browseIso }} className="inline-block text-[12.5px] font-semibold text-[color:var(--accent-soft)] hover:underline pt-1">
+                      Open {dayLabel(browseIso)} in Calendar →
+                    </Link>
+                  </div>
+                )}
+              </Card>
+
+              {/* Upcoming Cancelled classes */}
+              {cancelledUpcoming.length > 0 && (
+                <Card className="p-4 sm:p-5 space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <Ban className="w-4 h-4 text-[color:var(--muted)]" />
+                    <h3 className="text-[15px] font-bold text-[color:var(--ink)]">Cancelled coming up</h3>
+                  </div>
+                  <div className="space-y-2">
+                    {cancelledUpcoming.map((c) => (
+                      <div key={c.id} className="rounded-xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] px-3 py-2 text-[12.5px]">
+                        <p className="font-semibold text-[color:var(--ink)]">{c.name}</p>
+                        <p className="text-[color:var(--muted)]">
+                          {dayLabel(c.date)} · {c.start}
+                          {c.cancelledBy?.title ? ` · ${c.cancelledBy.title}` : c.reason ? ` · ${c.reason}` : ""}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+              )}
+            </div>
           </div>
+        </div>
+      )}
+
+      {/* Inspect Class Modal */}
+      <Modal open={Boolean(inspectLive)} onClose={() => setInspect(null)} title={inspectLive?.name || "Class details"}>
+        {inspectLive && (
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line)] p-4 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[color:var(--ink)] tabular-nums">
+                  <Clock className="w-4 h-4 text-[color:var(--accent-soft)]" />
+                  {inspectLive.start || "--:--"} – {inspectLive.end || "--:--"}
+                </span>
+                <Badge tone="neutral" className="capitalize">{inspectLive.type || "lecture"}</Badge>
+              </div>
+              {inspectLive.room && (
+                <p className="text-[13px] text-[color:var(--body)] flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-[color:var(--muted)]" /> Room {inspectLive.room}
+                </p>
+              )}
+              {inspectLive.professor && (
+                <p className="text-[13px] text-[color:var(--body)] flex items-center gap-1.5">
+                  <User className="w-4 h-4 text-[color:var(--muted)]" /> {inspectLive.professor}
+                </p>
+              )}
+              {inspectLive.attendanceUnits > 1 && (
+                <p className="text-[12.5px] text-[color:var(--muted)] inline-flex items-center gap-1.5">
+                  <Layers className="w-4 h-4" /> Counts as {inspectLive.attendanceUnits} attendance units
+                </p>
+              )}
+            </div>
+
+            {inspectAdvice && (
+              <div className="rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line)] p-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] text-[color:var(--muted)]">Subject attendance</span>
+                  <span className="text-[18px] font-bold text-[color:var(--ink)] tabular-nums">
+                    {inspectAdvice.attended}/{inspectAdvice.held}
+                    {inspectAdvice.pct != null ? ` (${round1(inspectAdvice.pct)}%)` : ""}
+                  </span>
+                </div>
+                <AdviceLine advice={inspectAdvice} />
+              </div>
+            )}
+
+            {inspectLive.lock?.locked && (
+              <Alert type="warning">
+                <span className="inline-flex items-center gap-1.5">
+                  <Lock className="w-4 h-4" /> Locked{inspectLive.lock.reason ? `: ${inspectLive.lock.reason}` : ""}
+                </span>
+              </Alert>
+            )}
+
+            <div>
+              <p className="text-[12px] font-bold uppercase tracking-wider text-[color:var(--muted)] mb-2">Mark attendance</p>
+              <MarkButtons
+                status={inspectLive.status}
+                locked={Boolean(inspectLive.lock?.locked)}
+                busy={busyId === inspectLive.id}
+                onMark={(st) => handleMark(inspectLive, st)}
+                presentPct={inspectProj?.presentPct}
+                absentPct={inspectProj?.absentPct}
+              />
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Cancelled Override Confirmation */}
+      <Modal
+        open={Boolean(overrideTarget)}
+        onClose={() => setOverrideTarget(null)}
+        title="Cancelled class"
+        footer={
+          <div className="flex flex-wrap justify-end gap-3">
+            <Button variant="glass" onClick={() => setOverrideTarget(null)}>Cancel</Button>
+            <Button
+              onClick={async () => {
+                const t = overrideTarget;
+                setOverrideTarget(null);
+                if (t) await handleMark(t.c, t.nextStatus, true);
+              }}
+            >
+              Mark anyway
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-[14px] text-[color:var(--body)] leading-relaxed">
+          <strong>{overrideTarget?.c?.name}</strong> was cancelled
+          {overrideTarget?.c?.cancelledBy?.title ? ` (${overrideTarget.c.cancelledBy.title})` : ""}. Override cancellation and mark{" "}
+          <strong>{overrideTarget?.nextStatus}</strong>?
+        </p>
+      </Modal>
+
+      {/* Help Modal */}
+      <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title="How marking works">
+        <div className="space-y-3 text-[13.5px] text-[color:var(--body)] leading-relaxed">
+          <p className="flex items-start gap-2">
+            <HelpCircle className="w-4 h-4 text-[color:var(--accent-soft)] shrink-0 mt-0.5" />
+            <span>
+              <strong>Present / Absent</strong> updates your attended and held counts immediately. Numbers inside the buttons preview what your percentage becomes.
+            </span>
+          </p>
+          <p>
+            <strong>Don&apos;t count</strong> excludes that single class from both attended and held totals (useful if a class wasn&apos;t taken or didn&apos;t take roll).
+          </p>
+          <p>Tap an already-active button to undo your mark back to pending.</p>
         </div>
       </Modal>
     </div>
   );
-};
-
-export default Dashboard;
+}

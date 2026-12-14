@@ -12,18 +12,18 @@ const ROUTES = { home: "/", setup: "/onboarding/setup", login: "/login" };
 /* Flat OneCampus theme: white card, hairline border, grey inset blocks. Secondary buttons are the only frosted surface. */
 const css = `
 .of button, .of a { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-.lg { background: #fff; border: 1px solid #E4E7EF; border-radius: 16px; box-shadow: 0 1px 2px rgba(27,31,51,.04); }
-.lg-in { background: #F5F6FA; border-radius: 12px; }
-.lg-pill { background: rgba(255,255,255,.7); border: 1px solid #E4E7EF !important;
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: background .15s, border-color .15s, transform .15s; }
-.lg-pill:hover { background: #fff; border-color: #CBD0DE !important; } .lg-pill:active { transform: scale(.98); }
-.lg-on { background: #4F46E5 !important; border-color: #4F46E5 !important; color: #fff; }
+.lg { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--shadow-card); }
+.lg-in { background: var(--inset); border: 1px solid var(--line-soft); border-radius: 14px; }
+.lg-pill { background: var(--inset); border: 1px solid var(--line) !important;
+  transition: background .15s, border-color .15s, transform .15s; }
+.lg-pill:hover { background: var(--hover); border-color: var(--line-strong) !important; } .lg-pill:active { transform: scale(.98); }
+.lg-on { background: var(--accent) !important; border-color: var(--accent) !important; color: #fff; }
 @media (prefers-reduced-motion: reduce) { .animate-pulse, .animate-spin { animation: none; } .lg-pill { transition: none; } }
 `;
 const Card = ({ className, ...p }) => <div className={cx("lg", className)} {...p} />;
-const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1";
-const btn = `lg-pill inline-flex items-center justify-center gap-1.5 h-11 sm:h-10 px-4 rounded-xl text-[13.5px] font-medium text-[color:var(--ink)] disabled:opacity-60 disabled:pointer-events-none ${FOCUS}`;
-const btnPrimary = `inline-flex items-center justify-center gap-1.5 h-11 sm:h-10 px-4 rounded-xl text-[13.5px] font-medium text-white bg-[#4F46E5] hover:bg-[#4338CA] transition-colors active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none ${FOCUS}`;
+const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)] focus-visible:ring-offset-1";
+const btn = `lg-pill inline-flex items-center justify-center gap-1.5 h-11 sm:h-10 px-4 rounded-xl text-[13.5px] font-semibold text-[color:var(--ink)] disabled:opacity-60 disabled:pointer-events-none ${FOCUS}`;
+const btnPrimary = `inline-flex items-center justify-center gap-1.5 h-11 sm:h-10 px-4 rounded-xl text-[13.5px] font-semibold text-white bg-[color:var(--accent)] hover:bg-[color:var(--accent-hover)] transition-colors active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none ${FOCUS}`;
 
 /* ---------- small helpers ---------- */
 const humanize = (k) => { const t = String(k).replace(/([A-Z])/g, " $1").replace(/[_-]/g, " ").trim().toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };

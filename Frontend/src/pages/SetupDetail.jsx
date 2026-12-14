@@ -22,7 +22,9 @@ import ClassesTab from "./setup/ClassesTab";
 import CalendarTab from "./setup/CalendarTab";
 import SettingsTab from "./setup/SettingsTab";
 import OfficialJoin from "../components/OfficialJoin";
+import OfficialConnectPrompt from "../components/OfficialConnectPrompt";
 import ImportToSetup from "../components/ImportToSetup";
+import { BetaBadge, ImportBetaModal } from "../components/ImportBetaWarning";
 import { FadeIn, Flash, SemesterBar, Skeleton, useFlash } from "../components/Ux";
 import "../styles/tones";
 
@@ -147,6 +149,7 @@ const SetupDetail = () => {
   const [flashMsg, flash] = useFlash();
 
   // import from images
+  const [importBetaOpen, setImportBetaOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importKey, setImportKey] = useState(0); // remounts the open tab so imported rows show up
 
@@ -249,8 +252,10 @@ const SetupDetail = () => {
             {/* actions: full-width stacked on phones, inline from sm up */}
             <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full lg:w-auto lg:justify-end shrink-0">
               {!readOnly && (
-                <Button variant="glass" className="w-full sm:w-auto" onClick={() => setImportOpen(true)}>
-                  <ImagePlus className="w-4 h-4" />Import from images
+                <Button variant="glass" className="w-full sm:w-auto" onClick={() => setImportBetaOpen(true)}>
+                  <ImagePlus className="w-4 h-4" />
+                  Import images
+                  <BetaBadge className="ml-0.5" />
                 </Button>
               )}
               {isCurrent ? (
@@ -298,6 +303,16 @@ const SetupDetail = () => {
         </div>
       )}
 
+      <OfficialConnectPrompt
+        setup={setup}
+        className="mb-4 sm:mb-5"
+        onJoined={() => {
+          setImportKey((k) => k + 1);
+          setupsApi.get(setupId).then(setSetup).catch(() => {});
+          refreshUser();
+        }}
+      />
+
       <SectionTabs value={tab} onChange={setTab} />
 
       {/* key includes importKey so the open tab reloads its data after an import */}
@@ -310,6 +325,16 @@ const SetupDetail = () => {
           {tab === "settings" && <SettingsTab setup={setup} onUpdated={setSetup} readOnly={readOnly} />}
         </FadeIn>
       </div>
+
+      <ImportBetaModal
+        open={importBetaOpen}
+        onClose={() => setImportBetaOpen(false)}
+        onProceed={() => {
+          setImportBetaOpen(false);
+          setImportOpen(true);
+        }}
+        subjectLabel="this setup"
+      />
 
       <ImportToSetup
         open={importOpen}

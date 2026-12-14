@@ -1,15 +1,34 @@
 import { Link } from "react-router-dom";
-import { Button, Card } from "../components/Ui";
+import { ArrowLeft, Home } from "lucide-react";
+import { Card } from "../components/Ui";
 
-const NotFound = () => (
-  <div className="max-w-md mx-auto px-3 min-[380px]:px-3.5 sm:px-6 py-16 sm:py-20">
-    <Card className="p-6 sm:p-8 text-center">
-      <p className="text-[56px] font-semibold text-[#4F46E5] leading-none tabular-nums">404</p>
-      <h1 className="text-[18px] font-semibold text-[color:var(--ink)] mt-3">Page not found</h1>
-      <p className="text-[14px] text-[color:var(--muted)] mt-1.5">That page does not exist or has moved.</p>
-      <Link to="/" className="inline-block mt-6"><Button>Back home</Button></Link>
-    </Card>
-  </div>
-);
-
-export default NotFound;
+export default function NotFound() {
+  return (
+    <div className="min-h-[60vh] flex items-center justify-center px-4 py-12">
+      <Card className="max-w-md w-full p-7 text-center space-y-4">
+        <p className="text-[44px] font-bold tracking-tight text-[color:var(--accent-soft)] leading-none">404</p>
+        <div className="space-y-1.5">
+          <h1 className="text-[20px] font-bold text-[color:var(--ink)]">Page not found</h1>
+          <p className="text-[14px] text-[color:var(--muted)]">
+            That route doesn&apos;t exist or may have moved.
+          </p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-2.5 pt-2">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-[color:var(--accent)] text-white text-[13.5px] font-semibold hover:bg-[color:var(--accent-hover)]"
+          >
+            <Home className="w-4 h-4" /> Go home
+          </Link>
+          <button
+            type="button"
+            onClick={() => window.history.back()}
+            className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--hover)]"
+          >
+            <ArrowLeft className="w-4 h-4" /> Go back
+          </button>
+        </div>
+      </Card>
+    </div>
+  );
+}

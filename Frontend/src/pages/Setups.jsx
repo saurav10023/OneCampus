@@ -4,6 +4,7 @@ import { Archive, ArrowRight, CalendarDays, CheckCircle2, ChevronRight, Clipboar
 import { useAuth } from "../context/AuthContext";
 import { setupsApi, errMsg } from "../api/endpoints";
 import { Alert, Badge, Button, Card, PageHeader, cx, fmtDate } from "../components/Ui";
+import OfficialConnectPrompt from "../components/OfficialConnectPrompt";
 import { ConfirmDialog, FadeIn, Flash, SemesterBar, SkeletonCards, Tabs, useFlash } from "../components/Ux";
 import "../styles/tones";
 
@@ -133,7 +134,8 @@ const Setups = () => {
           </FadeIn>
         ) : (
           <>
-            {/* ---------- current setup hero ---------- */}
+            {/* ---------- official CR prompt & current setup hero ---------- */}
+            {current && <OfficialConnectPrompt setup={current} onJoined={load} />}
             {showHero && (
               <FadeIn>
                 <Card className="relative overflow-hidden p-4 min-[380px]:p-5 sm:p-6">

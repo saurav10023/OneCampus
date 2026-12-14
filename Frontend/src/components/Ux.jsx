@@ -1,26 +1,27 @@
-// Shared UX helpers: motion, skeletons, tabs, confirm dialog, flash messages, semester bar.
-// Imports ./Ui to match your renamed Ui.jsx. Save this under your existing helpers filename.
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Button, Modal, cx } from "./Ui";
 import { semesterProgress } from "../lib/dateui";
 
-// One-time styles (entrance + skeleton shimmer). Honours reduced-motion.
-if (typeof document !== "undefined" && !document.getElementById("oc-ux-styles")) {
-  const el = document.createElement("style");
-  el.id = "oc-ux-styles";
+if (typeof document !== "undefined") {
+  let el = document.getElementById("oc-ux-styles");
+  if (!el) {
+    el = document.createElement("style");
+    el.id = "oc-ux-styles";
+    document.head.appendChild(el);
+  }
   el.textContent = `
     @keyframes oc-fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-    .oc-fade-up { animation: oc-fade-up .4s cubic-bezier(.32,.72,0,1) both; }
+    .oc-fade-up { animation: oc-fade-up .38s cubic-bezier(.32,.72,0,1) both; }
     @keyframes oc-shimmer { 100% { transform: translateX(100%); } }
-    .oc-skel { position: relative; overflow: hidden; background: #EEF0F6; }
+    .oc-skel { position: relative; overflow: hidden; background: var(--inset); }
     .oc-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
-      background: linear-gradient(90deg, transparent, rgba(255,255,255,.75), transparent); animation: oc-shimmer 1.4s infinite; }
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent); animation: oc-shimmer 1.4s infinite; }
+    :root.dark .oc-skel::after {
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,.08), transparent); }
     .oc-noscroll::-webkit-scrollbar { display: none; } .oc-noscroll { scrollbar-width: none; }
     @media (prefers-reduced-motion: reduce) { .oc-fade-up { animation: none; } .oc-skel::after { animation: none; } }
   `;
-  document.head.appendChild(el);
 }
 
 export const FadeIn = ({ delay = 0, className, children }) => (
@@ -29,14 +30,12 @@ export const FadeIn = ({ delay = 0, className, children }) => (
   </div>
 );
 
-/* ---------- skeletons ---------- */
-
 export const Skeleton = ({ className }) => <div className={cx("oc-skel rounded-xl", className)} aria-hidden="true" />;
 
 export const SkeletonCards = ({ count = 4, cols = "md:grid-cols-2", height = "h-44" }) => (
   <div className={cx("grid gap-4", cols)} role="status" aria-busy="true" aria-label="Loading">
     {Array.from({ length: count }).map((_, i) => (
-      <Skeleton key={i} className={cx("rounded-2xl border border-[color:var(--line)]", height)} />
+      <Skeleton key={i} className={cx("rounded-[22px] border border-[color:var(--line)]", height)} />
     ))}
   </div>
 );
@@ -44,20 +43,17 @@ export const SkeletonCards = ({ count = 4, cols = "md:grid-cols-2", height = "h-
 export const SkeletonList = ({ count = 4, height = "h-[84px]" }) => (
   <div className="space-y-3" role="status" aria-busy="true" aria-label="Loading">
     {Array.from({ length: count }).map((_, i) => (
-      <Skeleton key={i} className={cx("rounded-2xl border border-[color:var(--line)]", height)} />
+      <Skeleton key={i} className={cx("rounded-[22px] border border-[color:var(--line)]", height)} />
     ))}
   </div>
 );
 
-/* ---------- tabs / segmented control ---------- */
-
-// items: [{ key, label, icon?, count? }]
 export const Tabs = ({ items, value, onChange, size = "md", className, label = "Sections" }) => (
   <div
     role="tablist"
     aria-label={label}
     className={cx(
-      "oc-noscroll flex gap-1 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] overflow-x-auto max-w-full",
+      "oc-noscroll flex gap-1 rounded-2xl bg-[color:var(--inset)] dark:bg-[rgba(255,255,255,0.05)] border border-[color:var(--line)] overflow-x-auto max-w-full",
       size === "sm" ? "p-1" : "p-1.5",
       className
     )}
@@ -72,15 +68,22 @@ export const Tabs = ({ items, value, onChange, size = "md", className, label = "
           aria-selected={on}
           onClick={() => onChange(key)}
           className={cx(
-            "flex items-center gap-2 rounded-lg font-medium whitespace-nowrap transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400",
+            "flex items-center gap-2 rounded-xl font-semibold whitespace-nowrap transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)]",
             size === "sm" ? "h-8 px-3.5 text-[12.5px]" : "h-10 px-4 text-[13.5px]",
-            on ? "text-white bg-[#4F46E5]" : "text-[color:var(--body)] hover:bg-[color:var(--surface)] hover:text-[color:var(--ink)]"
+            on
+              ? "text-white bg-[color:var(--accent)] shadow-sm dark:bg-[#F4F4F5] dark:text-[#111113]"
+              : "text-[color:var(--body)] hover:bg-[color:var(--surface)] hover:text-[color:var(--ink)]"
           )}
         >
           {Icon && <Icon className="w-4 h-4" aria-hidden="true" />}
           {itemLabel}
           {count != null && (
-            <span className={cx("min-w-[20px] h-5 px-1.5 rounded-full text-[11px] leading-5 text-center tabular-nums", on ? "bg-white/25" : "bg-[color:var(--line)] text-[color:var(--muted)]")}>
+            <span
+              className={cx(
+                "min-w-[20px] h-5 px-1.5 rounded-full text-[11px] leading-5 text-center tabular-nums",
+                on ? "bg-white/25 dark:bg-black/15" : "bg-[color:var(--line)] text-[color:var(--muted)]"
+              )}
+            >
               {count}
             </span>
           )}
@@ -89,8 +92,6 @@ export const Tabs = ({ items, value, onChange, size = "md", className, label = "
     })}
   </div>
 );
-
-/* ---------- confirm dialog ---------- */
 
 export const ConfirmDialog = ({ open, title, children, confirmLabel = "Confirm", cancelLabel = "Cancel", tone = "danger", busy, onConfirm, onClose }) => (
   <Modal open={open} onClose={() => !busy && onClose()} title={title}>
@@ -103,8 +104,6 @@ export const ConfirmDialog = ({ open, title, children, confirmLabel = "Confirm",
     </div>
   </Modal>
 );
-
-/* ---------- flash message (auto-dismiss) ---------- */
 
 export const useFlash = (ms = 4000) => {
   const [msg, setMsg] = useState("");
@@ -123,13 +122,11 @@ export const useFlash = (ms = 4000) => {
 
 export const Flash = ({ message }) =>
   message ? (
-    <div role="status" className="oc-fade-up flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 px-4 py-3 text-[13.5px]">
-      <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+    <div role="status" className="oc-fade-up flex items-center gap-2.5 rounded-xl border border-[color:var(--ok-line)] bg-[color:var(--ok-bg)] text-[color:var(--ok-ink)] px-4 py-3 text-[13.5px] font-medium">
+      <CheckCircle2 className="w-4 h-4 shrink-0 text-[color:var(--ok-icon)]" aria-hidden="true" />
       {message}
     </div>
   ) : null;
-
-/* ---------- semester progress bar ---------- */
 
 export const SemesterBar = ({ start, end, dark = false }) => {
   const p = semesterProgress(start, end);
@@ -137,7 +134,7 @@ export const SemesterBar = ({ start, end, dark = false }) => {
   return (
     <div>
       <div
-        className={cx("h-2 rounded-full overflow-hidden", dark ? "bg-white/25" : "bg-[color:var(--track)]")}
+        className={cx("h-2 rounded-full overflow-hidden", dark ? "bg-white/20" : "bg-[color:var(--track)]")}
         role="progressbar"
         aria-label="Semester progress"
         aria-valuemin={0}
@@ -145,7 +142,7 @@ export const SemesterBar = ({ start, end, dark = false }) => {
         aria-valuenow={Math.round(p.pct)}
       >
         <div
-          className={cx("h-full rounded-full transition-all duration-700 motion-reduce:transition-none", dark ? "bg-white" : "bg-[#4F46E5]")}
+          className={cx("h-full rounded-full transition-all duration-700 motion-reduce:transition-none", dark ? "bg-white" : "bg-[color:var(--accent)]")}
           style={{ width: `${p.pct}%` }}
         />
       </div>

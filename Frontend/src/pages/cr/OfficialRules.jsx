@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarPlus, ChevronDown, Plus, X } from "lucide-react";
+import { CalendarPlus, ChevronDown, Grid3X3, Plus, X } from "lucide-react";
 import { officialSchedulesApi, errMsg, toDateInput } from "../../api/endpoints";
 import { WEEKDAYS } from "../../lib/dates";
 import { isWithdrawn } from "../../lib/prompt";
+import BitAddOfficialClasses from "../../components/BitAddOfficialClasses";
 import { Alert, Badge, Button, Card, EmptyState, Field, PageSpinner, cx, fmtDate } from "../../components/Ui";
 import { FormLabel, FormModal, RowActions, focusFirstInvalid, shortOf, useNoteDialog } from "../../components/FormKit";
 
@@ -99,6 +100,7 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
   const [formError, setFormError] = useState("");
   const [ask, noteDialog] = useNoteDialog();
   const [openDays, setOpenDays] = useState(null); // null = default (today, else first day with classes)
+  const [bitOpen, setBitOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!scheduleId) return;
@@ -349,7 +351,17 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
     <div className="space-y-4 sm:space-y-5 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-[14px] text-[color:var(--muted)] tabular-nums">{weekly.length} weekly · {makeups.length} makeup</p>
-        {!readOnly && <Button size="sm" onClick={() => open(null)} disabled={subjects.length === 0}><CalendarPlus className="w-4 h-4" />Add class</Button>}
+        {!readOnly && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="glass" onClick={() => setBitOpen(true)} disabled={subjects.length === 0}>
+              <Grid3X3 className="w-4 h-4 text-[color:var(--accent-soft)]" />
+              BIT Format (Best)
+            </Button>
+            <Button size="sm" onClick={() => open(null)} disabled={subjects.length === 0}>
+              <CalendarPlus className="w-4 h-4" />Add class
+            </Button>
+          </div>
+        )}
       </div>
 
       <Alert type="error">{error}</Alert>
@@ -468,6 +480,19 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
         </div>
       </FormModal>
       {noteDialog}
+
+      <BitAddOfficialClasses
+        open={bitOpen}
+        onClose={() => setBitOpen(false)}
+        scheduleId={scheduleId}
+        subjects={subjects}
+        groups={schedule?.groups || []}
+        existingRules={rules}
+        onDone={() => {
+          load();
+          onChanged?.();
+        }}
+      />
     </div>
   );
 };

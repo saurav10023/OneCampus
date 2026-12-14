@@ -10,6 +10,7 @@ import ActionDialog from "../components/ActionDialog";
 import GroupsEditor from "../components/GroupsEditor";
 import SemesterMeter from "../components/SemesterMeter";
 import ImportFromImages from "../components/ImportFromImages";
+import { BetaBadge, ImportBetaModal } from "../components/ImportBetaWarning";
 import SubjectsPanel from "./cr/SubjectsPanel";
 import OfficialRules from "./cr/OfficialRules";
 import ItemsPanel from "./cr/ItemsPanel";
@@ -46,8 +47,8 @@ const LIFECYCLE = {
   },
 };
 
-const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1";
-const PANEL = "rounded-2xl bg-[color:var(--surface)] border border-[color:var(--line)] shadow-[0_1px_2px_rgba(27,31,51,0.04)]";
+const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)] focus-visible:ring-offset-1";
+const PANEL = "oc-card";
 
 // Inset block: grey, no border.
 const Fact = ({ icon: Icon, label, children }) => (
@@ -125,6 +126,7 @@ const CRSchedule = () => {
   const [version, setVersion] = useState(0); // bump to refresh History after changes
 
   /* ---- import from images ---- */
+  const [importBetaOpen, setImportBetaOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importKey, setImportKey] = useState(0); // remounts the tab panels so imported rows show up
 
@@ -312,9 +314,10 @@ const CRSchedule = () => {
                 <Pencil className="w-4 h-4" />
                 Edit
               </Button>
-              <Button variant="glass" size="sm" className="!h-10" onClick={() => setImportOpen(true)}>
+              <Button variant="glass" size="sm" className="!h-10" onClick={() => setImportBetaOpen(true)}>
                 <ImagePlus className="w-4 h-4" />
                 Import
+                <BetaBadge className="ml-0.5" />
               </Button>
               <Button variant="ghost" size="sm" className="!h-10" onClick={() => openLife("archive")}>
                 <Archive className="w-4 h-4" />
@@ -363,6 +366,15 @@ const CRSchedule = () => {
       </div>
 
       {/* import from images */}
+      <ImportBetaModal
+        open={importBetaOpen}
+        onClose={() => setImportBetaOpen(false)}
+        onProceed={() => {
+          setImportBetaOpen(false);
+          setImportOpen(true);
+        }}
+        subjectLabel="this official schedule"
+      />
       <ImportFromImages
         open={importOpen}
         onClose={() => setImportOpen(false)}

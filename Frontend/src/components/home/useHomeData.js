@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { homeApi, normOcc, normEvent, normAttendance, msg } from "../../api/home";
-import { occurrencesApi } from "../../api/endpoints";
+import { occurrencesApi, resolveActiveSetup } from "../../api/endpoints";
+import { getCached, hydrateCached, setCached } from "../../lib/appCache";
+import { shiftCounts, statusDelta } from "../../lib/attendance";
 import { toIso, addDays, pad } from "./Shared";
 
-/* Merge lists of {date, classes} days by date; later lists win. */
 const mergeDays = (...lists) => {
   const m = new Map();
   lists.forEach((l) => (l || []).forEach((d) => d && d.date && m.set(d.date, d)));
@@ -11,11 +12,6 @@ const mergeDays = (...lists) => {
 };
 const normDays = (res) => (res?.days || []).map((d) => ({ date: d.date, isToday: d.isToday, classes: (d.classes || []).map(normOcc) }));
 
-/* Load the schedule for any date on demand, from the same occurrences endpoint the
-   Attendance page uses for "classes left". Holidays and cancelled classes already come
-   back from the server with status "cancelled". We fetch a 14-day window per tap (the
-   endpoint allows 93 days max) and fill days with no classes as empty, so the card can
-   tell "no classes" apart from "not loaded". */
 const DAY_MS = 86400000;
 const WINDOW_DAYS = 14;
 const isoUtc = (d) => d.toISOString().slice(0, 10);
@@ -48,13 +44,10 @@ const fetchDay = async (setupId, date) => {
 
   return [...byDate.entries()].map(([d, items]) => ({
     date: d,
-    classes: items
-      .map(normOcc)
-      .sort((a, b) => String(a.start).localeCompare(String(b.start))),
+    classes: items.map(normOcc).sort((a, b) => String(a.start).localeCompare(String(b.start))),
   }));
 };
 
-/* ================= sample data (signed-out visitors) ================= */
 const DEMO_SUBJECTS = [
   { id: "os", name: "Operating Systems", code: "OS", color: "#5B52EE", att: 9, held: 11 },
   { id: "dbms", name: "Database Systems", code: "DBMS", color: "#0EA5E9", att: 8, held: 10 },
@@ -76,36 +69,61 @@ const demoBase = () => {
   const subj = (id) => DEMO_SUBJECTS.find((s) => s.id === id);
   const monday = addDays(now, -((now.getDay() + 6) % 7));
   const mk = (sid, i, j, date) => ({
-    id: `${i}-${j}`, subjectId: sid, name: subj(sid).name, code: subj(sid).code, color: subj(sid).color,
-    start: `${pad(9 + j)}:00`, end: `${pad(10 + j)}:00`, room: j % 2 ? "Lab 3" : "LH-201", type: j % 2 ? "lab" : "lecture",
+    id: `${i}-${j}`,
+    subjectId: sid,
+    name: subj(sid).name,
+    code: subj(sid).code,
+    color: subj(sid).color,
+    start: `${pad(9 + j)}:00`,
+    end: `${pad(10 + j)}:00`,
+    room: j % 2 ? "Lab 3" : "LH-201",
+    type: j % 2 ? "lab" : "lecture",
     status: date < today ? "present" : "pending",
   });
   const week = DEMO_WEEK.map((ids, i) => {
     const date = toIso(addDays(monday, i));
     return { date, isToday: date === today, classes: ids.map((sid, j) => mk(sid, i, j, date)) };
   });
-  // Sample data covers the next ~2 months so every day you tap has something to show.
   const days = Array.from({ length: 61 }, (_, i) => {
-    const d = addDays(now, i), date = toIso(d);
+    const d = addDays(now, i),
+      date = toIso(d);
     const ids = DEMO_WEEK[(d.getDay() + 6) % 7];
     return { date, isToday: i === 0, classes: ids.map((sid, j) => mk(sid, 100 + i, j, date)) };
   });
   return {
-    demo: true, target: 75, setup: { name: "Semester 5, CSE-A" },
+    demo: true,
+    target: 75,
+    setup: { name: "Semester 5, CSE-A" },
     today: {
-      date: today, events: [], nextDay: null,
+      date: today,
+      events: [],
+      nextDay: null,
       classes: DEMO_DAY.map(([id, sid, start, end, room, type, status, lock]) => ({
-        id, subjectId: sid, name: subj(sid).name, code: subj(sid).code, color: subj(sid).color, start, end, room, type, status: status || "pending", lock: lock || null,
+        id,
+        subjectId: sid,
+        name: subj(sid).name,
+        code: subj(sid).code,
+        color: subj(sid).color,
+        start,
+        end,
+        room,
+        type,
+        status: status || "pending",
+        lock: lock ? { locked: true, reason: "Cancelled by CR" } : null,
       })),
     },
-    week, days,
+    week,
+    days,
+    backlog: [],
     events: [
       { id: "e1", title: "Quiz 1, Database Systems", type: "quiz", startDate: toIso(addDays(now, 5)), endDate: toIso(addDays(now, 5)) },
       { id: "e2", title: "Diwali break", type: "holiday", startDate: toIso(addDays(now, 9)), endDate: toIso(addDays(now, 12)) },
       { id: "e3", title: "Mid-sem exams begin", type: "exam", startDate: toIso(addDays(now, 16)), endDate: toIso(addDays(now, 16)) },
     ],
     official: {
-      joined: true, joinable: null, unread: 3,
+      joined: true,
+      joinable: null,
+      unread: 3,
       updates: [
         { id: "u1", summary: "Your CR cancelled today's DBMS lecture. Your timetable is already updated.", status: "applied" },
         { id: "u2", summary: "Quiz 1 for Database Systems was added to your calendar.", status: "applied" },
@@ -118,7 +136,9 @@ const demoBase = () => {
 
 const demoRemaining = () => {
   const bySubject = {};
-  DEMO_WEEK.flat().forEach((sid) => { bySubject[sid] = (bySubject[sid] || 0) + DEMO_WEEKS_LEFT; });
+  DEMO_WEEK.flat().forEach((sid) => {
+    bySubject[sid] = (bySubject[sid] || 0) + DEMO_WEEKS_LEFT;
+  });
   return { status: "ready", bySubject };
 };
 
@@ -131,10 +151,15 @@ export const useDemo = () => {
     const classes = base.today.classes.map((c) => (c.lock ? c : { ...c, status: marks[c.id] || "pending" }));
     const subjects = DEMO_SUBJECTS.map((s) => {
       let { att, held } = s;
-      classes.filter((c) => c.subjectId === s.id).forEach((c) => {
-        if (c.status === "present") { att++; held++; } else if (c.status === "absent") held++;
-      });
-      return { ...s, att, held, pct: (att / held) * 100, target: 75 };
+      classes
+        .filter((c) => c.subjectId === s.id)
+        .forEach((c) => {
+          if (c.status === "present") {
+            att++;
+            held++;
+          } else if (c.status === "absent") held++;
+        });
+      return { ...s, att, attended: att, held, pct: (att / held) * 100, target: 75 };
     });
     const att = subjects.reduce((a, s) => a + s.att, 0);
     const held = subjects.reduce((a, s) => a + s.held, 0);
@@ -143,102 +168,312 @@ export const useDemo = () => {
         ...base,
         today: { ...base.today, classes, nextClass: classes.find((c) => c.status === "pending") || null },
         att: { att, held, pct: (att / held) * 100, subjects },
-        official: { ...base.official, unread: read ? 0 : 3, updates: base.official.updates.map((u) => (read ? { ...u, read: true } : u)) },
+        official: {
+          ...base.official,
+          unread: read ? 0 : 3,
+          updates: base.official.updates.map((u) => (read ? { ...u, read: true } : u)),
+        },
       },
       remaining,
       mark: async (c, s) => setMarks((m) => ({ ...m, [c.id]: m[c.id] === s ? undefined : s })),
+      bulkMarkToday: async (status) =>
+        setMarks((m) => {
+          const next = { ...m };
+          base.today.classes.forEach((c) => {
+            if (!c.lock && (!next[c.id] || next[c.id] === "pending")) next[c.id] = status;
+          });
+          return next;
+        }),
       readAll: async () => setRead(true),
       loadDay: null,
-      note: "", reload: () => {},
+      note: "",
+      reload: () => {},
     };
   }, [base, marks, read, remaining]);
 };
 
-/* ================= live data (signed-in users) ================= */
+const HOME_VM_KEY = "home:vm";
+const HOME_FOCUS_FRESH_MS = 20000;
+const HOME_STALE_MS = 300000;
+
 export const useLive = (enabled) => {
-  const [st, setSt] = useState({ loading: enabled, vm: null, noSetup: false, error: "" });
+  const initialVm = enabled ? getCached(HOME_VM_KEY, HOME_STALE_MS)?.value || null : null;
+  const [st, setSt] = useState({
+    loading: Boolean(enabled && !initialVm),
+    vm: initialVm,
+    noSetup: false,
+    hasSetups: Boolean(initialVm),
+    redirectTo: "",
+    error: "",
+  });
   const [note, setNote] = useState("");
   const vmRef = useRef(null);
+  const aliveRef = useRef(true);
+  const seqRef = useRef(0);
   vmRef.current = st.vm;
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    aliveRef.current = true;
+    if (enabled && !vmRef.current) {
+      hydrateCached(HOME_VM_KEY).then((entry) => {
+        if (aliveRef.current && entry && !vmRef.current) {
+          setSt({
+            loading: false,
+            vm: entry,
+            noSetup: false,
+            hasSetups: true,
+            redirectTo: "",
+            error: "",
+          });
+        }
+      });
+    }
+    return () => {
+      aliveRef.current = false;
+    };
+  }, [enabled]);
+
+  const load = useCallback(async ({ force = false } = {}) => {
+    if (!force && vmRef.current && getCached(HOME_VM_KEY, HOME_FOCUS_FRESH_MS)) {
+      return;
+    }
+    const mine = ++seqRef.current;
     setSt((p) => ({ ...p, loading: !p.vm, error: "" }));
     try {
-      let setup;
-      try { setup = await homeApi.activeSetup(); } catch (e) {
-        if (e?.response?.status === 404) return setSt({ loading: false, vm: null, noSetup: true, error: "" });
-        throw e;
+      const resolved = await resolveActiveSetup();
+      if (!aliveRef.current || mine !== seqRef.current) return;
+      if (resolved.noSetup || !resolved.setup) {
+        return setSt({
+          loading: false,
+          vm: null,
+          noSetup: true,
+          hasSetups: resolved.hasSetups,
+          redirectTo: resolved.redirectTo,
+          error: "",
+        });
       }
+      const setup = resolved.setup;
       const id = setup._id;
-      const r = await Promise.allSettled([homeApi.today(id), homeApi.week(id), homeApi.attendance(id), homeApi.events(id), homeApi.official(id), homeApi.roles()]);
-      const ok = (i) => (r[i].status === "fulfilled" ? r[i].value : null);
-      if (r.slice(0, 3).every((x) => x.status === "rejected")) throw r[0].reason;
+      const now = new Date();
+      const todayGuess = toIso(now);
+      const backlogFrom = toIso(addDays(now, -7));
+      const backlogTo = toIso(addDays(now, -1));
 
-      const status = ok(4);
-      const joined = Boolean(status?.joined ?? status?.isJoined ?? setup.officialScheduleId);
-      const extra = await (joined ? homeApi.updates(id) : homeApi.joinable(id)).catch(() => []);
+      const bundled = await homeApi.bundle(id);
+      if (!aliveRef.current || mine !== seqRef.current) return;
+
+      let t, weekRes, attRes, evList, status, rolesList, backlogRaw, extra, joined;
+
+      if (bundled && bundled.today && bundled.attendance) {
+        t = bundled.today;
+        weekRes = bundled.week;
+        attRes = bundled.attendance;
+        evList = bundled.events || [];
+        status = bundled.official;
+        rolesList = bundled.roles || [];
+        backlogRaw = bundled.backlog || [];
+        joined = Boolean(status?.joined ?? status?.isJoined ?? setup.officialScheduleId);
+        extra = joined ? bundled.updates || [] : bundled.joinable || [];
+      } else {
+        const guessJoined = Boolean(setup.officialScheduleId);
+        const r = await Promise.allSettled([
+          homeApi.today(id),
+          homeApi.week(id),
+          homeApi.attendance(id),
+          homeApi.events(id),
+          homeApi.official(id),
+          homeApi.roles(),
+          occurrencesApi.range(id, { from: backlogFrom, to: backlogTo }),
+          guessJoined ? homeApi.updates(id) : homeApi.joinable(id),
+        ]);
+        if (!aliveRef.current || mine !== seqRef.current) return;
+        const ok = (i) => (r[i].status === "fulfilled" ? r[i].value : null);
+        if (r.slice(0, 3).every((x) => x.status === "rejected")) throw r[0].reason;
+
+        t = ok(0);
+        weekRes = ok(1);
+        attRes = ok(2);
+        evList = ok(3) || [];
+        status = ok(4);
+        rolesList = ok(5) || [];
+        backlogRaw = occList(ok(6));
+        joined = Boolean(status?.joined ?? status?.isJoined ?? setup.officialScheduleId);
+        extra =
+          joined === guessJoined
+            ? ok(7) || []
+            : await (joined ? homeApi.updates(id) : homeApi.joinable(id)).catch(() => []);
+        if (!aliveRef.current || mine !== seqRef.current) return;
+      }
+
+      if (t) setCached(`setup:${id}:today`, t);
+      if (attRes) setCached(`setup:${id}:overview:false`, attRes);
+
       const target = setup.targetPercentage ?? 75;
-      const t = ok(0);
       const updates = joined ? extra : [];
+      const liveTodayIso = t?.date ? String(t.date).slice(0, 10) : todayGuess;
 
-      setSt({
-        loading: false, noSetup: false, error: "",
-        vm: {
-          demo: false, target, setup,
-          today: t && { ...t, classes: (t.classes || []).map(normOcc), nextClass: t.nextClass ? normOcc(t.nextClass) : null },
-          week: normDays(ok(1)),
-          days: normDays(ok(1)),
-          att: ok(2) && normAttendance(ok(2), target),
-          events: (ok(3) || []).map(normEvent),
-          official: { joined, joinable: joined ? null : extra[0] || null, updates, unread: updates.filter((u) => !u.readAt).length },
-          cr: (ok(5) || []).some((x) => x.status === "active"),
+      const backlogByDate = new Map();
+      for (const rawOcc of backlogRaw) {
+        const d = occDate(rawOcc);
+        if (!d || d >= liveTodayIso || d < toIso(addDays(new Date(`${liveTodayIso}T00:00:00`), -7))) continue;
+        const occ = normOcc(rawOcc);
+        if (occ.status !== "pending" || occ.lock) continue;
+        if (!backlogByDate.has(d)) backlogByDate.set(d, []);
+        backlogByDate.get(d).push(occ);
+      }
+      const backlog = [...backlogByDate.entries()]
+        .map(([date, classes]) => ({ date, classes: classes.sort((a, b) => String(a.start).localeCompare(String(b.start))) }))
+        .sort((a, b) => b.date.localeCompare(a.date));
+
+      const nextVm = {
+        demo: false,
+        target,
+        setup,
+        today: t && { ...t, classes: (t.classes || []).map(normOcc), nextClass: t.nextClass ? normOcc(t.nextClass) : null },
+        week: normDays(weekRes),
+        days: normDays(weekRes),
+        att: attRes && normAttendance(attRes, target),
+        events: (evList || []).map(normEvent),
+        backlog,
+        official: {
+          joined,
+          joinable: joined ? null : extra[0] || null,
+          updates,
+          unread: updates.filter((u) => !u.readAt).length,
         },
+        cr: (rolesList || []).some((x) => x.status === "active"),
+      };
+      setCached(HOME_VM_KEY, nextVm, { persist: true });
+      setSt({
+        loading: false,
+        noSetup: false,
+        hasSetups: true,
+        redirectTo: "",
+        error: "",
+        vm: nextVm,
       });
     } catch (e) {
-      setSt((p) => ({ ...p, loading: false, error: msg(e, "Could not load your home page") }));
+      if (!aliveRef.current || mine !== seqRef.current) return;
+      setSt((p) => ({ ...p, loading: false, error: p.vm ? "" : msg(e, "Could not load your home page") }));
     }
   }, []);
 
-  useEffect(() => { if (enabled) load(); }, [enabled, load]);
+  useEffect(() => {
+    if (enabled) load();
+  }, [enabled, load]);
 
-  /* Fetch any day that isn't loaded yet and merge it in. The schedule card calls this when a day is tapped. */
   const loadDay = useCallback(async (date) => {
     const sid = vmRef.current?.setup?._id;
     if (!sid) throw new Error("No setup");
     const got = await fetchDay(sid, date);
-    // Days already loaded win, so marks and server numbers for this week are never overwritten.
     setSt((p) => (p.vm ? { ...p, vm: { ...p.vm, days: mergeDays(got, p.vm.days) } } : p));
     return got.find((d) => d.date === date);
   }, []);
 
-  const patch = (id, status) =>
-    setSt((p) => ({ ...p, vm: { ...p.vm, today: { ...p.vm.today, classes: p.vm.today.classes.map((c) => (c.id === id ? { ...c, status } : c)) } } }));
+  const patch = (id, status, c, dAtt = 0, dHeld = 0, dLeft = 0) =>
+    setSt((p) => {
+      if (!p.vm) return p;
+      const nextClasses = p.vm.today.classes.map((x) => (x.id === id ? { ...x, status } : x));
+      let nextAtt = p.vm.att;
+      if (nextAtt && (dAtt || dHeld || dLeft) && c) {
+        const sid = String(c.subjectId ?? "");
+        const nextBase = shiftCounts(nextAtt, dAtt, dHeld, dLeft);
+        nextAtt = {
+          ...nextBase,
+          subjects: (nextAtt.subjects || []).map((s) => {
+            const match =
+              (sid && String(s.id ?? s._id ?? "") === sid) ||
+              (s.code && c.code && s.code === c.code) ||
+              (s.name && c.name && s.name === c.name);
+            return match ? shiftCounts(s, dAtt, dHeld, dLeft) : s;
+          }),
+        };
+      }
+      return {
+        ...p,
+        vm: { ...p.vm, today: { ...p.vm.today, classes: nextClasses }, att: nextAtt },
+      };
+    });
 
   const mark = async (c, status, override = false) => {
     const sid = st.vm.setup._id;
-    const clearing = c.status === status;
+    const prevStatus = c.status || "pending";
+    const clearing = prevStatus === status;
+    const nextStatus = clearing ? "pending" : status;
+    const { dAtt, dHeld, dLeft } = statusDelta(prevStatus, nextStatus, c.attendanceUnits || 1);
     setNote("");
-    patch(c.id, clearing ? "pending" : status);
+    patch(c.id, nextStatus, c, dAtt, dHeld, dLeft);
     try {
       await (clearing ? homeApi.clear(sid, c.id) : homeApi.mark(sid, c.id, status, override));
-      // The server owns the numbers, so re-read them instead of calculating here.
       const [a, w] = await Promise.all([homeApi.attendance(sid), homeApi.week(sid).catch(() => null)]);
-      setSt((p) => ({
-        ...p,
-        vm: { ...p.vm, att: normAttendance(a, p.vm.target), week: w ? normDays(w) : p.vm.week, days: w ? mergeDays(p.vm.days, normDays(w)) : p.vm.days },
-      }));
+      setSt((p) => {
+        if (!p.vm) return p;
+        const nextVm = {
+          ...p.vm,
+          att: normAttendance(a, p.vm.target),
+          week: w ? normDays(w) : p.vm.week,
+          days: w ? mergeDays(p.vm.days, normDays(w)) : p.vm.days,
+        };
+        setCached(HOME_VM_KEY, nextVm, { persist: true });
+        return { ...p, vm: nextVm };
+      });
     } catch (e) {
-      patch(c.id, c.status);
+      patch(c.id, prevStatus, c, -dAtt, -dHeld, -dLeft);
       setNote(msg(e));
     }
   };
 
+  const bulkMarkToday = useCallback(async (status) => {
+    const cur = vmRef.current;
+    const sid = cur?.setup?._id;
+    if (!sid || !cur?.today?.classes) return;
+    const pendingIds = cur.today.classes.filter((c) => (!c.status || c.status === "pending") && !c.lock).map((c) => c.id);
+    if (!pendingIds.length) return;
+    setNote("");
+    try {
+      await homeApi.bulkMark(sid, { occurrenceIds: pendingIds, status });
+      const [t, a, w] = await Promise.all([
+        homeApi.today(sid),
+        homeApi.attendance(sid),
+        homeApi.week(sid).catch(() => null),
+      ]);
+      setSt((p) => {
+        if (!p.vm) return p;
+        const nextVm = {
+          ...p.vm,
+          today: t ? { ...t, classes: (t.classes || []).map(normOcc), nextClass: t.nextClass ? normOcc(t.nextClass) : null } : p.vm.today,
+          att: a ? normAttendance(a, p.vm.target) : p.vm.att,
+          week: w ? normDays(w) : p.vm.week,
+          days: w ? mergeDays(p.vm.days, normDays(w)) : p.vm.days,
+        };
+        setCached(HOME_VM_KEY, nextVm, { persist: true });
+        return { ...p, vm: nextVm };
+      });
+    } catch (e) {
+      setNote(msg(e));
+    }
+  }, []);
+
   const readAll = async () => {
     try {
       await homeApi.readAll(st.vm.setup._id);
-      setSt((p) => ({ ...p, vm: { ...p.vm, official: { ...p.vm.official, unread: 0, updates: p.vm.official.updates.map((u) => ({ ...u, readAt: u.readAt || true })) } } }));
-    } catch (e) { setNote(msg(e)); }
+      setSt((p) => {
+        if (!p.vm) return p;
+        const nextVm = {
+          ...p.vm,
+          official: {
+            ...p.vm.official,
+            unread: 0,
+            updates: p.vm.official.updates.map((u) => ({ ...u, readAt: u.readAt || true })),
+          },
+        };
+        setCached(HOME_VM_KEY, nextVm, { persist: true });
+        return { ...p, vm: nextVm };
+      });
+    } catch (e) {
+      setNote(msg(e));
+    }
   };
 
-  return { ...st, note, mark, readAll, loadDay, reload: load };
+  return { ...st, note, mark, bulkMarkToday, readAll, loadDay, reload: load };
 };

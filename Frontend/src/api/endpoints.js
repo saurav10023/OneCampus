@@ -1,8 +1,5 @@
 import API from "./axios";
-
-// ---------------------------------------------------------------------------
-// VITE_API_URL is the server root (e.g. http://localhost:8000), NOT .../api/v1.
-// ---------------------------------------------------------------------------
+import { dedupeInflight, getCached, hydrateCached, invalidateCachePrefix, setCached } from "../lib/appCache";
 
 const V1 = "/api/v1";
 const S = (setupId) => `${V1}/setup/${setupId}`;
@@ -29,32 +26,125 @@ export const errMsg = (e, fallback = "Something went wrong") => {
   return `${d.message || fallback}${extra}`;
 };
 
+export const errDetails = (e, fallback = "Something went wrong") => {
+  const cfg = e?.config || {};
+  const base = String(cfg.baseURL || "").replace(/\/+$/, "");
+  const path = String(cfg.url || "");
+  const url = path.startsWith("http") ? path : `${base}${path}` || "(unknown URL)";
+  const method = String(cfg.method || "GET").toUpperCase();
+  const status = e?.response?.status
+    ? `${e.response.status}${e.response.statusText ? ` ${e.response.statusText}` : ""}`
+    : "No HTTP response";
+  const body =
+    e?.response?.data !== undefined
+      ? typeof e.response.data === "string"
+        ? e.response.data
+        : JSON.stringify(e.response.data)
+      : "";
+
+  return {
+    message: errMsg(e, fallback),
+    code: e?.code || e?.name || "ERROR",
+    status,
+    request: `${method} ${url}`,
+    raw: body || e?.message || fallback,
+  };
+};
+
 // ---------------------------------------------------------------------------
 // Setups  (/setup)
 // ---------------------------------------------------------------------------
 
+export const getCachedActiveSetup = (maxAgeMs = 120000) => getCached("activeSetup", maxAgeMs)?.value || null;
+export const hydrateActiveSetup = async () => (await hydrateCached("activeSetup")) || null;
+
+export const invalidateSetupData = (id) => {
+  if (id) invalidateCachePrefix(`setup:${id}:`);
+  invalidateCachePrefix("home:");
+};
+
+export const invalidateSetupCache = (id) => {
+  invalidateCachePrefix("activeSetup");
+  invalidateCachePrefix("setups:list");
+  invalidateSetupData(id);
+};
+
+export const getCachedSetupsList = (status = "", maxAgeMs = 300000) =>
+  getCached(`setups:list:${status || "all"}`, maxAgeMs)?.value || null;
+
+export const getCachedSetupOverview = (id, includeArchived = false, maxAgeMs = 120000) =>
+  getCached(`setup:${id}:overview:${Boolean(includeArchived)}`, maxAgeMs)?.value || null;
+
 export const setupsApi = {
-  list: async (status) => asList(unwrap(await API.get(`${V1}/setup`, { params: status ? { status } : {} })), "setups"),
+  list: async (status) => {
+    const key = `setups:list:${status || "all"}`;
+    return dedupeInflight(`${key}:req`, async () => {
+      const list = asList(unwrap(await API.get(`${V1}/setup`, { params: status ? { status } : {} })), "setups");
+      setCached(key, list);
+      return list;
+    });
+  },
   active: async () => pick(unwrap(await API.get(`${V1}/setup/active`)), "setup"),
   get: async (id) => pick(unwrap(await API.get(S(id))), "setup"),
-  create: async (body) => unwrap(await API.post(`${V1}/setup`, body)), // { setup, archivedSetupId }
-  update: async (id, body) => unwrap(await API.patch(S(id), body)), // { setup, warnings }
-  archive: async (id) => unwrap(await API.patch(`${S(id)}/archive`)),
-  activate: async (id) => unwrap(await API.patch(`${S(id)}/activate`)),
+  create: async (body) => {
+    const res = unwrap(await API.post(`${V1}/setup`, body));
+    invalidateSetupCache();
+    return res;
+  },
+  update: async (id, body) => {
+    const res = unwrap(await API.patch(S(id), body));
+    invalidateSetupCache(id);
+    return res;
+  },
+  archive: async (id) => {
+    const res = unwrap(await API.patch(`${S(id)}/archive`));
+    invalidateSetupCache(id);
+    return res;
+  },
+  activate: async (id) => {
+    const res = unwrap(await API.patch(`${S(id)}/activate`));
+    invalidateSetupCache(id);
+    return res;
+  },
   deleteImpact: async (id) => pick(unwrap(await API.get(`${S(id)}/delete-impact`)), "impact"),
-  // A published setup needs alsoUnpublish: true (take the listing down) or false (keep it listed).
-  remove: async (id, confirmName, alsoUnpublish) =>
-    unwrap(
+  remove: async (id, confirmName, alsoUnpublish) => {
+    const res = unwrap(
       await API.delete(S(id), {
         data: { confirmName, ...(alsoUnpublish === undefined ? {} : { alsoUnpublish }) },
       })
-    ),
+    );
+    invalidateSetupCache(id);
+    return res;
+  },
 };
+
+export const resolveActiveSetup = async () =>
+  dedupeInflight("activeSetup:req", async () => {
+    try {
+      const setup = await setupsApi.active();
+      if (setup && setup._id) {
+        const result = { setup, noSetup: false, hasSetups: true, redirectTo: "" };
+        setCached("activeSetup", result, { persist: true });
+        return result;
+      }
+    } catch (e) {
+      if (e?.response?.status !== 404) throw e;
+    }
+
+    const list = await setupsApi.list();
+    const hasSetups = list.length > 0;
+    const result = {
+      setup: null,
+      noSetup: true,
+      hasSetups,
+      redirectTo: hasSetups ? "/setups" : "/onboarding/setup",
+    };
+    setCached("activeSetup", result);
+    return result;
+  });
 
 // ---------------------------------------------------------------------------
 // Official schedule join  (/setup/:id/official)
-// The ONE officialApi used everywhere (api/official.js re-exports it).
-// confirm: true is required by the backend for join and leave.
 // ---------------------------------------------------------------------------
 
 const O = (id) => `${S(id)}/official`;
@@ -64,19 +154,51 @@ const previewJoin = async (id, body) => pick(unwrap(await API.post(`${O(id)}/joi
 export const officialApi = {
   status: async (id) => unwrap(await API.get(O(id))),
   schedules: listSchedules,
-  listJoinable: listSchedules, // alias used by OfficialJoin
+  listJoinable: listSchedules,
   preview: previewJoin,
-  previewJoin, // alias used by OfficialJoin
-  join: async (id, body) => unwrap(await API.post(`${O(id)}/join`, { confirm: true, ...body })),
-  leave: async (id, body = {}) => unwrap(await API.post(`${O(id)}/leave`, { confirm: true, ...body })),
-  sync: async (id) => unwrap(await API.post(`${O(id)}/sync`)),
+  previewJoin,
+  join: async (id, body) => {
+    const res = unwrap(await API.post(`${O(id)}/join`, { confirm: true, ...body }));
+    invalidateSetupCache(id);
+    return res;
+  },
+  leave: async (id, body = {}) => {
+    const res = unwrap(await API.post(`${O(id)}/leave`, { confirm: true, ...body }));
+    invalidateSetupCache(id);
+    return res;
+  },
+  sync: async (id) => {
+    const res = unwrap(await API.post(`${O(id)}/sync`));
+    invalidateSetupCache(id);
+    return res;
+  },
   updates: async (id) => asList(unwrap(await API.get(`${O(id)}/updates`)), "updates"),
-  readAll: async (id) => unwrap(await API.post(`${O(id)}/updates/read-all`)),
-  read: async (id, updateId) => unwrap(await API.post(`${O(id)}/updates/${updateId}/read`)),
-  accept: async (id, updateId, body = {}) => unwrap(await API.post(`${O(id)}/updates/${updateId}/accept`, body)),
-  dismiss: async (id, updateId) => unwrap(await API.post(`${O(id)}/updates/${updateId}/dismiss`)),
+  readAll: async (id) => {
+    const res = unwrap(await API.post(`${O(id)}/updates/read-all`));
+    invalidateSetupData(id);
+    return res;
+  },
+  read: async (id, updateId) => {
+    const res = unwrap(await API.post(`${O(id)}/updates/${updateId}/read`));
+    invalidateSetupData(id);
+    return res;
+  },
+  accept: async (id, updateId, body = {}) => {
+    const res = unwrap(await API.post(`${O(id)}/updates/${updateId}/accept`, body));
+    invalidateSetupCache(id);
+    return res;
+  },
+  dismiss: async (id, updateId) => {
+    const res = unwrap(await API.post(`${O(id)}/updates/${updateId}/dismiss`));
+    invalidateSetupData(id);
+    return res;
+  },
   optOuts: async (id) => asList(unwrap(await API.get(`${O(id)}/opt-outs`)), "optOuts", "items"),
-  restore: async (id, kind, itemId) => unwrap(await API.delete(`${O(id)}/opt-outs/${kind}/${itemId}`)),
+  restore: async (id, kind, itemId) => {
+    const res = unwrap(await API.delete(`${O(id)}/opt-outs/${kind}/${itemId}`));
+    invalidateSetupData(id);
+    return res;
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -84,14 +206,33 @@ export const officialApi = {
 // ---------------------------------------------------------------------------
 
 export const subjectsApi = {
-  list: async (id, query) => unwrap(await API.get(`${S(id)}/subjects`, { params: query })), // { subjects, pagination }
-  create: async (id, body) => unwrap(await API.post(`${S(id)}/subjects`, body)),
-  update: async (id, subjectId, body) => unwrap(await API.patch(`${S(id)}/subjects/${subjectId}`, body)),
-  archive: async (id, subjectId) => unwrap(await API.patch(`${S(id)}/subjects/${subjectId}/archive`)),
-  restore: async (id, subjectId) => unwrap(await API.patch(`${S(id)}/subjects/${subjectId}/restore`)),
+  list: async (id, query) => unwrap(await API.get(`${S(id)}/subjects`, { params: query })),
+  create: async (id, body) => {
+    const res = unwrap(await API.post(`${S(id)}/subjects`, body));
+    invalidateSetupData(id);
+    return res;
+  },
+  update: async (id, subjectId, body) => {
+    const res = unwrap(await API.patch(`${S(id)}/subjects/${subjectId}`, body));
+    invalidateSetupData(id);
+    return res;
+  },
+  archive: async (id, subjectId) => {
+    const res = unwrap(await API.patch(`${S(id)}/subjects/${subjectId}/archive`));
+    invalidateSetupData(id);
+    return res;
+  },
+  restore: async (id, subjectId) => {
+    const res = unwrap(await API.patch(`${S(id)}/subjects/${subjectId}/restore`));
+    invalidateSetupData(id);
+    return res;
+  },
   deleteImpact: async (id, subjectId) => pick(unwrap(await API.get(`${S(id)}/subjects/${subjectId}/delete-impact`)), "impact"),
-  remove: async (id, subjectId, confirmName) =>
-    unwrap(await API.delete(`${S(id)}/subjects/${subjectId}`, { data: { confirmName } })),
+  remove: async (id, subjectId, confirmName) => {
+    const res = unwrap(await API.delete(`${S(id)}/subjects/${subjectId}`, { data: { confirmName } }));
+    invalidateSetupData(id);
+    return res;
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -100,10 +241,22 @@ export const subjectsApi = {
 
 export const rulesApi = {
   list: async (id, query) => asList(unwrap(await API.get(`${S(id)}/rules`, { params: query })), "rules"),
-  create: async (id, body) => unwrap(await API.post(`${S(id)}/rules`, body)), // { rule, generated, cancelledByEvents, warnings }
-  update: async (id, ruleId, body) => unwrap(await API.patch(`${S(id)}/rules/${ruleId}`, body)),
+  create: async (id, body) => {
+    const res = unwrap(await API.post(`${S(id)}/rules`, body));
+    invalidateSetupData(id);
+    return res;
+  },
+  update: async (id, ruleId, body) => {
+    const res = unwrap(await API.patch(`${S(id)}/rules/${ruleId}`, body));
+    invalidateSetupData(id);
+    return res;
+  },
   deleteImpact: async (id, ruleId) => pick(unwrap(await API.get(`${S(id)}/rules/${ruleId}/delete-impact`)), "impact"),
-  remove: async (id, ruleId, confirm = false) => unwrap(await API.delete(`${S(id)}/rules/${ruleId}`, { data: { confirm } })),
+  remove: async (id, ruleId, confirm = false) => {
+    const res = unwrap(await API.delete(`${S(id)}/rules/${ruleId}`, { data: { confirm } }));
+    invalidateSetupData(id);
+    return res;
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -114,12 +267,22 @@ export const occurrencesApi = {
   today: async (id, date) => unwrap(await API.get(`${S(id)}/occurrences/today`, { params: date ? { date } : {} })),
   week: async (id, date, weekStart = 1) =>
     unwrap(await API.get(`${S(id)}/occurrences/week`, { params: { ...(date ? { date } : {}), weekStart } })),
-  // Classes between two dates (max 93 days per call). params: { from, to, subjectId?, status? }
-  // Returns { occurrences, count, summary }.
   range: async (id, params) => unwrap(await API.get(`${S(id)}/occurrences`, { params })),
-  mark: async (id, occurrenceId, status, overrideCancellation = false) =>
-    unwrap(await API.patch(`${S(id)}/occurrences/${occurrenceId}/status`, { status, overrideCancellation })),
-  clear: async (id, occurrenceId) => unwrap(await API.delete(`${S(id)}/occurrences/${occurrenceId}/status`)),
+  mark: async (id, occurrenceId, status, overrideCancellation = false) => {
+    const res = unwrap(await API.patch(`${S(id)}/occurrences/${occurrenceId}/status`, { status, overrideCancellation }));
+    invalidateSetupData(id);
+    return res;
+  },
+  bulkMark: async (id, body) => {
+    const res = unwrap(await API.patch(`${S(id)}/occurrences/status`, body));
+    invalidateSetupData(id);
+    return res;
+  },
+  clear: async (id, occurrenceId) => {
+    const res = unwrap(await API.delete(`${S(id)}/occurrences/${occurrenceId}/status`));
+    invalidateSetupData(id);
+    return res;
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -127,15 +290,33 @@ export const occurrencesApi = {
 // ---------------------------------------------------------------------------
 
 export const attendanceApi = {
-  overview: async (id, includeArchived = false) =>
-    unwrap(await API.get(`${S(id)}/attendance`, { params: { includeArchived } })),
+  overview: async (id, includeArchived = false) => {
+    const key = `setup:${id}:overview:${Boolean(includeArchived)}`;
+    return dedupeInflight(`${key}:req`, async () => {
+      const res = unwrap(await API.get(`${S(id)}/attendance`, { params: { includeArchived } }));
+      setCached(key, res);
+      return res;
+    });
+  },
   bunk: async (id, query) => unwrap(await API.get(`${S(id)}/attendance/bunk`, { params: query })),
 };
 
 export const extraApi = {
-  matchCollege: async (id, subjectId, body) => unwrap(await API.post(`${S(id)}/extra-classes/${subjectId}/match`, body)),
-  set: async (id, subjectId, body) => unwrap(await API.put(`${S(id)}/extra-classes/${subjectId}`, body)),
-  remove: async (id, subjectId) => unwrap(await API.delete(`${S(id)}/extra-classes/${subjectId}`)),
+  matchCollege: async (id, subjectId, body) => {
+    const res = unwrap(await API.post(`${S(id)}/extra-classes/${subjectId}/match`, body));
+    invalidateSetupData(id);
+    return res;
+  },
+  set: async (id, subjectId, body) => {
+    const res = unwrap(await API.put(`${S(id)}/extra-classes/${subjectId}`, body));
+    invalidateSetupData(id);
+    return res;
+  },
+  remove: async (id, subjectId) => {
+    const res = unwrap(await API.delete(`${S(id)}/extra-classes/${subjectId}`));
+    invalidateSetupData(id);
+    return res;
+  },
   list: async (id) => unwrap(await API.get(`${S(id)}/extra-classes`)),
 };
 
@@ -145,10 +326,26 @@ export const extraApi = {
 
 export const eventsApi = {
   list: async (id, params) => asList(unwrap(await API.get(`${S(id)}/calendar-events`, { params })), "events"),
-  create: async (id, body) => unwrap(await API.post(`${S(id)}/calendar-events`, body)),
-  update: async (id, eventId, body) => unwrap(await API.patch(`${S(id)}/calendar-events/${eventId}`, body)),
-  confirm: async (id, eventId) => unwrap(await API.post(`${S(id)}/calendar-events/${eventId}/confirm`)),
-  remove: async (id, eventId) => unwrap(await API.delete(`${S(id)}/calendar-events/${eventId}`)),
+  create: async (id, body) => {
+    const res = unwrap(await API.post(`${S(id)}/calendar-events`, body));
+    invalidateSetupData(id);
+    return res;
+  },
+  update: async (id, eventId, body) => {
+    const res = unwrap(await API.patch(`${S(id)}/calendar-events/${eventId}`, body));
+    invalidateSetupData(id);
+    return res;
+  },
+  confirm: async (id, eventId) => {
+    const res = unwrap(await API.post(`${S(id)}/calendar-events/${eventId}/confirm`));
+    invalidateSetupData(id);
+    return res;
+  },
+  remove: async (id, eventId) => {
+    const res = unwrap(await API.delete(`${S(id)}/calendar-events/${eventId}`));
+    invalidateSetupData(id);
+    return res;
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -173,12 +370,10 @@ const AU = `${V1}/admin/users`;
 const AUser = (username) => `${AU}/${encodeURIComponent(username)}`;
 
 export const adminUsersApi = {
-  stats: async () => unwrap(await API.get(`${AU}/stats`)), // { total, active, inactive, pendingDeletion, newThisWeek, roles }
-  // params: { q, role, isActive, isDeleted, college, branch, section, page, limit, sort }
-  list: async (params) => unwrap(await API.get(AU, { params })), // { users, pagination }
+  stats: async () => unwrap(await API.get(`${AU}/stats`)),
+  list: async (params) => unwrap(await API.get(AU, { params })),
   search: async (q) => asList(unwrap(await API.get(`${AU}/search`, { params: { q } })), "users"),
   get: async (username) => unwrap(await API.get(AUser(username))),
-  // newPassword is optional: without it the server returns { username, temporaryPassword } once.
   resetPassword: async (username, newPassword) =>
     unwrap(await API.post(`${AUser(username)}/reset-password`, newPassword ? { newPassword } : {})),
   setRole: async (username, role) => unwrap(await API.patch(`${AUser(username)}/role`, { role })),
@@ -209,8 +404,6 @@ export const scheduleRolesApi = {
 
 const OS = (id) => `${V1}/official-schedules/${id}`;
 
-// Sub-resources (subjects / rules / items) share the same verbs.
-// listFn lets a resource change how listing works (withdrawn records must stay visible).
 const child = (name, listKey, listFn) => ({
   list:
     listFn ||
@@ -221,11 +414,9 @@ const child = (name, listKey, listFn) => ({
   restore: async (id, childId, note) => unwrap(await API.post(`${OS(id)}/${name}/${childId}/restore`, { note })),
 });
 
-// Subjects and rules: status "all" returns active and withdrawn together.
 const listAll = (name, listKey) => async (id, params) =>
   asList(unwrap(await API.get(`${OS(id)}/${name}`, { params: { status: "all", ...params } })), listKey);
 
-// Items have no "all": fetch active and withdrawn, then merge.
 const listItemsAll = async (id, params) => {
   const get = async (status) =>
     asList(unwrap(await API.get(`${OS(id)}/items`, { params: { ...params, status } })), "items");

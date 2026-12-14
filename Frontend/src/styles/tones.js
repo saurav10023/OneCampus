@@ -1,18 +1,4 @@
-/*
-  Shared colour "tones" for the pages (Timetable, Setups, SetupDetail, Register).
-  Place at src/styles/tones.js. Each page imports it with:  import "../styles/tones";
-
-  This version has NO colours of its own. Every tone reads the theme tokens in index.css
-  (--ok-bg, --ok-line, --ok-fg, --accent, ...), so light and dark mode always match the rest of the app
-  and changing the palette in index.css updates every page at once.
-
-  Tones: brand | ok | bad | info | warn | violet | mute
-    "tn tn-ok tn-soft"   pale tinted pill or box: tinted background, border and text
-    "tn tn-ok tn-text"   just the text colour
-    "tn tn-ok tn-dot"    solid dot or bar
-    "tn tn-ok tn-solid"  solid tile with a readable icon colour
-  Accent helpers: ac-bg (solid indigo), ac-tx (indigo text or icon), ac-btn (primary button)
-*/
+/* Shared semantic colour tones reading from CSS variables in index.css */
 
 const css = `
 .ac-bg{background:var(--accent)}
@@ -28,7 +14,6 @@ const css = `
 .tn-violet{--tn-bg:var(--violet-bg); --tn-bd:var(--violet-line); --tn-tx:var(--violet-fg); --tn-solid:#8B5CF6;            --tn-on:#fff}
 .tn-mute  {--tn-bg:var(--inset);     --tn-bd:var(--line);        --tn-tx:var(--muted);     --tn-solid:var(--faint);      --tn-on:#fff}
 
-/* the dark solid colours are light, so text placed on them must be dark */
 :root.dark .tn-ok  {--tn-on:#06231A}
 :root.dark .tn-bad {--tn-on:#2A0710}
 :root.dark .tn-info{--tn-on:#04141F}
@@ -40,11 +25,11 @@ const css = `
 .tn-solid{background:var(--tn-solid);color:var(--tn-on)}
 `;
 
-if (typeof document !== "undefined") {
-  let el = document.getElementById("app-tones");
+if (typeof document !== 'undefined') {
+  let el = document.getElementById('app-tones');
   if (!el) {
-    el = document.createElement("style");
-    el.id = "app-tones";
+    el = document.createElement('style');
+    el.id = 'app-tones';
     document.head.appendChild(el);
   }
   el.textContent = css;

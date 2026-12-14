@@ -1,18 +1,13 @@
 /* =========================================================
-   OneCampus global styles
-   - Tailwind base
-   - Theme tokens (light + dark), including a semantic status palette
-   - Dark-mode fallback for hard-coded colours in files not yet on tokens (Ui.jsx, lib/attendance.js)
-   - Small global polish (focus, scrollbars, inputs, motion)
+   BitAttend Design System v1.1
+   Light: Soft Claymorphism (#F2F5FA page, #FFFFFF clay cards, #4F46E5 accent)
+   Dark:  Smoked Liquid Glass (#000000 OLED backdrop, translucent frosted glass, #2563EB accent)
    ========================================================= */
 
-/* Tailwind v4 */
 @import "tailwindcss";
 
-/* Lets `dark:` classes follow the .dark class on <html>, the same switch the rest of this file uses */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* v4 draws borders in currentColor by default; keep them on the theme line colour instead */
 @layer base {
   *,
   ::after,
@@ -22,150 +17,220 @@
   }
 }
 
-/* ---------- 1. Theme tokens ---------- */
+/* ---------- 1. Light Theme Tokens (Soft Claymorphism) ---------- */
 
 :root {
   color-scheme: light;
 
   /* surfaces */
-  --page: #F5F6FA;
+  --page: #F2F5FA;
   --surface: #FFFFFF;
-  --inset: #F5F6FA;       /* quiet blocks inside cards */
-  --raised: #FFFFFF;      /* floating pills and chips */
-  --hover: #F5F6FA;       /* hover fill on surface-coloured controls */
+  --glass: rgba(255, 255, 255, 0.88);
+  --inset: #F1F5F9;
+  --raised: #F8FAFC;
+  --hover: #EEF2F8;
 
   /* lines */
-  --line: #E4E7EF;
-  --line-soft: #EEF0F6;
-  --line-strong: #CBD0DE;
-  --track: #E9ECF3;       /* progress bars, ring tracks */
+  --line: #E2E8F0;
+  --line-soft: #EBF0F5;
+  --line-strong: #CBD5E1;
+  --track: #E2E8F0;
+  --glass-rim: rgba(255, 255, 255, 0.92);
 
   /* text */
-  --ink: #1B1F33;
-  --body: #444A63;
-  --muted: #636A82;
-  --faint: #9AA0B5;
-  --dim: rgba(27, 31, 51, 0.25);   /* disabled text */
-  --dim2: rgba(27, 31, 51, 0.40);  /* empty-state numerals */
+  --ink: #1E293B;
+  --body: #334155;
+  --muted: #64748B;
+  --faint: #94A3B8;
+  --dim: rgba(30, 41, 59, 0.25);
+  --dim2: rgba(30, 41, 59, 0.42);
 
   /* brand */
   --accent: #4F46E5;
   --accent-hover: #4338CA;
-  --accent-soft: #4F46E5;  /* accent used as text or icon */
-  --accent-tint: rgba(79, 70, 229, 0.08);
-  --ring: #818CF8;         /* focus ring */
+  --accent-soft: #4F46E5;
+  --accent-ink: #4F46E5;
+  --accent-tint: rgba(79, 70, 229, 0.09);
+  --ring: #818CF8;
   --brand-bg: #EEF2FF;
-  --brand-band: #C7D2FE;   /* range bands */
+  --brand-band: #C7D2FE;
   --brand-line: #C7D2FE;
-  --brand-ring: #A5B4FC;   /* "today" outlines */
+  --brand-ring: #A5B4FC;
   --brand-fg: #4338CA;
   --brand-dot: #818CF8;
 
-  /* status: ok (green) */
-  --ok-bg: #ECFDF5;   --ok-line: #A7F3D0;  --ok-fg: #047857;  --ok-ink: #064E3B;
-  --ok-icon: #059669; --ok-solid: #10B981; --ok-btn: #10B981;
-  /* status: warn (amber) */
-  --warn-bg: #FFFBEB;   --warn-line: #FDE68A;  --warn-fg: #B45309;  --warn-ink: #78350F;
-  --warn-icon: #D97706; --warn-solid: #F59E0B;
-  /* status: bad (rose) */
-  --bad-bg: #FFF1F2;   --bad-line: #FECDD3;  --bad-fg: #A32A42;
-  --bad-icon: #E11D48; --bad-solid: #F43F5E; --bad-btn: #F43F5E;
-  /* status: info (sky) and violet */
-  --info-bg: #F0F9FF;  --info-line: #BAE6FD; --info-fg: #0369A1;
-  --info-icon: #0284C7; --info-solid: #38BDF8; --info-btn: #0EA5E9;
-  --violet-bg: #F5F3FF; --violet-line: #DDD6FE; --violet-fg: #6D28D9; --violet-icon: #7C3AED;
+  /* status (immutable semantics) */
+  --ok-bg: #ECFDF5;
+  --ok-line: #A7F3D0;
+  --ok-fg: #047857;
+  --ok-ink: #065F46;
+  --ok-icon: #059669;
+  --ok-solid: #10B981;
+  --ok-btn: #10B981;
 
-  /* chart ticks, handles, overlays */
-  --tick: rgba(27, 31, 51, 0.35);
-  --tick-strong: rgba(27, 31, 51, 0.50);
-  --grabber: rgba(27, 31, 51, 0.15);
-  --overlay: rgba(27, 31, 51, 0.30);
+  --warn-bg: #FFFBEB;
+  --warn-line: #FDE68A;
+  --warn-fg: #B45309;
+  --warn-ink: #78350F;
+  --warn-icon: #D97706;
+  --warn-solid: #F59E0B;
 
-  /* elevation */
-  --shadow-card: 0 1px 2px rgba(27, 31, 51, 0.05);
-  --shadow-float: 0 8px 24px -14px rgba(27, 31, 51, 0.35);
-  --shadow-pop: 0 24px 48px -20px rgba(27, 31, 51, 0.38);
+  --bad-bg: #FFF1F2;
+  --bad-line: #FECDD3;
+  --bad-fg: #A32A42;
+  --bad-ink: #9F1239;
+  --bad-icon: #E11D48;
+  --bad-solid: #F43F5E;
+  --bad-btn: #F43F5E;
+
+  --info-bg: #F0F9FF;
+  --info-line: #BAE6FD;
+  --info-fg: #0369A1;
+  --info-icon: #0284C7;
+  --info-solid: #38BDF8;
+  --info-btn: #0EA5E9;
+
+  --violet-bg: #F5F3FF;
+  --violet-line: #DDD6FE;
+  --violet-fg: #6D28D9;
+  --violet-icon: #7C3AED;
+
+  /* ticks, handles, overlays */
+  --tick: rgba(30, 41, 59, 0.35);
+  --tick-strong: rgba(30, 41, 59, 0.50);
+  --grabber: rgba(30, 41, 59, 0.16);
+  --overlay: rgba(15, 23, 42, 0.38);
+
+  /* soft claymorphism elevation */
+  --shadow-card: 0 4px 16px -6px rgba(30, 41, 59, 0.08), 0 1px 3px rgba(30, 41, 59, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-float: 0 12px 28px -12px rgba(30, 41, 59, 0.18), 0 2px 6px rgba(30, 41, 59, 0.06);
+  --shadow-pop: 0 24px 56px -18px rgba(15, 23, 42, 0.28), 0 4px 12px rgba(15, 23, 42, 0.08);
 }
 
-/* Dark: a calm, cool-neutral scale with even steps between layers.
+/* ---------- 2. Dark Theme Tokens (Smoked Liquid Glass) ---------- */
 
-     page    #050608   backdrop, near-black
-     inset   #07080B   recessed wells inside cards (same idea as the light theme's grey blocks)
-     surface #0B0D11   cards, sidebar, dialogs
-     raised  #11141A   floating pills and chips
-     hover   #181C23   hover fill
-
-   Rules that keep it sleek:
-   - Text is never pure white. Headings #ECEEF3, body #B3B9C7, secondary #8991A4.
-   - Borders are quiet hairlines (#222731) that still separate cards from the page.
-   - One accent only: a soft indigo (#5E6AD2, white text passes AA). Indigo text on dark is a lighter tint.
-   - Status colours are low-alpha tints with a thin matching border and softened pastel text,
-     so green, amber, red and blue read calm and professional instead of neon.
-   - Cards get a 1px top highlight instead of a heavy drop shadow, which reads as polished glass. */
 :root.dark {
   color-scheme: dark;
 
-  --page: #050608;
-  --surface: #0B0D11;
-  --inset: #07080B;
-  --raised: #11141A;
-  --hover: #181C23;
+  --page: #000000;
+  --surface: #05070C;
+  --glass: rgba(10, 14, 24, 0.72);
+  --inset: #0C1018;
+  --raised: #0F141F;
+  --hover: #141A28;
 
-  --line: #1B1F27;
-  --line-soft: #12151B;
-  --line-strong: #292F3B;
-  --track: #1E232D;
+  --line: rgba(255, 255, 255, 0.10);
+  --line-soft: rgba(255, 255, 255, 0.06);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --track: rgba(255, 255, 255, 0.10);
+  --glass-rim: rgba(255, 255, 255, 0.18);
 
-  --ink: #E9EBF0;
-  --body: #A9AFBE;
-  --muted: #7F8799;
-  --faint: #656D80;
-  --dim: rgba(233, 235, 240, 0.22);
-  --dim2: rgba(233, 235, 240, 0.38);
+  --ink: #F4F6FA;
+  --body: #B8C0D0;
+  --muted: #7C8598;
+  --faint: #576072;
+  --dim: rgba(244, 246, 250, 0.22);
+  --dim2: rgba(244, 246, 250, 0.38);
 
-  --accent: #5E6AD2;       /* white text on this passes AA */
-  --accent-hover: #6F7BE0;
-  --accent-soft: #A8B1F5;  /* indigo text and icons on dark */
-  --accent-tint: rgba(94, 106, 210, 0.18);
-  --ring: #8792EE;
-  --brand-bg: rgba(94, 106, 210, 0.14);
-  --brand-band: rgba(94, 106, 210, 0.45);
-  --brand-line: rgba(122, 134, 235, 0.34);
-  --brand-ring: rgba(122, 134, 235, 0.55);
-  --brand-fg: #A8B1F5;
-  --brand-dot: #8792EE;
+  --accent: #2563EB;
+  --accent-hover: #3B82F6;
+  --accent-soft: #60A5FA;
+  --accent-ink: #60A5FA;
+  --accent-tint: rgba(37, 99, 235, 0.20);
+  --ring: #3B82F6;
+  --brand-bg: rgba(255, 255, 255, 0.11);
+  --brand-band: rgba(37, 99, 235, 0.42);
+  --brand-line: rgba(255, 255, 255, 0.18);
+  --brand-ring: rgba(96, 165, 250, 0.55);
+  --brand-fg: #FFFFFF;
+  --brand-dot: #60A5FA;
 
-  --ok-bg: rgba(46, 184, 134, 0.10);   --ok-line: rgba(46, 184, 134, 0.28);  --ok-fg: #6FD8AE;  --ok-ink: #A4E6CB;
-  --ok-icon: #6FD8AE;                  --ok-solid: #36CF9B;                  --ok-btn: #0E9A6E;
-  --warn-bg: rgba(222, 165, 55, 0.10); --warn-line: rgba(222, 165, 55, 0.28); --warn-fg: #E8C06C; --warn-ink: #EFD28F;
-  --warn-icon: #E8C06C;                --warn-solid: #EFB444;
-  --bad-bg: rgba(233, 98, 122, 0.11);  --bad-line: rgba(233, 98, 122, 0.30);  --bad-fg: #F2A3B1;
-  --bad-icon: #F2A3B1;                 --bad-solid: #EF7589;                  --bad-btn: #D9425C;
-  --info-bg: rgba(66, 160, 220, 0.10); --info-line: rgba(66, 160, 220, 0.28); --info-fg: #8CCBEF;
-  --info-icon: #8CCBEF;                --info-solid: #6BBDE8;                 --info-btn: #1D8CCD;
-  --violet-bg: rgba(140, 115, 230, 0.12); --violet-line: rgba(140, 115, 230, 0.30); --violet-fg: #C0B3F2; --violet-icon: #C0B3F2;
+  --ok-bg: rgba(16, 185, 129, 0.12);
+  --ok-line: rgba(52, 211, 153, 0.30);
+  --ok-fg: #6EE7B7;
+  --ok-ink: #A7F3D0;
+  --ok-icon: #34D399;
+  --ok-solid: #34D399;
+  --ok-btn: #059669;
 
-  --tick: rgba(236, 238, 243, 0.55);
-  --tick-strong: rgba(236, 238, 243, 0.65);
-  --grabber: rgba(236, 238, 243, 0.20);
-  --overlay: rgba(0, 0, 0, 0.74);
+  --warn-bg: rgba(245, 158, 11, 0.12);
+  --warn-line: rgba(251, 191, 36, 0.30);
+  --warn-fg: #FCD34D;
+  --warn-ink: #FDE68A;
+  --warn-icon: #FBBF24;
+  --warn-solid: #FBBF24;
 
-  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 1px 2px rgba(0, 0, 0, 0.5);
-  --shadow-float: 0 10px 28px -14px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.035);
-  --shadow-pop: 0 28px 64px -24px rgba(0, 0, 0, 1), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --bad-bg: rgba(244, 63, 94, 0.12);
+  --bad-line: rgba(251, 113, 133, 0.30);
+  --bad-fg: #FDA4AF;
+  --bad-ink: #FECDD3;
+  --bad-icon: #FB7185;
+  --bad-solid: #FB7185;
+  --bad-btn: #E11D48;
+
+  --info-bg: rgba(56, 189, 248, 0.12);
+  --info-line: rgba(56, 189, 248, 0.30);
+  --info-fg: #7DD3FC;
+  --info-icon: #38BDF8;
+  --info-solid: #38BDF8;
+  --info-btn: #0284C7;
+
+  --violet-bg: rgba(167, 139, 250, 0.14);
+  --violet-line: rgba(167, 139, 250, 0.30);
+  --violet-fg: #DDD6FE;
+  --violet-icon: #A78BFA;
+
+  --tick: rgba(244, 246, 250, 0.55);
+  --tick-strong: rgba(244, 246, 250, 0.65);
+  --grabber: rgba(244, 246, 250, 0.22);
+  --overlay: rgba(0, 0, 0, 0.76);
+
+  /* Smoked liquid glass shadows + specular top rim */
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 8px 28px -10px rgba(0, 0, 0, 0.85);
+  --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 34px -12px rgba(0, 0, 0, 0.92);
+  --shadow-pop: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 28px 64px -20px rgba(0, 0, 0, 1), 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
-/* Elevation helpers used by components (replace the old hard-coded rgba(27,31,51,...) shadows) */
+/* Elevation + Glass / Clay Utilities */
 .sh-card { box-shadow: var(--shadow-card); }
 .sh-float { box-shadow: var(--shadow-float); }
 .sh-pop { box-shadow: var(--shadow-pop); }
 
-/* Focus rings use an "offset" gap; in dark it must match the surface, not white */
+.oc-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+  border-radius: 1.375rem;
+}
+
+:root.dark .oc-card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.025) 100%), var(--surface);
+  border-color: rgba(255, 255, 255, 0.11);
+  border-top-color: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+.oc-glass {
+  background: var(--glass);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+}
+
+:root.dark .oc-glass {
+  background: rgba(14, 17, 26, 0.72);
+  border-color: rgba(255, 255, 255, 0.11);
+  border-top-color: rgba(255, 255, 255, 0.22);
+}
+
+/* Focus rings match theme surface */
 :root.dark *,
 :root.dark ::before,
 :root.dark ::after { --tw-ring-offset-color: var(--surface); }
 
-/* ---------- 2. Base ---------- */
+/* ---------- 3. Base ---------- */
 
 html {
   -webkit-text-size-adjust: 100%;
@@ -180,13 +245,20 @@ body {
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  /* smooth switch when the theme changes */
   transition: background-color 0.25s ease, color 0.25s ease;
+  overflow-x: hidden;
 }
 
-/* Dark only: a very faint indigo glow at the top of the page gives depth without any decoration */
+/* Subtle ambient depth */
+body:not(.dark-active) {
+  background-image: radial-gradient(960px 420px at 85% -80px, rgba(79, 70, 229, 0.055), transparent 70%),
+                    radial-gradient(720px 360px at 10% -60px, rgba(56, 189, 248, 0.045), transparent 65%);
+  background-repeat: no-repeat;
+}
+
 :root.dark body {
-  background-image: radial-gradient(1100px 480px at 50% -220px, rgba(94, 106, 210, 0.07), transparent 70%);
+  background-color: #000000;
+  background-image: radial-gradient(980px 420px at 50% -180px, rgba(37, 99, 235, 0.10), transparent 72%);
   background-repeat: no-repeat;
 }
 
@@ -194,30 +266,29 @@ body {
   background: var(--accent-tint);
   color: var(--ink);
 }
-:root.dark ::selection { background: rgba(94, 106, 210, 0.38); }
+:root.dark ::selection { background: rgba(37, 99, 235, 0.42); color: #ffffff; }
 
-/* Visible keyboard focus everywhere, even where a component forgot to add one */
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 :root.dark :focus-visible { outline-color: var(--accent-soft); }
 
-/* Thin, quiet scrollbars */
+/* Quiet scrollbars */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
 }
-*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
 *::-webkit-scrollbar-thumb {
   background: var(--line-strong);
   border-radius: 999px;
-  border: 3px solid transparent;
+  border: 2px solid transparent;
   background-clip: content-box;
 }
 *::-webkit-scrollbar-track { background: transparent; }
 
-/* Native controls follow the theme */
+/* Native controls */
 input, select, textarea, button { font: inherit; }
 input[type="date"]::-webkit-calendar-picker-indicator,
 input[type="time"]::-webkit-calendar-picker-indicator {
@@ -226,18 +297,16 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 }
 :root.dark input[type="date"]::-webkit-calendar-picker-indicator,
 :root.dark input[type="time"]::-webkit-calendar-picker-indicator {
-  filter: invert(0.8);
+  filter: invert(0.85);
 }
 :root.dark select option { background: var(--surface); color: var(--ink); }
 :root.dark ::placeholder { color: var(--faint); opacity: 1; }
 
-/* Native sliders and checkboxes pick up the accent */
 :root.dark input[type="range"],
 :root.dark input[type="checkbox"],
 :root.dark input[type="radio"],
 :root.dark .accent-indigo-600 { accent-color: var(--accent-hover); }
 
-/* Browser autofill should not flash yellow or white */
 input:-webkit-autofill,
 input:-webkit-autofill:hover,
 input:-webkit-autofill:focus {
@@ -246,13 +315,8 @@ input:-webkit-autofill:focus {
   transition: background-color 9999s ease-out 0s;
 }
 
-/* ---------- 3. Dark-mode fallback for hard-coded Tailwind colours ----------
-   The components in /home now use the tokens above directly. Files that still use raw Tailwind
-   colours (Ui.jsx, lib/attendance.js toneBox/toneText/toneDot, the polish stylesheet in Home.jsx)
-   are remapped here onto the SAME tokens, so every screen shares one palette.
-   Delete rules from here as those files move to tokens. */
+/* ---------- 4. Dark-mode fallback for hard-coded Tailwind colours ---------- */
 
-/* surfaces */
 .dark .bg-white { background-color: var(--surface); }
 .dark .bg-white\/90 { background-color: color-mix(in srgb, var(--surface) 90%, transparent); }
 .dark .bg-white\/85 { background-color: color-mix(in srgb, var(--surface) 85%, transparent); }
@@ -260,12 +324,13 @@ input:-webkit-autofill:focus {
 .dark .bg-white\/75 { background-color: color-mix(in srgb, var(--surface) 75%, transparent); }
 .dark .bg-white\/72 { background-color: color-mix(in srgb, var(--surface) 72%, transparent); }
 .dark .bg-white\/70 { background-color: color-mix(in srgb, var(--surface) 70%, transparent); }
-.dark .bg-\[\#F5F6FA\] { background-color: var(--inset); }
+.dark .bg-\[\#F5F6FA\],
+.dark .bg-\[\#F2F5FA\] { background-color: var(--inset); }
 .dark .bg-\[\#EEF0F6\] { background-color: var(--line-soft); }
 .dark .bg-\[\#E9ECF3\],
-.dark .bg-\[\#E4E7EF\] { background-color: var(--track); }
+.dark .bg-\[\#E4E7EF\],
+.dark .bg-\[\#E2E8F0\] { background-color: var(--track); }
 
-/* hover surfaces: lighten on hover in dark (the light theme darkens) */
 .dark .hover\:bg-white:hover,
 .dark .hover\:bg-\[\#F5F6FA\]:hover,
 .dark .hover\:bg-\[\#F5F6FA\]\/70:hover,
@@ -274,23 +339,25 @@ input:-webkit-autofill:focus {
 .dark .hover\:bg-\[color\:var\(--line-soft\)\]:hover { background-color: var(--hover); }
 .dark .hover\:brightness-95:hover { filter: brightness(1.2); }
 
-/* borders and dividers */
 .dark .border-\[\#E4E7EF\],
+.dark .border-\[\#E2E8F0\],
 .dark .\!border-\[\#E4E7EF\] { border-color: var(--line); }
 .dark .border-\[\#EEF0F6\] { border-color: var(--line-soft); }
 .dark .border-\[\#CBD0DE\] { border-color: var(--line-strong); }
 .dark .hover\:border-\[\#CBD0DE\]:hover { border-color: var(--line-strong); }
 .dark .divide-\[\#EEF0F6\] > :not([hidden]) ~ :not([hidden]) { border-color: var(--line-soft); }
 
-/* text */
-.dark .text-\[\#1B1F33\] { color: var(--ink); }
-.dark .text-\[\#444A63\] { color: var(--body); }
-.dark .text-\[\#636A82\] { color: var(--muted); }
-.dark .text-\[\#9AA0B5\] { color: var(--faint); }
+.dark .text-\[\#1B1F33\],
+.dark .text-\[\#1E293B\] { color: var(--ink); }
+.dark .text-\[\#444A63\],
+.dark .text-\[\#334155\] { color: var(--body); }
+.dark .text-\[\#636A82\],
+.dark .text-\[\#64748B\] { color: var(--muted); }
+.dark .text-\[\#9AA0B5\],
+.dark .text-\[\#94A3B8\] { color: var(--faint); }
 .dark .hover\:text-\[\#1B1F33\]:hover { color: var(--ink); }
 .dark .placeholder\:text-\[\#636A82\]\/70::placeholder { color: color-mix(in srgb, var(--muted) 70%, transparent); }
 
-/* dark-navy overlays, ticks, handles and disabled text become light-on-dark */
 .dark .bg-\[\#1B1F33\]\/30 { background-color: var(--overlay); }
 .dark .bg-\[\#1B1F33\]\/15 { background-color: var(--grabber); }
 .dark .bg-\[\#1B1F33\]\/35 { background-color: var(--tick); }
@@ -298,7 +365,7 @@ input:-webkit-autofill:focus {
 .dark .text-\[\#1B1F33\]\/25 { color: var(--dim); }
 .dark .text-\[\#1B1F33\]\/40 { color: var(--dim2); }
 
-/* indigo brand */
+/* brand accents */
 .dark .text-\[\#4F46E5\] { color: var(--accent-soft); }
 .dark .bg-indigo-50,
 .dark .bg-indigo-50\/60,
@@ -378,35 +445,35 @@ input:-webkit-autofill:focus {
 .dark .bg-sky-400,
 .dark .bg-sky-500 { background-color: var(--info-solid); }
 
-/* white-on-colour buttons: deeper fill so the white label stays readable */
 .dark .bg-emerald-500.text-white { background-color: var(--ok-btn); border-color: var(--ok-btn); }
 .dark .bg-rose-500.text-white,
 .dark .bg-rose-600.text-white { background-color: var(--bad-btn); border-color: var(--bad-btn); }
 .dark .bg-sky-500.text-white { background-color: var(--info-btn); border-color: var(--info-btn); }
 
-/* the primary indigo button keeps its white text; calmer fill on dark */
 .dark .bg-\[\#4F46E5\] { background-color: var(--accent); }
 .dark .hover\:bg-\[\#4338CA\]:hover { background-color: var(--accent-hover); }
 .dark .border-\[\#4F46E5\] { border-color: var(--accent); }
 
-/* inline SVG attributes need CSS to override them */
-.dark circle[stroke="#E9ECF3"] { stroke: var(--track); }
+/* SVG ring strokes */
+.dark circle[stroke="#E9ECF3"],
+.dark circle[stroke="#E2E8F0"] { stroke: var(--track); }
 .dark circle[stroke="#10B981"] { stroke: var(--ok-solid); }
 .dark circle[stroke="#F59E0B"] { stroke: var(--warn-solid); }
+.dark circle[stroke="#F43F5E"] { stroke: var(--bad-solid); }
 
-/* custom select arrow (Choice component) is a grey data-URI; swap for a light one */
+/* Select arrow swap */
 .dark select.appearance-none {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238991A4' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
 }
 
-/* ---------- 3b. Dark styling for the shared card and button classes ----------
-   .lq / .lg (cards), .lq-btn (frosted pills), .hm-btn / .hm-btn-primary (buttons) are defined in the
-   stylesheet inside Home.jsx. Only colours are overridden here, so sizes and spacing stay as they are.
-   The :root.dark prefix makes these win over that stylesheet. */
+/* Home shared classes dark adaptation */
 :root.dark .lq,
 :root.dark .lg {
-  background: var(--surface);
-  border-color: var(--line);
+  background: var(--glass);
+  border-color: rgba(255, 255, 255, 0.11);
+  border-top-color: rgba(255, 255, 255, 0.19);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
   box-shadow: var(--shadow-card);
   color: var(--ink);
 }
@@ -417,28 +484,23 @@ input:-webkit-autofill:focus {
   box-shadow: var(--shadow-float);
 }
 :root.dark .hm-btn {
-  background: var(--raised);
-  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.065);
+  border-color: rgba(255, 255, 255, 0.14);
   color: var(--ink);
 }
-:root.dark .hm-btn:hover { background: var(--hover); }
+:root.dark .hm-btn:hover { background: rgba(255, 255, 255, 0.11); }
 :root.dark .hm-btn.hm-btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: #F4F4F5;
+  border-color: #F4F4F5;
+  color: #111113;
 }
 :root.dark .hm-btn.hm-btn-primary:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background: #FFFFFF;
+  border-color: #FFFFFF;
 }
 
-/* ---------- 4. Optional helpers ---------- */
-
-/* Use on any element that should follow the theme without Tailwind classes */
 .surface { background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-card); }
 .inset   { background: var(--inset); }
-
-/* ---------- 5. Reduced motion ---------- */
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

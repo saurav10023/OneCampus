@@ -5,12 +5,10 @@ import ScrollToTop from "./ScrollToTop";
 import ProtectedRoute from "./components/ProtectedRoute";
 import ActiveSetupRoute from "./components/ActiveSetupRoute";
 
-// Immediate: Keep public landing & login fast
 import Home from "./pages/Home";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 
-// Lazy-loaded routes: loaded on-demand when visited
 const Onboarding = lazy(() => import("./pages/Onboarding"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Timetable = lazy(() => import("./pages/Timetable"));
@@ -24,11 +22,11 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 const Official = lazy(() => import("./pages/Official"));
 const Calendar = lazy(() => import("./pages/Calendar"));
 const AdminUsers = lazy(() => import("./pages/AdminUsers"));
+const Support = lazy(() => import("./pages/Support"));
 
-// Lightweight fallback spinner while lazy route loads
 const RouteFallback = () => (
   <div className="flex items-center justify-center min-h-[50vh]">
-    <div className="w-7 h-7 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+    <div className="w-7 h-7 border-[3px] border-[color:var(--accent-soft)] border-t-transparent rounded-full animate-spin" />
   </div>
 );
 
@@ -42,6 +40,7 @@ const App = () => (
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/support" element={<Support />} />
 
           {/* logged in */}
           <Route element={<ProtectedRoute />}>

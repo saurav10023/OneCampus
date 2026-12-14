@@ -5,6 +5,7 @@ import { isWithdrawn } from "../lib/prompt";
 import { Alert } from "./Ui";
 import { FormModal } from "./FormKit";
 import DraftSections from "./DraftSections";
+import ImportPickStep from "./ImportPickStep";
 import { ocr, parseTimetable, parseHolidays } from "../lib/imageImport";
 
 const MAX_SCHEDULE_SUBJECTS = 20; // same as the backend constant
@@ -223,24 +224,16 @@ const ImportFromImages = ({ open, onClose, schedule, scheduleId, onDone }) => {
       error={error}
     >
       {!draft ? (
-        <>
-          <label className="block text-[13px] font-medium text-[color:var(--body)]">
-            Class timetable image
-            <input type="file" accept="image/*" onChange={pick(setTtFile)} className={fileCls} />
-          </label>
-          <label className="block text-[13px] font-medium text-[color:var(--body)]">
-            Academic holiday list image
-            <input type="file" accept="image/*" onChange={pick(setHolFile)} className={fileCls} />
-          </label>
-          {busy && (
-            <Alert type="info">
-              <span className="tabular-nums">{status}… {Math.round(progress * 100)}%</span>
-            </Alert>
-          )}
-          <Alert type="info">
-            Nothing is saved yet. The text is read on your device, then you check and fix it on the next screen. A straight, sharp image (JPG, PNG or WebP) with visible day names and time slots works best.
-          </Alert>
-        </>
+        <ImportPickStep
+          ttFile={ttFile}
+          holFile={holFile}
+          onPickTt={pick(setTtFile)}
+          onPickHol={pick(setHolFile)}
+          busy={busy}
+          status={status}
+          progress={progress}
+          subtitle="Nothing is saved yet. The image is read on your device, then you review it on the next screen."
+        />
       ) : (
         <>
           {notes.map((n) => (
