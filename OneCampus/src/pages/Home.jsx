@@ -32,7 +32,10 @@ const DayIcon = ({ size = 14 }) => {
 };
 
 const LiveDashboard = ({ vm, ...rest }) => {
-  const remaining = useRemainingClasses(vm.setup);
+  const remaining = useRemainingClasses(vm.setup, {
+    subjects: vm.att?.subjects,
+    enabled: Boolean(vm.setup?._id && !vm.demo),
+  });
   return <DashboardView vm={vm} remaining={remaining} {...rest} />;
 };
 
@@ -56,8 +59,9 @@ const LiveHome = ({ user }) => {
   const brand = colors.accent || '#3B82F6';
 
   const { reload } = live;
+  const forceReload = useCallback(() => reload({ force: true }), [reload]);
   useFocusEffect(useCallback(() => { reload(); }, [reload]));
-  usePullToRefresh(reload);
+  usePullToRefresh(forceReload);
 
   if (live.noSetup) {
     return <Navigate to={live.redirectTo || (live.hasSetups ? '/setups' : '/onboarding/setup')} replace />;
@@ -79,7 +83,7 @@ const LiveHome = ({ user }) => {
             </View>
             <Text style={[s.greet, { color: colors.ink }]} numberOfLines={1}>{greeting()}, {first}</Text>
           </View>
-          <Pressable onPress={reload} hitSlop={4} accessibilityRole="button" accessibilityLabel="Refresh"
+          <Pressable onPress={forceReload} hitSlop={4} accessibilityRole="button" accessibilityLabel="Refresh"
             style={({ pressed }) => [s.iconBtn, surface(colors, dark, pressed)]}>
             <RefreshCw size={17} color={colors.ink} />
           </Pressable>
@@ -121,7 +125,7 @@ const LiveHome = ({ user }) => {
                 </Text>
               </View>
             </View>
-            <Pressable onPress={live.reload} accessibilityRole="button" accessibilityLabel="Try again"
+            <Pressable onPress={forceReload} accessibilityRole="button" accessibilityLabel="Try again"
               style={({ pressed }) => [s.retry, surface(colors, dark, pressed)]}>
               <RefreshCw size={14} color={colors.ink} />
               <Text style={[s.setupText, { color: colors.ink }]}>Try again</Text>

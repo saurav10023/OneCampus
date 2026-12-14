@@ -13,7 +13,8 @@ import {
   Clock,
   X,
 } from 'lucide-react-native';
-import { asList, attendanceApi, errMsg, occurrencesApi } from '@/api/endpoints';
+import { asList, attendanceApi, errMsg, getCachedSetupOverview, occurrencesApi } from '@/api/endpoints';
+import { getCached, scheduleIdle, setCached } from '@/lib/appCache';
 import { Link, useNavigate, useOutletContext } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import {
@@ -206,8 +207,9 @@ const buildInfo = (occ) => {
 };
 
 const useDay = (setupId, date, enabled = true) => {
-  const [day, setDay] = useState(null);
-  const [loading, setLoading] = useState(enabled);
+  const cacheKey = !date ? `setup:${setupId}:today` : null;
+  const [day, setDay] = useState(() => (cacheKey && enabled ? getCached(cacheKey, 120000)?.value || null : null));
+  const [loading, setLoading] = useState(() => (cacheKey && enabled ? !getCached(cacheKey, 120000)?.value : enabled));
   const [error, setError] = useState('');
   const seq = useRef(0);
 
@@ -217,6 +219,7 @@ const useDay = (setupId, date, enabled = true) => {
     try {
       const d = await occurrencesApi.today(setupId, date || undefined);
       if (mine !== seq.current) return;
+      if (cacheKey) setCached(cacheKey, d);
       setDay(d);
       setError('');
     } catch (e) {
@@ -226,13 +229,13 @@ const useDay = (setupId, date, enabled = true) => {
     } finally {
       if (mine === seq.current) setLoading(false);
     }
-  }, [setupId, date, enabled]);
+  }, [setupId, date, enabled, cacheKey]);
 
   useEffect(() => {
     if (!enabled) return;
-    setLoading(true);
+    setLoading((prev) => (cacheKey && getCached(cacheKey, 120000)?.value ? false : prev || true));
     load();
-  }, [load, enabled]);
+  }, [load, enabled, cacheKey]);
 
   const patchStatus = useCallback((occId, status) => {
     setDay((prev) =>
@@ -759,8 +762,9 @@ const Dashboard = () => {
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
 
-  const [overall, setOverall] = useState(null);
-  const [subjectRows, setSubjectRows] = useState([]);
+  const cachedOv = getCachedSetupOverview(setupId, false, 300000);
+  const [overall, setOverall] = useState(() => (cachedOv ? overallOf(cachedOv) : null));
+  const [subjectRows, setSubjectRows] = useState(() => (cachedOv ? rowsOf(cachedOv).map(readRow) : []));
   const [busyId, setBusyId] = useState(null);
   const [bulkBusy, setBulkBusy] = useState(null);
   const [backlogDays, setBacklogDays] = useState([]);
@@ -777,7 +781,7 @@ const Dashboard = () => {
   const tomorrow = useDay(setupId, tomorrowStr, Boolean(tomorrowStr));
   const detail = useDay(setupId, selected, Boolean(selected));
   const strip = useStrip(setupId, winStart);
-  const remaining = useRemainingClasses(setup);
+  const remaining = useRemainingClasses(setup, { subjects: subjectRows, enabled: overall !== null });
 
   const loadOverall = useCallback(async () => {
     try {
@@ -789,8 +793,14 @@ const Dashboard = () => {
     }
   }, [setupId]);
 
-  const loadBacklog = useCallback(async () => {
+  const loadBacklog = useCallback(async ({ force = false } = {}) => {
     if (!todayStr) return;
+    const bKey = `setup:${setupId}:backlog:${todayStr}`;
+    const cached = !force ? getCached(bKey, 60000)?.value : null;
+    if (cached) {
+      setBacklogDays(cached);
+      return;
+    }
     try {
       const res = await occurrencesApi.range(setupId, {
         from: shift(todayStr, -7),
@@ -805,11 +815,11 @@ const Dashboard = () => {
         if (!byDate[d]) byDate[d] = [];
         byDate[d].push(c);
       }
-      setBacklogDays(
-        Object.keys(byDate)
-          .sort((a, b) => b.localeCompare(a))
-          .map((date) => ({ date, classes: byDate[date] }))
-      );
+      const next = Object.keys(byDate)
+        .sort((a, b) => b.localeCompare(a))
+        .map((date) => ({ date, classes: byDate[date] }));
+      setCached(bKey, next);
+      setBacklogDays(next);
     } catch {
       /* keep previous */
     }
@@ -820,8 +830,11 @@ const Dashboard = () => {
   }, [loadOverall]);
 
   useEffect(() => {
-    loadBacklog();
-  }, [loadBacklog]);
+    if (!todayStr) return undefined;
+    return scheduleIdle(() => {
+      loadBacklog();
+    });
+  }, [loadBacklog, todayStr]);
 
   useEffect(() => {
     if (todayStr && !winStart) setWinStart(todayStr);
@@ -883,48 +896,70 @@ const Dashboard = () => {
   );
 
   usePullToRefresh(async () => {
-    await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall(), loadBacklog()]);
+    await Promise.all([
+      today.reload(),
+      tomorrow.reload(),
+      detail.reload(),
+      strip.reload(),
+      loadOverall(),
+      loadBacklog({ force: true }),
+    ]);
   });
 
-  const patchCounts = useCallback((c, dAtt, dHeld) => {
-    if (!dAtt && !dHeld) return;
+  const patchCounts = useCallback((c, dAtt, dHeld, dLeft = 0) => {
+    if (!dAtt && !dHeld && !dLeft) return;
     const cid = classKey(c);
-    setOverall((o) => shiftCounts(o, dAtt, dHeld));
+    setOverall((o) => shiftCounts(o, dAtt, dHeld, dLeft));
     setSubjectRows((list) =>
       list.map((r) => {
         const match =
           (cid && rowKey(r) === cid) ||
           (r.code && c.subject?.code && r.code === c.subject.code) ||
           (r.name && c.subject?.name && r.name === c.subject.name);
-        return match ? shiftCounts(r, dAtt, dHeld) : r;
+        return match ? shiftCounts(r, dAtt, dHeld, dLeft) : r;
       })
     );
   }, []);
+
+  const refreshAfterMark = useCallback(
+    async ({ occDate = '', includeOverride = false } = {}) => {
+      const jobs = [loadOverall()];
+      if (!occDate || !todayStr || occDate === todayStr) jobs.push(today.reload());
+      if (tomorrowStr && occDate === tomorrowStr) jobs.push(tomorrow.reload());
+      if (selected && (!occDate || occDate === selected)) jobs.push(detail.reload());
+      if (includeOverride) jobs.push(strip.reload());
+      if (occDate && todayStr && occDate < todayStr) jobs.push(loadBacklog({ force: true }));
+      await Promise.all(jobs);
+    },
+    [loadOverall, loadBacklog, today, tomorrow, detail, strip, todayStr, tomorrowStr, selected]
+  );
 
   const applyMark = async (c, status, override = false) => {
     const occId = occIdOf(c);
     if (!occId) return;
     const prevStatus = c.status || 'pending';
     const nextStatus = !c.lock && prevStatus === status ? 'pending' : status;
-    const { dAtt, dHeld } = statusDelta(prevStatus, nextStatus, c.attendanceUnits || 1);
+    const { dAtt, dHeld, dLeft: rawDLeft } = statusDelta(prevStatus, nextStatus, c.attendanceUnits || 1);
+    const occDate = ymd(c.date);
+    const dLeft = !todayStr || !occDate || occDate >= todayStr ? rawDLeft : 0;
 
     setBusyId(occId);
     setMarkError('');
     today.patchStatus(occId, nextStatus);
     tomorrow.patchStatus(occId, nextStatus);
     detail.patchStatus(occId, nextStatus);
-    patchCounts(c, dAtt, dHeld);
+    patchCounts(c, dAtt, dHeld, dLeft);
     setInspect((cur) => (cur && occIdOf(cur.c) === occId ? { ...cur, c: { ...cur.c, status: nextStatus } } : cur));
 
     try {
       if (nextStatus === 'pending') await occurrencesApi.clear(setupId, occId);
       else await occurrencesApi.mark(setupId, occId, nextStatus, override);
-      await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall(), loadBacklog()]);
+      await refreshAfterMark({ occDate, includeOverride: override });
     } catch (e) {
       today.patchStatus(occId, prevStatus);
       tomorrow.patchStatus(occId, prevStatus);
       detail.patchStatus(occId, prevStatus);
-      patchCounts(c, -dAtt, -dHeld);
+      patchCounts(c, -dAtt, -dHeld, -dLeft);
       setInspect((cur) => (cur && occIdOf(cur.c) === occId ? { ...cur, c: { ...cur.c, status: prevStatus } } : cur));
       setMarkError(errMsg(e, "We couldn't save your attendance. Please try again."));
     } finally {
@@ -942,7 +977,7 @@ const Dashboard = () => {
     setMarkError('');
     try {
       await occurrencesApi.bulkMark(setupId, { occurrenceIds: pendingIds, status });
-      await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall(), loadBacklog()]);
+      await refreshAfterMark({ occDate: todayStr || '' });
     } catch (e) {
       setMarkError(errMsg(e, "We couldn't update today's classes. Please try again."));
     } finally {

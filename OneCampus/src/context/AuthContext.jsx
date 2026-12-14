@@ -1,5 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import {
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import API, {
   loginUser,
   logoutUser,
   fetchCurrentUser,
@@ -9,6 +9,8 @@ import {
   hydrateSession,
   onSessionExpired,
 } from '@/api/axios';
+import { hydrateActiveSetup, resolveActiveSetup } from '@/api/endpoints';
+import { hydrateCached } from '@/lib/appCache';
 
 export const AuthContext = createContext(null);
 
@@ -46,9 +48,15 @@ export const AuthProvider = ({ children }) => {
       const cached = getStoredUser();
       if (cached) {
         setUser(cached);
+        hydrateActiveSetup().catch(() => {});
+        hydrateCached('home:vm').catch(() => {});
         refreshUser();
+        resolveActiveSetup().catch(() => {});
       } else {
         setLoading(false);
+        if (!process.env.JEST_WORKER_ID) {
+          API.get('/health').catch(() => {});
+        }
       }
     })();
 
@@ -59,7 +67,7 @@ export const AuthProvider = ({ children }) => {
     };
   }, [refreshUser, clearUser]);
 
-  const login = async (credentials) => {
+  const login = useCallback(async (credentials) => {
     const { user: loggedIn, accountRestored } = await loginUser(credentials);
     setLastLoginRestored(accountRestored);
 
@@ -81,11 +89,11 @@ export const AuthProvider = ({ children }) => {
       setUser(loggedIn);
       return loggedIn;
     }
-  };
+  }, []);
 
-  const register = async (payload) => registerUser(payload);
+  const register = useCallback(async (payload) => registerUser(payload), []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       await logoutUser();
     } catch (error) {
@@ -93,25 +101,24 @@ export const AuthProvider = ({ children }) => {
     } finally {
       clearUser();
     }
-  };
+  }, [clearUser]);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isAuthenticated: Boolean(user),
-        login,
-        lastLoginRestored,
-        register,
-        logout,
-        setUser,
-        refreshUser,
-        loading,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({
+      user,
+      isAuthenticated: Boolean(user),
+      login,
+      lastLoginRestored,
+      register,
+      logout,
+      setUser,
+      refreshUser,
+      loading,
+    }),
+    [user, login, lastLoginRestored, register, logout, refreshUser, loading]
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = () => {

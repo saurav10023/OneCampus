@@ -108,7 +108,7 @@ describe('Login and Dashboard flow', () => {
     }
 
     const inputs = tree.root.findAll((n) => typeof n.props?.onChangeText === 'function');
-    const idInput = inputs.find((i) => i.props.placeholder === 'yourname or 10-digit mobile');
+    const idInput = inputs.find((i) => i.props.placeholder === 'Username or 10-digit mobile');
     const pwInput = inputs.find((i) => i.props.placeholder === 'Enter your password');
     expect(idInput).toBeTruthy();
     expect(pwInput).toBeTruthy();
@@ -285,7 +285,7 @@ describe('Login and Dashboard flow', () => {
     }
 
     const inputs = tree.root.findAll((n) => typeof n.props?.onChangeText === 'function');
-    const idInput = inputs.find((i) => i.props.placeholder === 'yourname or 10-digit mobile');
+    const idInput = inputs.find((i) => i.props.placeholder === 'Username or 10-digit mobile');
     const pwInput = inputs.find((i) => i.props.placeholder === 'Enter your password');
 
     await act(async () => {
@@ -309,12 +309,21 @@ describe('Login and Dashboard flow', () => {
       });
     }
 
+    const detailsToggle = tree.root
+      .findAll((n) => typeof n.props?.onPress === 'function' && n.props?.accessibilityRole === 'button')
+      .find((n) => n.findAll((x) => x.children?.some?.((c) => typeof c === 'string' && c.includes('Show error details'))).length > 0);
+    expect(detailsToggle).toBeTruthy();
+
+    await act(async () => {
+      detailsToggle.props.onPress();
+    });
+
     const allTexts = tree.root
       .findAll((n) => Array.isArray(n.children))
       .map((n) => n.children.filter((c) => typeof c === 'string').join(''))
       .join('\n');
 
-    expect(allTexts).toContain('Exact error details');
+    expect(allTexts).toContain('Hide error details');
     expect(allTexts).toContain('ERR_NETWORK');
     expect(allTexts).toContain('POST http://10.0.2.2:8888/api/v1/users/login');
     expect(allTexts).toContain('Failed to connect to /10.0.2.2:8888');
@@ -385,7 +394,7 @@ describe('Login and Dashboard flow', () => {
     }
 
     const inputs = tree.root.findAll((n) => typeof n.props?.onChangeText === 'function');
-    const idInput = inputs.find((i) => i.props.placeholder === 'yourname or 10-digit mobile');
+    const idInput = inputs.find((i) => i.props.placeholder === 'Username or 10-digit mobile');
     const pwInput = inputs.find((i) => i.props.placeholder === 'Enter your password');
     await act(async () => {
       idInput.props.onChangeText('saurav');
@@ -499,7 +508,7 @@ describe('Login and Dashboard flow', () => {
     }
 
     const inputs = tree.root.findAll((n) => typeof n.props?.onChangeText === 'function');
-    const idInput = inputs.find((i) => i.props.placeholder === 'yourname or 10-digit mobile');
+    const idInput = inputs.find((i) => i.props.placeholder === 'Username or 10-digit mobile');
     const pwInput = inputs.find((i) => i.props.placeholder === 'Enter your password');
     await act(async () => {
       idInput.props.onChangeText('saurav');

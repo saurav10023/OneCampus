@@ -7,7 +7,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useNavigate } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
-import { setupsApi, errMsg } from '@/api/endpoints';
+import { getCachedSetupsList, setupsApi, errMsg } from '@/api/endpoints';
 import { getTonePalette } from '@/lib/attendance';
 import { Alert, PageHeader, PageSpinner, fmtDate } from '@/components/Ui';
 import OfficialConnectPrompt from '@/components/OfficialConnectPrompt';
@@ -15,6 +15,8 @@ import { ConfirmDialog, FadeIn, Flash, SemesterBar, SkeletonCards, useFlash } fr
 import { useThemeTokens } from '@/styles/darkTheme';
 
 const NEW_SETUP_PATH = '/onboarding/setup';
+const SETUPS_CACHE_TTL_MS = 300000;
+const SETUPS_FOCUS_FRESH_MS = 45000;
 
 /* ---------- glass helpers ---------- */
 
@@ -158,7 +160,7 @@ const CurrentSetup = ({ setup, busy, palette, onToday, onManage, onArchive }) =>
 
 /* ---------- any other semester: tap the title to open it ---------- */
 
-const SetupCard = ({ setup, busy, palette, onOpen, onActivate, onArchive }) => {
+const SetupCard = React.memo(function SetupCard({ setup, busy, palette, onOpen, onActivate, onArchive }) {
   const { colors, dark } = useThemeTokens();
   const archived = setup.status === 'archived';
   const edge = archived ? colors.muted : dark ? 'rgba(255,255,255,0.45)' : colors.accent;
@@ -168,7 +170,7 @@ const SetupCard = ({ setup, busy, palette, onOpen, onActivate, onArchive }) => {
     <View style={[styles.setupCard, surface(colors, dark)]}>
       <View style={[styles.edge, { backgroundColor: edge }]} />
       <Pressable
-        onPress={onOpen}
+        onPress={() => onOpen(setup)}
         accessibilityRole="button"
         accessibilityLabel={`Open ${setup.name}`}
         style={({ pressed }) => [styles.setupTrigger, pressed && { opacity: 0.7 }]}
@@ -190,15 +192,15 @@ const SetupCard = ({ setup, busy, palette, onOpen, onActivate, onArchive }) => {
         {!archived ? (
           <View style={styles.actions}>
             <Btn icon={CheckCircle2} iconColor={colors.okSolid} label={busy ? 'Saving…' : 'Make current'}
-              disabled={busy} onPress={onActivate} />
+              disabled={busy} onPress={() => onActivate(setup)} />
             <View style={styles.flex1} />
-            <ArchiveBtn name={setup.name} disabled={busy} onPress={onArchive} />
+            <ArchiveBtn name={setup.name} disabled={busy} onPress={() => onArchive(setup)} />
           </View>
         ) : null}
       </View>
     </View>
   );
-};
+});
 
 /* ---------- first-time and empty states ---------- */
 
@@ -269,27 +271,39 @@ const Setups = () => {
   const { colors, dark } = useThemeTokens();
   const palette = useMemo(() => getTonePalette(colors), [colors]);
 
-  const [all, setAll] = useState([]);
+  const [all, setAll] = useState(() => getCachedSetupsList('', SETUPS_CACHE_TTL_MS) || []);
   const [filter, setFilter] = useState('all');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedSetupsList('', SETUPS_CACHE_TTL_MS));
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
   const [flashMsg, flash] = useFlash();
   const [toArchive, setToArchive] = useState(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ force = false } = {}) => {
+    const fresh = !force ? getCachedSetupsList('', SETUPS_FOCUS_FRESH_MS) : null;
+    if (fresh) {
+      setAll(fresh);
+      setLoading(false);
+      setError('');
+      return;
+    }
+    const cached = getCachedSetupsList('', SETUPS_CACHE_TTL_MS);
+    if (cached) {
+      setAll(cached);
+      setLoading(false);
+    }
     setError('');
     try {
       setAll(await setupsApi.list());
     } catch (e) {
-      setError(errMsg(e, 'Could not load setups'));
+      if (!cached) setError(errMsg(e, 'Could not load setups'));
     } finally {
       setLoading(false);
     }
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
-  usePullToRefresh(() => Promise.all([load(), refreshUser?.()]));
+  usePullToRefresh(() => Promise.all([load({ force: true }), refreshUser?.()]));
 
   const current = useMemo(
     () => all.find((s) => s._id === user?.activeSetupId && s.status !== 'archived'),
@@ -305,21 +319,25 @@ const Setups = () => {
     .filter((s) => filter === 'all' || (filter === 'archived') === (s.status === 'archived'))
     .filter((s) => !(showHero && s._id === current._id));
 
-  const act = async (id, fn, failText, okText) => {
+  const act = useCallback(async (id, fn, failText, okText) => {
     setBusyId(id);
     setError('');
     try {
       await fn(id);
-      await Promise.all([load(), refreshUser?.()]);
+      await Promise.all([load({ force: true }), refreshUser?.()]);
       if (okText) flash(okText);
     } catch (e) {
       setError(errMsg(e, failText));
     } finally {
       setBusyId(null);
     }
-  };
+  }, [flash, load, refreshUser]);
 
-  const activate = (s) => act(s._id, setupsApi.activate, 'Could not activate', `"${s.name}" is now your current setup`);
+  const openSetup = useCallback((s) => navigate(`/setups/${s._id}`), [navigate]);
+  const activate = useCallback(
+    (s) => act(s._id, setupsApi.activate, 'Could not activate', `"${s.name}" is now your current setup`),
+    [act]
+  );
 
   const confirmArchive = async () => {
     const s = toArchive;
@@ -354,7 +372,7 @@ const Setups = () => {
             <OfficialConnectPrompt
               setup={current}
               onConnected={async () => {
-                await Promise.all([load(), refreshUser?.()]);
+                await Promise.all([load({ force: true }), refreshUser?.()]);
                 flash('Connected to official schedule');
               }}
             />
@@ -385,8 +403,14 @@ const Setups = () => {
             {filters.map(({ k, l }) => {
               const on = filter === k;
               return (
-                <Pressable key={k} onPress={() => setFilter(k)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-                  style={[styles.segBtn, on && { backgroundColor: dark ? SOLID : colors.accent }]}>
+                <Pressable
+                  key={k}
+                  onPress={() => setFilter(k)}
+                  accessibilityRole="tab"
+                  accessibilityLabel={l}
+                  accessibilityState={{ selected: on }}
+                  style={[styles.segBtn, on && { backgroundColor: dark ? SOLID : colors.accent }]}
+                >
                   <Text style={[styles.btnText, { color: on ? (dark ? ON_SOLID : '#FFFFFF') : colors.body }]}>{l}</Text>
                 </Pressable>
               );
@@ -406,9 +430,9 @@ const Setups = () => {
                     setup={s}
                     busy={busyId === s._id}
                     palette={palette}
-                    onOpen={() => navigate(`/setups/${s._id}`)}
-                    onActivate={() => activate(s)}
-                    onArchive={() => setToArchive(s)}
+                    onOpen={openSetup}
+                    onActivate={activate}
+                    onArchive={setToArchive}
                   />
                 </FadeIn>
               ))}

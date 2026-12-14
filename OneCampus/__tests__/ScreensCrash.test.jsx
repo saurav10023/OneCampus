@@ -227,7 +227,7 @@ const loginAndGo = async () => {
   await flush();
 
   const inputs = tree.root.findAll((n) => typeof n.props?.onChangeText === 'function');
-  const idInput = inputs.find((i) => i.props.placeholder === 'yourname or 10-digit mobile');
+  const idInput = inputs.find((i) => i.props.placeholder === 'Username or 10-digit mobile');
   const pwInput = inputs.find((i) => i.props.placeholder === 'Enter your password');
   await act(async () => {
     idInput.props.onChangeText('saurav');
@@ -319,11 +319,12 @@ describe('Full app screen & modal stability checks', () => {
       await flush(4);
     };
 
-    const avatarBtn = tree.root.findAll((n) => n.props?.to === '/profile');
+    const avatarBtn = tree.root.findAll(
+      (n) => n.props?.accessibilityLabel === 'Your account' && typeof n.props?.onPress === 'function'
+    );
     expect(avatarBtn.length).toBeGreaterThan(0);
     await act(async () => {
-      const p = avatarBtn[0].find((n) => typeof n.props?.onPress === 'function');
-      p.props.onPress({ preventDefault: () => {} });
+      avatarBtn[0].props.onPress();
     });
     await flush(8);
 
@@ -440,7 +441,7 @@ describe('Full app screen & modal stability checks', () => {
     await flush(4);
 
     const text = JSON.stringify(tree.toJSON());
-    expect(text).toContain('BITATTEND LIVE');
+    expect(text).toContain('Syncing timetable, attendance and CR updates…');
     expect(text).toContain('Restoring your BitAttend session');
     expect(text).toContain('Loading BitAttend');
     expect(text).toContain('Loading setups');
@@ -840,7 +841,7 @@ describe('Full app screen & modal stability checks', () => {
       .join('\n');
     expect(textNodes).toContain('Must attend');
     expect(textNodes).toContain('Can skip');
-    expect(textNodes).toContain("Don't count");
+    expect(textNodes).toContain('Exclude');
 
     // Tap "Mark Algorithms Don't count" -> optimistic status + patch with occ1
     const markBtn = dashTree.root.findAll((n) => n.props?.accessibilityLabel?.startsWith?.("Mark Algorithms Don't count"));
@@ -890,9 +891,8 @@ describe('Full app screen & modal stability checks', () => {
 
       const initialJson = JSON.stringify(splashTree.toJSON());
       expect(initialJson).toContain('BitAttend');
-      expect(initialJson).toContain('CAMPUS COMPANION');
-      expect(initialJson).toContain('On track');
-      expect(initialJson).toContain('Restoring your BitAttend workspace');
+      expect(initialJson).toContain('Classes, attendance and CR updates');
+      expect(initialJson).toContain('Restoring your session');
 
       await act(async () => {
         splashTree.update(
@@ -907,7 +907,7 @@ describe('Full app screen & modal stability checks', () => {
         await new Promise((resolve) => setTimeout(resolve, 110));
       });
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 600));
+        await new Promise((resolve) => setTimeout(resolve, 900));
       });
 
       expect(onFinish).toHaveBeenCalledTimes(1);

@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { errMsg, occurrencesApi } from '@/api/endpoints';
+import { dedupeInflight, getCached, setCached } from '@/lib/appCache';
 
 const DAY = 86400000;
+const REMAINING_TTL_MS = 60000;
 const iso = (d) => d.toISOString().slice(0, 10);
 
 const todayIn = (tz) => {
@@ -27,51 +29,101 @@ const subjectIdOf = (o) => {
   return id == null ? null : String(typeof id === 'object' ? id._id ?? id.id : id);
 };
 
-export const useRemainingClasses = (setup) => {
-  const [state, setState] = useState({ status: 'loading', bySubject: {}, total: 0, message: '' });
+/** Derives remaining upcoming units directly from backend attendance subjects when `projection.upcomingUnits` (`left`) is present. */
+export const deriveRemainingFromSubjects = (subjects) => {
+  if (!Array.isArray(subjects) || subjects.length === 0) return null;
+  const bySubject = {};
+  let total = 0;
+  let hasUpcoming = false;
+  for (const s of subjects) {
+    const left = s?.left ?? s?.upcomingUnits ?? s?.projection?.upcomingUnits;
+    if (left == null || left === '' || !Number.isFinite(Number(left))) continue;
+    hasUpcoming = true;
+    const units = Number(left);
+    const sid = s?.id ?? s?._id ?? (typeof s?.subject === 'object' ? s.subject.id ?? s.subject._id : s?.subject);
+    if (sid != null) bySubject[String(sid)] = units;
+    total += units;
+  }
+  return hasUpcoming ? { bySubject, total } : null;
+};
+
+const cacheKeyFor = (setup) => {
+  if (!setup?._id || !setup?.startDate || !setup?.endDate) return null;
+  const startDateObj = new Date(setup.startDate);
+  const endDateObj = new Date(setup.endDate);
+  if (Number.isNaN(startDateObj.getTime()) || Number.isNaN(endDateObj.getTime())) return null;
+  const today = todayIn(setup.timezone);
+  const start = iso(startDateObj);
+  const end = iso(endDateObj);
+  const from = today > start ? today : start;
+  return { key: `setup:${setup._id}:remaining:${from}:${end}`, from, end };
+};
+
+export const useRemainingClasses = (setup, { subjects = null, enabled = true } = {}) => {
+  const setupId = setup?._id;
+  const startDate = setup?.startDate;
+  const endDate = setup?.endDate;
+  const timezone = setup?.timezone;
+
+  const derived = useMemo(() => deriveRemainingFromSubjects(subjects), [subjects]);
+
+  const [state, setState] = useState(() => {
+    const info = cacheKeyFor({ _id: setupId, startDate, endDate, timezone });
+    const cached = info ? getCached(info.key, REMAINING_TTL_MS)?.value : null;
+    if (cached) return { status: 'ready', bySubject: cached.bySubject, total: cached.total, message: '' };
+    return { status: 'loading', bySubject: {}, total: 0, message: '' };
+  });
 
   useEffect(() => {
-    if (!setup?._id || !setup?.startDate || !setup?.endDate) {
+    if (derived || !enabled) return undefined;
+
+    const info = cacheKeyFor({ _id: setupId, startDate, endDate, timezone });
+    if (!info) {
       setState({ status: 'ready', bySubject: {}, total: 0, message: '' });
-      return;
+      return undefined;
     }
 
-    const startDateObj = new Date(setup.startDate);
-    const endDateObj = new Date(setup.endDate);
-    if (Number.isNaN(startDateObj.getTime()) || Number.isNaN(endDateObj.getTime())) {
-      setState({ status: 'ready', bySubject: {}, total: 0, message: '' });
-      return;
+    const cached = getCached(info.key, REMAINING_TTL_MS)?.value;
+    if (cached) {
+      setState({ status: 'ready', bySubject: cached.bySubject, total: cached.total, message: '' });
+      return undefined;
     }
 
     let dead = false;
-    setState((s) => ({ ...s, status: 'loading' }));
+    setState((s) => (s.status === 'ready' ? s : { ...s, status: 'loading' }));
 
     (async () => {
       try {
-        const today = todayIn(setup.timezone);
-        const start = iso(startDateObj);
-        const end = iso(endDateObj);
-        const from = today > start ? today : start;
-        const bySubject = {};
-        let total = 0;
+        const result = await dedupeInflight(`${info.key}:req`, async () => {
+          const bySubject = {};
+          let total = 0;
 
-        if (from <= end) {
-          let cursor = new Date(`${from}T00:00:00Z`);
-          const last = new Date(`${end}T00:00:00Z`);
-          while (cursor <= last) {
-            const chunkEnd = new Date(Math.min(cursor.getTime() + 89 * DAY, last.getTime()));
-            const res = await occurrencesApi.range(setup._id, { from: iso(cursor), to: iso(chunkEnd) });
-            for (const o of listOf(res)) {
-              if (o.status !== 'pending') continue;
-              const units = Number(o.attendanceUnits) || 1;
-              total += units;
-              const id = subjectIdOf(o);
-              if (id) bySubject[id] = (bySubject[id] || 0) + units;
+          if (info.from <= info.end) {
+            const chunks = [];
+            let cursor = new Date(`${info.from}T00:00:00Z`);
+            const last = new Date(`${info.end}T00:00:00Z`);
+            while (cursor <= last) {
+              const chunkEnd = new Date(Math.min(cursor.getTime() + 89 * DAY, last.getTime()));
+              chunks.push({ from: iso(cursor), to: iso(chunkEnd) });
+              cursor = new Date(chunkEnd.getTime() + DAY);
             }
-            cursor = new Date(chunkEnd.getTime() + DAY);
+            const responses = await Promise.all(chunks.map((c) => occurrencesApi.range(setupId, c)));
+            for (const res of responses) {
+              for (const o of listOf(res)) {
+                if (o.status !== 'pending') continue;
+                const units = Number(o.attendanceUnits) || 1;
+                total += units;
+                const id = subjectIdOf(o);
+                if (id) bySubject[id] = (bySubject[id] || 0) + units;
+              }
+            }
           }
-        }
-        if (!dead) setState({ status: 'ready', bySubject, total, message: '' });
+          const value = { bySubject, total };
+          setCached(info.key, value);
+          return value;
+        });
+
+        if (!dead) setState({ status: 'ready', bySubject: result.bySubject, total: result.total, message: '' });
       } catch (e) {
         console.error('Could not load remaining classes', e);
         if (!dead) setState({ status: 'error', bySubject: {}, total: 0, message: errMsg(e, 'Request failed') });
@@ -81,7 +133,10 @@ export const useRemainingClasses = (setup) => {
     return () => {
       dead = true;
     };
-  }, [setup._id, setup.startDate, setup.endDate, setup.timezone]);
+  }, [derived, enabled, setupId, startDate, endDate, timezone]);
 
-  return state;
+  return useMemo(() => {
+    if (derived) return { status: 'ready', bySubject: derived.bySubject, total: derived.total, message: '' };
+    return state;
+  }, [derived, state]);
 };

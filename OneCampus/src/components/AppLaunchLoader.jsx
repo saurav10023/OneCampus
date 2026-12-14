@@ -120,6 +120,11 @@ const AppLaunchLoader = ({ minDuration = 2100, maxDuration = 2400, onFinish }) =
     // Fallback in case the animation callback never fires.
     exitTimerRef.current = setTimeout(finish, 800);
     exitAnimRef.current.start(({ finished }) => { if (finished) finish(); });
+    return () => {
+      done = true;
+      clearTimeout(exitTimerRef.current);
+      exitAnimRef.current?.stop();
+    };
   }, [ready, exit, progress]);
 
   if (hidden) return null;

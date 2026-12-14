@@ -306,27 +306,32 @@ export const adviceOf = (subject, fallbackTarget = 75, units = 1, remainingLeft 
 export const plural = (n, word) =>
   `${n} ${n === 1 ? word : /(s|x|ch|sh)$/.test(word) ? `${word}es` : `${word}s`}`;
 
-/** Returns the incremental (attended, held) change for transitioning between occurrence statuses. */
+/** Returns the incremental (attended, held, remaining) change for transitioning between occurrence statuses. */
 export const statusDelta = (prevStatus, nextStatus, units = 1) => {
   const u = Math.max(1, Number(units || 1));
   const wasP = prevStatus === 'present' ? u : 0;
   const wasH = prevStatus === 'present' || prevStatus === 'absent' ? u : 0;
   const nowP = nextStatus === 'present' ? u : 0;
   const nowH = nextStatus === 'present' || nextStatus === 'absent' ? u : 0;
-  return { dAtt: nowP - wasP, dHeld: nowH - wasH };
+  const wasPending = !prevStatus || prevStatus === 'pending';
+  const nowPending = !nextStatus || nextStatus === 'pending';
+  const dLeft = (nowPending ? u : 0) - (wasPending ? u : 0);
+  return { dAtt: nowP - wasP, dHeld: nowH - wasH, dLeft };
 };
 
-/** Applies an optimistic (attended, held) delta to a normalized subject or overall row. */
-export const shiftCounts = (row, dAtt, dHeld) => {
-  if (!row || (!dAtt && !dHeld)) return row;
+/** Applies an optimistic (attended, held, optional remaining) delta to a normalized subject or overall row. */
+export const shiftCounts = (row, dAtt, dHeld, dLeft = 0) => {
+  if (!row || (!dAtt && !dHeld && !dLeft)) return row;
   const held = Math.max(0, Number(row.held ?? 0) + dHeld);
   const att = Math.max(0, Math.min(held, Number(row.attended ?? row.att ?? 0) + dAtt));
   const pct = held > 0 ? Math.round((att / held) * 1000) / 10 : null;
+  const hasLeft = dLeft && Number.isFinite(Number(row.left));
   return {
     ...row,
     held,
     ...(row.attended !== undefined ? { attended: att } : {}),
     ...(row.att !== undefined ? { att } : {}),
+    ...(hasLeft ? { left: Math.max(0, Number(row.left) + dLeft) } : {}),
     pct,
   };
 };

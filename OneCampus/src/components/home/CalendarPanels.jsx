@@ -46,7 +46,7 @@ const Mark = ({ st }) => {
   return null;
 };
 
-export function WeekCard({ week, demo }) {
+export const WeekCard = React.memo(function WeekCard({ week, demo }) {
   const { colors, dark, g, row } = useSurfaces();
   const [sel, setSel] = useState(() => (week.find((d) => d.isToday) || week[0]).date);
   const day = week.find((d) => d.date === sel) || week[0];
@@ -133,9 +133,9 @@ export function WeekCard({ week, demo }) {
       )}
     </Card>
   );
-}
+});
 
-export function EventsCard({ events, today, demo }) {
+export const EventsCard = React.memo(function EventsCard({ events, today, demo }) {
   const { colors, dark, g, row } = useSurfaces();
   const upcoming = events
     .filter((e) => e.endDate >= today && e.confirmed !== false)
@@ -180,9 +180,9 @@ export function EventsCard({ events, today, demo }) {
       )}
     </Card>
   );
-}
+});
 
-export function OfficialCard({ official, onReadAll, demo }) {
+export const OfficialCard = React.memo(function OfficialCard({ official, onReadAll, demo }) {
   const { colors, dark, g, row } = useSurfaces();
   const unreadCount = official.joined ? official.unread || 0 : 0;
   const joinMeta = official.joinable
@@ -231,7 +231,7 @@ export function OfficialCard({ official, onReadAll, demo }) {
                   key={u.id || u._id}
                   style={[row, { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 }]}
                 >
-                  <View style={{ width: 7, height: 7, borderRadius: 4, marginTop: 6, backgroundColor: unread ? colors.accentSoft : 'transparent' }} />
+                  <View style={{ width: 7, height: 7, borderRadius: 4, marginTop: 6, flexShrink: 0, backgroundColor: unread ? colors.accentSoft : 'transparent' }} />
                   {/* Badge sits under the text, so the text keeps the full width */}
                   <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
                     <Text numberOfLines={3} style={{ fontSize: 13, lineHeight: 19, color: colors.ink, fontWeight: unread ? '600' : '400' }}>
@@ -254,14 +254,24 @@ export function OfficialCard({ official, onReadAll, demo }) {
         )
       ) : official.joinable ? (
         <View style={{ borderRadius: 14, borderWidth: HAIR, borderColor: colors.brandLine, backgroundColor: colors.brandBg, padding: 12, gap: 10 }}>
-          <View style={{ gap: 2 }}>
+          <View style={{ gap: 3 }}>
             <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink }}>Your CR has published a timetable</Text>
+            {joinMeta ? <Text style={{ fontSize: 12, fontWeight: '600', color: colors.brandFg }}>{joinMeta}</Text> : null}
             <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>Join it to get classes, exams and cancellations automatically.</Text>
           </View>
           <Link
             to={ROUTES.official}
             accessibilityRole="link"
-            style={{ alignSelf: 'flex-start', minHeight: 40, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, backgroundColor: colors.accent, justifyContent: 'center' }}
+            style={{
+              alignSelf: 'flex-start',
+              minHeight: 40,
+              paddingHorizontal: 16,
+              paddingVertical: 8,
+              borderRadius: 12,
+              backgroundColor: colors.accent,
+              justifyContent: 'center',
+              alignItems: 'center',
+            }}
           >
             <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.onAccent }}>Preview and join</Text>
           </Link>
@@ -273,4 +283,4 @@ export function OfficialCard({ official, onReadAll, demo }) {
       )}
     </Card>
   );
-}
+});

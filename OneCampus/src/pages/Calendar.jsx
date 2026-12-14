@@ -33,6 +33,7 @@ import { normOcc } from '@/api/home';
 import { useLocation, useOutletContext } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { overallOf, readRow, rowsOf } from '@/lib/attendance';
+import { scheduleIdle } from '@/lib/appCache';
 import { MarkButtons, projectAttendance } from '@/components/AttendanceClassRow';
 import { Modal, PageHeader, PageSpinner } from '@/components/Ui';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -956,7 +957,7 @@ const formatImpactLine = (label, pv, status) => {
   return `${label}: ${arrow}${deltaStr} if Present`;
 };
 
-const ClassRow = ({ c, date, today, colors, att = null, overallAtt = null, busy = false, onMark = null }) => {
+const ClassRow = React.memo(function ClassRow({ c, date, today, colors, att = null, overallAtt = null, busy = false, onMark = null }) {
   const { dark } = useThemeTokens();
   const st = statusFor(c, date, today);
   const StIcon = st.icon;
@@ -1045,7 +1046,7 @@ const ClassRow = ({ c, date, today, colors, att = null, overallAtt = null, busy 
       ) : null}
     </View>
   );
-};
+});
 
 const MonthProgressBar = ({ trackColor, barColor }) => {
   const slide = useRef(new Animated.Value(0)).current;
@@ -1170,12 +1171,14 @@ export default function Calendar() {
     loadMonth(cacheKey, grid);
   }, [cacheKey, grid, loadMonth]);
 
-  // Once this month is in, fetch its neighbours so swiping feels instant.
+  // Once this month is in, defer fetching its neighbours until animations settle so swiping stays smooth.
   useEffect(() => {
-    if (cur?.status !== 'ready') return;
-    [-1, 1].forEach((n) => {
-      const x = shiftMonth(cursor.y, cursor.m, n);
-      loadMonth(`${setupId}|${monthKey(x.y, x.m)}`, gridFor(x.y, x.m));
+    if (cur?.status !== 'ready') return undefined;
+    return scheduleIdle(() => {
+      [-1, 1].forEach((n) => {
+        const x = shiftMonth(cursor.y, cursor.m, n);
+        loadMonth(`${setupId}|${monthKey(x.y, x.m)}`, gridFor(x.y, x.m));
+      });
     });
   }, [cur?.status, cursor, setupId, loadMonth]);
 

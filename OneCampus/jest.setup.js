@@ -64,3 +64,17 @@ jest.mock('react-native-screens', () => {
     FullWindowOverlay: Wrap,
   };
 });
+
+// Run Animated with the JS driver under Jest so delayed animations don't probe Fabric native handles after unmount.
+const NativeAnimatedHelper = require('react-native/src/private/animated/NativeAnimatedHelper').default;
+if (NativeAnimatedHelper) {
+  NativeAnimatedHelper.shouldUseNativeDriver = () => false;
+}
+
+// Pace rAF at 16ms and avoid jest.now() so active loops don't starve Jest or throw after teardown.
+global.requestAnimationFrame = (cb) => {
+  const handle = setTimeout(() => cb(Date.now()), 16);
+  if (handle && typeof handle.unref === 'function') handle.unref();
+  return handle;
+};
+global.cancelAnimationFrame = (id) => clearTimeout(id);

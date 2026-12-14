@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { homeApi, normOcc, normEvent, normAttendance, msg } from '@/api/home';
 import { occurrencesApi, resolveActiveSetup } from '@/api/endpoints';
+import { getCached, hydrateCached, setCached } from '@/lib/appCache';
 import { shiftCounts, statusDelta } from '@/lib/attendance';
 import { toIso, addDays, pad } from './Shared';
 
@@ -189,23 +190,56 @@ export const useDemo = () => {
   }, [base, marks, read, remaining]);
 };
 
+const HOME_VM_KEY = 'home:vm';
+const HOME_FOCUS_FRESH_MS = 20000;
+const HOME_STALE_MS = 300000;
+
 export const useLive = (enabled) => {
+  const initialVm = enabled ? getCached(HOME_VM_KEY, HOME_STALE_MS)?.value || null : null;
   const [st, setSt] = useState({
-    loading: enabled,
-    vm: null,
+    loading: Boolean(enabled && !initialVm),
+    vm: initialVm,
     noSetup: false,
-    hasSetups: false,
+    hasSetups: Boolean(initialVm),
     redirectTo: '',
     error: '',
   });
   const [note, setNote] = useState('');
   const vmRef = useRef(null);
+  const aliveRef = useRef(true);
+  const seqRef = useRef(0);
   vmRef.current = st.vm;
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    aliveRef.current = true;
+    if (enabled && !vmRef.current) {
+      hydrateCached(HOME_VM_KEY).then((entry) => {
+        if (aliveRef.current && entry?.value && !vmRef.current) {
+          setSt({
+            loading: false,
+            vm: entry.value,
+            noSetup: false,
+            hasSetups: true,
+            redirectTo: '',
+            error: '',
+          });
+        }
+      });
+    }
+    return () => {
+      aliveRef.current = false;
+    };
+  }, [enabled]);
+
+  const load = useCallback(async ({ force = false } = {}) => {
+    if (!force && vmRef.current && getCached(HOME_VM_KEY, HOME_FOCUS_FRESH_MS)) {
+      return;
+    }
+    const mine = ++seqRef.current;
     setSt((p) => ({ ...p, loading: !p.vm, error: '' }));
     try {
       const resolved = await resolveActiveSetup();
+      if (!aliveRef.current || mine !== seqRef.current) return;
       if (resolved.noSetup || !resolved.setup) {
         return setSt({
           loading: false,
@@ -222,28 +256,70 @@ export const useLive = (enabled) => {
       const todayGuess = toIso(now);
       const backlogFrom = toIso(addDays(now, -7));
       const backlogTo = toIso(addDays(now, -1));
-      const r = await Promise.allSettled([
-        homeApi.today(id),
-        homeApi.week(id),
-        homeApi.attendance(id),
-        homeApi.events(id),
-        homeApi.official(id),
-        homeApi.roles(),
-        occurrencesApi.range(id, { from: backlogFrom, to: backlogTo }),
-      ]);
-      const ok = (i) => (r[i].status === 'fulfilled' ? r[i].value : null);
-      if (r.slice(0, 3).every((x) => x.status === 'rejected')) throw r[0].reason;
 
-      const status = ok(4);
-      const joined = Boolean(status?.joined ?? status?.isJoined ?? setup.officialScheduleId);
-      const extra = await (joined ? homeApi.updates(id) : homeApi.joinable(id)).catch(() => []);
+      let bundled = await homeApi.bundle(id);
+      if (!aliveRef.current || mine !== seqRef.current) return;
+
+      let t;
+      let weekRes;
+      let attRes;
+      let evList;
+      let status;
+      let rolesList;
+      let backlogRaw;
+      let extra;
+      let joined;
+
+      if (bundled && bundled.today && bundled.attendance) {
+        t = bundled.today;
+        weekRes = bundled.week;
+        attRes = bundled.attendance;
+        evList = bundled.events || [];
+        status = bundled.official;
+        rolesList = bundled.roles || [];
+        backlogRaw = bundled.backlog || [];
+        joined = Boolean(status?.joined ?? status?.isJoined ?? setup.officialScheduleId);
+        extra = joined ? bundled.updates || [] : bundled.joinable || [];
+      } else {
+        const guessJoined = Boolean(setup.officialScheduleId);
+        const r = await Promise.allSettled([
+          homeApi.today(id),
+          homeApi.week(id),
+          homeApi.attendance(id),
+          homeApi.events(id),
+          homeApi.official(id),
+          homeApi.roles(),
+          occurrencesApi.range(id, { from: backlogFrom, to: backlogTo }),
+          guessJoined ? homeApi.updates(id) : homeApi.joinable(id),
+        ]);
+        if (!aliveRef.current || mine !== seqRef.current) return;
+        const ok = (i) => (r[i].status === 'fulfilled' ? r[i].value : null);
+        if (r.slice(0, 3).every((x) => x.status === 'rejected')) throw r[0].reason;
+
+        t = ok(0);
+        weekRes = ok(1);
+        attRes = ok(2);
+        evList = ok(3) || [];
+        status = ok(4);
+        rolesList = ok(5) || [];
+        backlogRaw = occList(ok(6));
+        joined = Boolean(status?.joined ?? status?.isJoined ?? setup.officialScheduleId);
+        extra =
+          joined === guessJoined
+            ? ok(7) || []
+            : await (joined ? homeApi.updates(id) : homeApi.joinable(id)).catch(() => []);
+        if (!aliveRef.current || mine !== seqRef.current) return;
+      }
+
+      if (t) setCached(`setup:${id}:today`, t);
+      if (attRes) setCached(`setup:${id}:overview:false`, attRes);
+
       const target = setup.targetPercentage ?? 75;
-      const t = ok(0);
       const updates = joined ? extra : [];
       const liveTodayIso = t?.date ? String(t.date).slice(0, 10) : todayGuess;
 
       const backlogByDate = new Map();
-      for (const rawOcc of occList(ok(6))) {
+      for (const rawOcc of backlogRaw) {
         const d = occDate(rawOcc);
         if (!d || d >= liveTodayIso || d < toIso(addDays(new Date(`${liveTodayIso}T00:00:00`), -7))) continue;
         const occ = normOcc(rawOcc);
@@ -255,33 +331,36 @@ export const useLive = (enabled) => {
         .map(([date, classes]) => ({ date, classes: classes.sort((a, b) => String(a.start).localeCompare(String(b.start))) }))
         .sort((a, b) => b.date.localeCompare(a.date));
 
+      const nextVm = {
+        demo: false,
+        target,
+        setup,
+        today: t && { ...t, classes: (t.classes || []).map(normOcc), nextClass: t.nextClass ? normOcc(t.nextClass) : null },
+        week: normDays(weekRes),
+        days: normDays(weekRes),
+        att: attRes && normAttendance(attRes, target),
+        events: (evList || []).map(normEvent),
+        backlog,
+        official: {
+          joined,
+          joinable: joined ? null : extra[0] || null,
+          updates,
+          unread: updates.filter((u) => !u.readAt).length,
+        },
+        cr: (rolesList || []).some((x) => x.status === 'active'),
+      };
+      setCached(HOME_VM_KEY, nextVm, { persist: true });
       setSt({
         loading: false,
         noSetup: false,
         hasSetups: true,
         redirectTo: '',
         error: '',
-        vm: {
-          demo: false,
-          target,
-          setup,
-          today: t && { ...t, classes: (t.classes || []).map(normOcc), nextClass: t.nextClass ? normOcc(t.nextClass) : null },
-          week: normDays(ok(1)),
-          days: normDays(ok(1)),
-          att: ok(2) && normAttendance(ok(2), target),
-          events: (ok(3) || []).map(normEvent),
-          backlog,
-          official: {
-            joined,
-            joinable: joined ? null : extra[0] || null,
-            updates,
-            unread: updates.filter((u) => !u.readAt).length,
-          },
-          cr: (ok(5) || []).some((x) => x.status === 'active'),
-        },
+        vm: nextVm,
       });
     } catch (e) {
-      setSt((p) => ({ ...p, loading: false, error: msg(e, 'Could not load your home page') }));
+      if (!aliveRef.current || mine !== seqRef.current) return;
+      setSt((p) => ({ ...p, loading: false, error: p.vm ? '' : msg(e, 'Could not load your home page') }));
     }
   }, []);
 
@@ -297,14 +376,14 @@ export const useLive = (enabled) => {
     return got.find((d) => d.date === date);
   }, []);
 
-  const patch = (id, status, c, dAtt = 0, dHeld = 0) =>
+  const patch = (id, status, c, dAtt = 0, dHeld = 0, dLeft = 0) =>
     setSt((p) => {
       if (!p.vm) return p;
       const nextClasses = p.vm.today.classes.map((x) => (x.id === id ? { ...x, status } : x));
       let nextAtt = p.vm.att;
-      if (nextAtt && (dAtt || dHeld) && c) {
+      if (nextAtt && (dAtt || dHeld || dLeft) && c) {
         const sid = String(c.subjectId ?? '');
-        const nextBase = shiftCounts(nextAtt, dAtt, dHeld);
+        const nextBase = shiftCounts(nextAtt, dAtt, dHeld, dLeft);
         nextAtt = {
           ...nextBase,
           subjects: (nextAtt.subjects || []).map((s) => {
@@ -312,7 +391,7 @@ export const useLive = (enabled) => {
               (sid && String(s.id ?? s._id ?? '') === sid) ||
               (s.code && c.code && s.code === c.code) ||
               (s.name && c.name && s.name === c.name);
-            return match ? shiftCounts(s, dAtt, dHeld) : s;
+            return match ? shiftCounts(s, dAtt, dHeld, dLeft) : s;
           }),
         };
       }
@@ -327,23 +406,25 @@ export const useLive = (enabled) => {
     const prevStatus = c.status || 'pending';
     const clearing = prevStatus === status;
     const nextStatus = clearing ? 'pending' : status;
-    const { dAtt, dHeld } = statusDelta(prevStatus, nextStatus, c.attendanceUnits || 1);
+    const { dAtt, dHeld, dLeft } = statusDelta(prevStatus, nextStatus, c.attendanceUnits || 1);
     setNote('');
-    patch(c.id, nextStatus, c, dAtt, dHeld);
+    patch(c.id, nextStatus, c, dAtt, dHeld, dLeft);
     try {
       await (clearing ? homeApi.clear(sid, c.id) : homeApi.mark(sid, c.id, status, override));
       const [a, w] = await Promise.all([homeApi.attendance(sid), homeApi.week(sid).catch(() => null)]);
-      setSt((p) => ({
-        ...p,
-        vm: {
+      setSt((p) => {
+        if (!p.vm) return p;
+        const nextVm = {
           ...p.vm,
           att: normAttendance(a, p.vm.target),
           week: w ? normDays(w) : p.vm.week,
           days: w ? mergeDays(p.vm.days, normDays(w)) : p.vm.days,
-        },
-      }));
+        };
+        setCached(HOME_VM_KEY, nextVm, { persist: true });
+        return { ...p, vm: nextVm };
+      });
     } catch (e) {
-      patch(c.id, prevStatus, c, -dAtt, -dHeld);
+      patch(c.id, prevStatus, c, -dAtt, -dHeld, -dLeft);
       setNote(msg(e));
     }
   };
@@ -362,20 +443,18 @@ export const useLive = (enabled) => {
         homeApi.attendance(sid),
         homeApi.week(sid).catch(() => null),
       ]);
-      setSt((p) =>
-        p.vm
-          ? {
-              ...p,
-              vm: {
-                ...p.vm,
-                today: t ? { ...t, classes: (t.classes || []).map(normOcc), nextClass: t.nextClass ? normOcc(t.nextClass) : null } : p.vm.today,
-                att: a ? normAttendance(a, p.vm.target) : p.vm.att,
-                week: w ? normDays(w) : p.vm.week,
-                days: w ? mergeDays(p.vm.days, normDays(w)) : p.vm.days,
-              },
-            }
-          : p
-      );
+      setSt((p) => {
+        if (!p.vm) return p;
+        const nextVm = {
+          ...p.vm,
+          today: t ? { ...t, classes: (t.classes || []).map(normOcc), nextClass: t.nextClass ? normOcc(t.nextClass) : null } : p.vm.today,
+          att: a ? normAttendance(a, p.vm.target) : p.vm.att,
+          week: w ? normDays(w) : p.vm.week,
+          days: w ? mergeDays(p.vm.days, normDays(w)) : p.vm.days,
+        };
+        setCached(HOME_VM_KEY, nextVm, { persist: true });
+        return { ...p, vm: nextVm };
+      });
     } catch (e) {
       setNote(msg(e));
     }
@@ -384,17 +463,19 @@ export const useLive = (enabled) => {
   const readAll = async () => {
     try {
       await homeApi.readAll(st.vm.setup._id);
-      setSt((p) => ({
-        ...p,
-        vm: {
+      setSt((p) => {
+        if (!p.vm) return p;
+        const nextVm = {
           ...p.vm,
           official: {
             ...p.vm.official,
             unread: 0,
             updates: p.vm.official.updates.map((u) => ({ ...u, readAt: u.readAt || true })),
           },
-        },
-      }));
+        };
+        setCached(HOME_VM_KEY, nextVm, { persist: true });
+        return { ...p, vm: nextVm };
+      });
     } catch (e) {
       setNote(msg(e));
     }

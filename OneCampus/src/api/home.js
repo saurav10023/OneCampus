@@ -1,4 +1,5 @@
 import API from './axios';
+import { invalidateCachePrefix } from '@/lib/appCache';
 
 const V1 = '/api/v1';
 const S = (id) => `${V1}/setup/${id}`;
@@ -96,10 +97,23 @@ export const normAttendance = (a, setupTarget = 75) => {
 
 /* ---------- requests ---------- */
 
+const bundleUnsupportedBases = new Set();
+
 export const homeApi = {
   activeSetup: async () => {
     const d = data(await API.get(`${V1}/setup/active`));
     return d?.setup ?? d;
+  },
+  bundle: async (id) => {
+    const base = API.defaults.baseURL || '';
+    if (bundleUnsupportedBases.has(base)) return null;
+    try {
+      return data(await API.get(`${S(id)}/home`));
+    } catch (e) {
+      if (e?.response?.status === 401) throw e;
+      if (e?.response?.status === 404) bundleUnsupportedBases.add(base);
+      return null;
+    }
   },
   today: async (id) => data(await API.get(`${S(id)}/occurrences/today`)),
   week: async (id) => data(await API.get(`${S(id)}/occurrences/week`, { params: { weekStart: 1 } })),
@@ -108,10 +122,29 @@ export const homeApi = {
   official: async (id) => data(await API.get(`${S(id)}/official`)),
   joinable: async (id) => asList(data(await API.get(`${S(id)}/official/schedules`)), 'schedules'),
   updates: async (id) => asList(data(await API.get(`${S(id)}/official/updates`)), 'updates'),
-  readAll: async (id) => data(await API.post(`${S(id)}/official/updates/read-all`)),
+  readAll: async (id) => {
+    const res = data(await API.post(`${S(id)}/official/updates/read-all`));
+    invalidateCachePrefix('home:');
+    invalidateCachePrefix(`setup:${id}:`);
+    return res;
+  },
   roles: async () => asList(data(await API.get(`${V1}/schedule-roles/mine`)), 'roles'),
-  mark: async (id, occId, status, overrideCancellation = false) =>
-    data(await API.patch(`${S(id)}/occurrences/${occId}/status`, { status, overrideCancellation })),
-  bulkMark: async (id, body) => data(await API.patch(`${S(id)}/occurrences/status`, body)),
-  clear: async (id, occId) => data(await API.delete(`${S(id)}/occurrences/${occId}/status`)),
+  mark: async (id, occId, status, overrideCancellation = false) => {
+    const res = data(await API.patch(`${S(id)}/occurrences/${occId}/status`, { status, overrideCancellation }));
+    invalidateCachePrefix('home:');
+    invalidateCachePrefix(`setup:${id}:`);
+    return res;
+  },
+  bulkMark: async (id, body) => {
+    const res = data(await API.patch(`${S(id)}/occurrences/status`, body));
+    invalidateCachePrefix('home:');
+    invalidateCachePrefix(`setup:${id}:`);
+    return res;
+  },
+  clear: async (id, occId) => {
+    const res = data(await API.delete(`${S(id)}/occurrences/${occId}/status`));
+    invalidateCachePrefix('home:');
+    invalidateCachePrefix(`setup:${id}:`);
+    return res;
+  },
 };

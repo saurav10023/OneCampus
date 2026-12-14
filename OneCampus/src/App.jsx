@@ -110,6 +110,7 @@ function MainTabs() {
       tabBar={renderTabBar}
       screenOptions={({ route }) => ({
         headerShown: false,
+        freezeOnBlur: true,
         tabBarHideOnKeyboard: true,
         tabBarIcon: TAB_ICON_RENDERERS[route.name] || TAB_ICON_RENDERERS.Dashboard,
       })}

@@ -112,7 +112,7 @@ export const projectAttendance = (advice, c) => {
 };
 
 /** Colour-coded attendance control. With `preview`, each shows the % you'd have after choosing it. */
-export const MarkButtons = ({ c, future = false, busy = false, onMark, colors, subjectName, preview }) => {
+export const MarkButtons = React.memo(function MarkButtons({ c, future = false, busy = false, onMark, colors, subjectName, preview }) {
   const { dark } = useThemeTokens();
   const [tapped, setTapped] = useState(null);
 
@@ -175,10 +175,10 @@ export const MarkButtons = ({ c, future = false, busy = false, onMark, colors, s
       })}
     </View>
   );
-};
+});
 
 /** One verdict line, e.g. "Can skip  4 spare". */
-export const AdviceLine = ({ advice, colors }) => {
+export const AdviceLine = React.memo(function AdviceLine({ advice, colors }) {
   const tone = toneFor(colors, advice.toneKey || 'mute');
   const Icon = ADVICE_ICONS[advice.level] || CheckCircle2;
   return (
@@ -190,7 +190,7 @@ export const AdviceLine = ({ advice, colors }) => {
       </Text>
     </View>
   );
-};
+});
 
 /* Small status pill. Without a colour it is neutral glass. */
 const Chip = ({ icon: Icon, color, textColor, children }) => {
@@ -204,9 +204,9 @@ const Chip = ({ icon: Icon, color, textColor, children }) => {
   );
 };
 
-export const AttendanceClassRow = ({
+export const AttendanceClassRow = React.memo(function AttendanceClassRow({
   c, future = false, readOnly = false, busy = false, next = false, onMark, onOpen, colors, advice,
-}) => {
+}) {
   const { dark } = useThemeTokens();
 
   const official = c.lock === 'official_cancellation';
@@ -338,7 +338,7 @@ export const AttendanceClassRow = ({
       {showMarks && note ? <Text style={[styles.meta, { color: colors.muted }]}>{note}</Text> : null}
     </View>
   );
-};
+});
 
 const tabular = ['tabular-nums'];
 const styles = StyleSheet.create({

@@ -15,7 +15,7 @@ import {
   Sparkles,
   Undo2,
 } from 'lucide-react-native';
-import { attendanceApi, extraApi, errMsg } from '@/api/endpoints';
+import { attendanceApi, extraApi, errMsg, getCachedSetupOverview } from '@/api/endpoints';
 import { useNavigate, useOutletContext } from '@/lib/router';
 import { usePullToRefresh, useScroll } from '@/ScrollToTop';
 import {
@@ -214,6 +214,111 @@ const criticalLine = (c) => {
   return `${r.pct}% against a ${t}% target.`;
 };
 
+const SubjectCard = React.memo(function SubjectCard({
+  itemKey,
+  r,
+  t,
+  status,
+  plan,
+  isCritical,
+  isOpen,
+  palette,
+  colors,
+  dark,
+  onToggle,
+  onPlanSubject,
+  onOpenErp,
+}) {
+  const meta = STATUS_META[status];
+  const info = shortInfo(r, plan);
+  const line = leftLine(r.left, plan);
+  const tone = r.held > 0 ? meta.tone : 'neutral';
+  const solid = isCritical ? colors.badSolid : solidOf(colors, tone);
+  const pctText = r.pct == null ? '-' : `${r.pct}%`;
+
+  return (
+    <View
+      style={[
+        styles.subjCard,
+        isCritical ? tinted(colors.badSolid, dark) : dark ? flat() : tinted(solid, false),
+      ]}
+    >
+      <Pressable
+        onPress={() => onToggle(itemKey)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: isOpen }}
+        accessibilityLabel={`${r.name}, ${pctText}, ${meta.label}. ${info.text}`}
+        style={({ pressed }) => [styles.subjTrigger, pressed && { backgroundColor: alpha(solid, 0.1, DARK.press) }]}
+      >
+        <View style={styles.flex1}>
+          <View style={styles.rowCenter}>
+            {r.color ? <View style={[styles.subjDot, { backgroundColor: r.color }]} /> : null}
+            <Text style={[styles.subjName, { color: colors.ink }]} numberOfLines={1}>
+              {r.name}
+            </Text>
+          </View>
+          <Text
+            style={[styles.subjSub, { color: palette.text[info.tone] || colors.muted }]}
+            numberOfLines={1}
+          >
+            {info.text}
+            {r.code ? ` · ${r.code}` : ''}
+          </Text>
+        </View>
+        <View style={[styles.pctChip, tinted(solid, dark)]}>
+          <Text style={[styles.subjPct, { color: palette.text[tone] || colors.body }]}>{pctText}</Text>
+        </View>
+        {isOpen ? (
+          <ChevronUp size={15} color={colors.muted} />
+        ) : (
+          <ChevronDown size={15} color={colors.muted} />
+        )}
+      </Pressable>
+
+      {!isOpen ? (
+        <Bar value={r.pct} target={t} color={solid} height={3} square />
+      ) : (
+        <View style={[styles.expandedBody, { borderTopColor: dark ? DARK.line : colors.lineSoft }]}>
+          {r.held > 0 ? (
+            <Pill tone={meta.tone} palette={palette}>
+              {meta.label}
+            </Pill>
+          ) : null}
+          <Bar value={r.pct} target={t} color={solid} />
+          <StatStrip
+            items={[
+              { label: 'Attended', tone: 'brand', value: `${r.attended}/${r.held}` },
+              { label: 'Target', tone: 'info', value: `${t}%` },
+              { label: 'Left', tone: 'brand', value: r.left ?? '-' },
+              plan?.canReach && r.left > 0
+                ? plan.canSkip > 0
+                  ? { label: 'Can skip', tone: 'green', value: plan.canSkip, color: colors.okFg }
+                  : { label: 'Must attend', tone: 'amber', value: plan.mustAttend, color: colors.warnFg }
+                : { label: 'Best', tone: 'info', value: plan ? `${Math.round(plan.best)}%` : '-' },
+            ]}
+          />
+
+          {line ? (
+            <View style={styles.lineRow}>
+              <CalendarClock size={14} color={palette.text[line.tone] || colors.muted} />
+              <Text style={[styles.lineText, { color: palette.text[line.tone] || colors.muted }]}>
+                {line.text}
+              </Text>
+            </View>
+          ) : null}
+
+          {r.id ? (
+            <View style={styles.subjActions}>
+              <SmallBtn icon={Calculator} label="Plan" onPress={() => onPlanSubject(r.id)} />
+              <SmallBtn icon={RefreshCw} label="Match ERP" onPress={() => onOpenErp(r)} color={colors.infoSolid} />
+            </View>
+          ) : null}
+        </View>
+      )}
+    </View>
+  );
+});
+
 /* ---------- screen ---------- */
 
 const Attendance = () => {
@@ -228,9 +333,9 @@ const Attendance = () => {
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
 
-  const [data, setData] = useState(null);
   const [showArchived, setShowArchived] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => getCachedSetupOverview(setupId, false, 300000));
+  const [loading, setLoading] = useState(() => !getCachedSetupOverview(setupId, false, 300000));
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
   const [openIds, setOpenIds] = useState(() => new Set());
@@ -245,7 +350,8 @@ const Attendance = () => {
 
   const [plannerSubject, setPlannerSubject] = useState('');
 
-  const remaining = useRemainingClasses(setup);
+  const parsedRows = useMemo(() => (data ? rowsOf(data).map(readRow) : []), [data]);
+  const remaining = useRemainingClasses(setup, { subjects: parsedRows, enabled: Boolean(data) });
   const remainingReady = remaining.status === 'ready';
 
   const erpMatchedSubjects = useMemo(
@@ -278,10 +384,8 @@ const Attendance = () => {
 
   const rows = useMemo(
     () =>
-      rowsOf(data)
-        .map(readRow)
-        .map((r) => ({ ...r, left: remainingReady ? remaining.bySubject[String(r.id)] || 0 : null })),
-    [data, remaining.bySubject, remainingReady]
+      parsedRows.map((r) => ({ ...r, left: r.left ?? (remainingReady ? remaining.bySubject[String(r.id)] || 0 : null) })),
+    [parsedRows, remaining.bySubject, remainingReady]
   );
 
   const overall = useMemo(() => {
@@ -312,22 +416,28 @@ const Attendance = () => {
   const visible = filter === 'critical' ? cards.filter((c) => c.critical) : cards;
   const allOpen = visible.length > 0 && visible.every((c) => openIds.has(c.key));
 
-  const toggle = (key) =>
-    setOpenIds((s) => {
-      const n = new Set(s);
-      n.has(key) ? n.delete(key) : n.add(key);
-      return n;
-    });
+  const toggle = useCallback(
+    (key) =>
+      setOpenIds((s) => {
+        const n = new Set(s);
+        n.has(key) ? n.delete(key) : n.add(key);
+        return n;
+      }),
+    []
+  );
   const toggleAll = () => setOpenIds(allOpen ? new Set() : new Set(visible.map((c) => c.key)));
 
   const scrollToPlanner = useCallback(() => {
     scrollToY(Math.max(0, plannerY.current - 12), true);
   }, [scrollToY]);
 
-  const planSubject = (id) => {
-    setPlannerSubject(id);
-    scrollToPlanner();
-  };
+  const planSubject = useCallback(
+    (id) => {
+      setPlannerSubject(id);
+      scrollToPlanner();
+    },
+    [scrollToPlanner]
+  );
 
   useEffect(() => {
     if (critical.length === 0) {
@@ -336,11 +446,11 @@ const Attendance = () => {
     }
   }, [critical.length]);
 
-  const openErp = (r) => {
+  const openErp = useCallback((r) => {
     setErp(r);
     setErpForm({ attended: '', held: '', note: '' });
     setErpError('');
-  };
+  }, []);
 
   const matchErp = async () => {
     const attendedText = String(erpForm.attended).trim();
@@ -713,98 +823,24 @@ const Attendance = () => {
             </View>
           ) : (
             <View style={styles.subjList}>
-              {visible.map(({ key, r, t, status, plan, critical: isCritical }) => {
-                const meta = STATUS_META[status];
-                const info = shortInfo(r, plan);
-                const line = leftLine(r.left, plan);
-                const isOpen = openIds.has(key);
-                const tone = r.held > 0 ? meta.tone : 'neutral';
-                const solid = isCritical ? colors.badSolid : solidOf(colors, tone);
-                const pctText = r.pct == null ? '-' : `${r.pct}%`;
-
-                return (
-                  <View
-                    key={key}
-                    style={[
-                      styles.subjCard,
-                      isCritical ? tinted(colors.badSolid, dark) : dark ? flat() : tinted(solid, false),
-                    ]}
-                  >
-                    <Pressable
-                      onPress={() => toggle(key)}
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: isOpen }}
-                      accessibilityLabel={`${r.name}, ${pctText}, ${meta.label}. ${info.text}`}
-                      style={({ pressed }) => [styles.subjTrigger, pressed && { backgroundColor: alpha(solid, 0.1, DARK.press) }]}
-                    >
-                      <View style={styles.flex1}>
-                        <View style={styles.rowCenter}>
-                          {r.color ? <View style={[styles.subjDot, { backgroundColor: r.color }]} /> : null}
-                          <Text style={[styles.subjName, { color: colors.ink }]} numberOfLines={1}>
-                            {r.name}
-                          </Text>
-                        </View>
-                        <Text
-                          style={[styles.subjSub, { color: palette.text[info.tone] || colors.muted }]}
-                          numberOfLines={1}
-                        >
-                          {info.text}
-                          {r.code ? ` · ${r.code}` : ''}
-                        </Text>
-                      </View>
-                      <View style={[styles.pctChip, tinted(solid, dark)]}>
-                        <Text style={[styles.subjPct, { color: palette.text[tone] || colors.body }]}>{pctText}</Text>
-                      </View>
-                      {isOpen ? (
-                        <ChevronUp size={15} color={colors.muted} />
-                      ) : (
-                        <ChevronDown size={15} color={colors.muted} />
-                      )}
-                    </Pressable>
-
-                    {!isOpen ? (
-                      <Bar value={r.pct} target={t} color={solid} height={3} square />
-                    ) : (
-                      <View style={[styles.expandedBody, { borderTopColor: dark ? DARK.line : colors.lineSoft }]}>
-                        {r.held > 0 ? (
-                          <Pill tone={meta.tone} palette={palette}>
-                            {meta.label}
-                          </Pill>
-                        ) : null}
-                        <Bar value={r.pct} target={t} color={solid} />
-                        <StatStrip
-                          items={[
-                            { label: 'Attended', tone: 'brand', value: `${r.attended}/${r.held}` },
-                            { label: 'Target', tone: 'info', value: `${t}%` },
-                            { label: 'Left', tone: 'brand', value: r.left ?? '-' },
-                            plan?.canReach && r.left > 0
-                              ? plan.canSkip > 0
-                                ? { label: 'Can skip', tone: 'green', value: plan.canSkip, color: colors.okFg }
-                                : { label: 'Must attend', tone: 'amber', value: plan.mustAttend, color: colors.warnFg }
-                              : { label: 'Best', tone: 'info', value: plan ? `${Math.round(plan.best)}%` : '-' },
-                          ]}
-                        />
-
-                        {line ? (
-                          <View style={styles.lineRow}>
-                            <CalendarClock size={14} color={palette.text[line.tone] || colors.muted} />
-                            <Text style={[styles.lineText, { color: palette.text[line.tone] || colors.muted }]}>
-                              {line.text}
-                            </Text>
-                          </View>
-                        ) : null}
-
-                        {r.id ? (
-                          <View style={styles.subjActions}>
-                            <SmallBtn icon={Calculator} label="Plan" onPress={() => planSubject(r.id)} />
-                            <SmallBtn icon={RefreshCw} label="Match ERP" onPress={() => openErp(r)} color={colors.infoSolid} />
-                          </View>
-                        ) : null}
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
+              {visible.map(({ key, r, t, status, plan, critical: isCritical }) => (
+                <SubjectCard
+                  key={key}
+                  itemKey={key}
+                  r={r}
+                  t={t}
+                  status={status}
+                  plan={plan}
+                  isCritical={isCritical}
+                  isOpen={openIds.has(key)}
+                  palette={palette}
+                  colors={colors}
+                  dark={dark}
+                  onToggle={toggle}
+                  onPlanSubject={planSubject}
+                  onOpenErp={openErp}
+                />
+              ))}
             </View>
           )}
         </View>

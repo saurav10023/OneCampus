@@ -2,6 +2,7 @@ import axios from 'axios';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ENV } from '@/config/env';
+import { clearAppCache, setCacheScope } from '@/lib/appCache';
 
 // ---------------------------------------------------------------------------
 // Base URL (configured via .env)
@@ -76,6 +77,14 @@ export const hydrateSession = async () => {
         ]);
         memCache.user = storedUser || null;
         memCache.accessToken = storedToken || null;
+        if (storedUser) {
+          try {
+            const parsedUser = JSON.parse(storedUser);
+            setCacheScope(parsedUser?._id || parsedUser?.id);
+          } catch {
+            /* ignore */
+          }
+        }
         if (storedBaseUrl) {
           const clean = normBaseUrl(storedBaseUrl);
           if (clean) {
@@ -109,13 +118,17 @@ const storage = {
 };
 
 const setSession = ({ user, accessToken } = {}) => {
-  if (user) storage.set('user', JSON.stringify(user));
+  if (user) {
+    setCacheScope(user?._id || user?.id);
+    storage.set('user', JSON.stringify(user));
+  }
   if (accessToken) storage.set('accessToken', accessToken);
 };
 
 const clearSession = () => {
   storage.remove('user');
   storage.remove('accessToken');
+  clearAppCache();
 };
 
 const getStoredUser = () => {

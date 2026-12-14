@@ -193,9 +193,9 @@ test('StudentBriefBar surfaces 7-day unmarked backlog and 1-tap batch mark butto
   });
 
   const openText = JSON.stringify(tree.toJSON());
-  expect(openText).toContain('All Present');
-  expect(openText).toContain('All Absent');
-  expect(openText).toContain('unmarked classes in the last 7 days');
+  expect(openText).toContain('All present');
+  expect(openText).toContain('All absent');
+  expect(openText).toContain('classes unmarked in the last 7 days');
   expect(openText).toContain('Review & mark on Calendar');
 
   const presentBtn = tree.root.findAll(

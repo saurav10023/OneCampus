@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   AlertTriangle,
   ArrowRight,
@@ -23,11 +23,13 @@ import {
 import { Button, Modal } from '@/components/Ui';
 import { Link, useNavigate } from '@/lib/router';
 import { useThemeTokens } from '@/styles/darkTheme';
-import { Card, Meter, ROUTES, fmtShort, local, mins, toIso } from './Shared';
+import { Meter, ROUTES, fmtShort, local, mins, toIso } from './Shared';
 
 const HAIR = StyleSheet.hairlineWidth;
 const DAY_MS = 86400000;
 const CLOSE_MARGIN = 3;
+const PREVIEW = 3; // items per section in the "All" tab
+const MAX_BADGES = 4; // badges on the collapsed card
 
 const dayDiff = (fromIso, toDateIso) => {
   const a = local(fromIso);
@@ -48,14 +50,21 @@ const spanDays = (startIso, endIso) => {
   return diff != null && diff >= 1 ? diff + 1 : 1;
 };
 
-const classCountdown = (targetMin, nowMin, isLive) => {
-  if (isLive) {
-    const left = Math.max(1, targetMin - nowMin);
-    return left < 60 ? `${left}m left` : `${Math.floor(left / 60)}h ${left % 60 ? `${left % 60}m ` : ''}left`;
-  }
-  const wait = Math.max(1, targetMin - nowMin);
-  return wait < 60 ? `In ${wait}m` : `In ${Math.floor(wait / 60)}h ${wait % 60 ? `${wait % 60}m` : ''}`.trim();
+const dateRange = (e) =>
+  e.endDate !== e.startDate ? `${fmtShort(e.startDate)} – ${fmtShort(e.endDate)}` : fmtShort(e.startDate);
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : word.endsWith('s') ? 'es' : 's'}`;
+
+const duration = (total) => {
+  const m = Math.max(1, total);
+  if (m < 60) return `${m}m`;
+  return `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`;
 };
+
+const updateText = (u) =>
+  typeof u.summary === 'string'
+    ? u.summary
+    : u.summary?.text || `A ${u.targetKind || 'schedule'} was ${u.change || 'updated'}.`;
 
 const subjectKey = (s) => String(s?.subjectId ?? s?.id ?? s?._id ?? s?.code ?? s?.name ?? '').toLowerCase();
 
@@ -68,7 +77,10 @@ const buildBrief = (vm, note) => {
 
   const liveClass = activeToday.find((c) => c.start && c.end && mins(c.start) <= nowMin && nowMin < mins(c.end)) || null;
   const upcomingToday = activeToday.filter((c) => c.start && mins(c.start) > nowMin);
-  const nextRaw = liveClass || vm.today?.nextClass || upcomingToday[0] || null;
+  // Ignore a server "nextClass" that has already started
+  const served = vm.today?.nextClass;
+  const servedNext = served && (!served.start || mins(served.start) > nowMin) ? served : null;
+  const nextRaw = liveClass || upcomingToday[0] || servedNext;
   const nextFull = nextRaw ? classes.find((c) => c.id === nextRaw.id) || nextRaw : null;
 
   const unmarkedPast = activeToday.filter((c) => !c.lock && c.status === 'pending' && c.end && mins(c.end) <= nowMin);
@@ -85,6 +97,7 @@ const buildBrief = (vm, note) => {
   const todayEvents = vm.today?.events || [];
   const quizzes = events.filter((e) => e.type === 'quiz');
   const exams = events.filter((e) => e.type === 'exam');
+  const assessments = events.filter((e) => e.type === 'quiz' || e.type === 'exam');
   const holidays = events.filter((e) => e.type === 'holiday' || e.type === 'break');
   const campusEvents = events.filter((e) => e.type === 'event' || e.type === 'last_working_day');
 
@@ -98,42 +111,30 @@ const buildBrief = (vm, note) => {
     const sid = String(s.id ?? s._id ?? '').toLowerCase();
     const scode = String(s.code || s.name || '').toLowerCase();
     const scheduledToday = (sid && todaySubjIds.has(sid)) || (scode && todaySubjCodes.has(scode));
+    const base = { ...s, key: subjectKey(s), att: attended, t, pct, scheduledToday };
 
     if (pct < t) {
       const need = t >= 100 ? null : Math.ceil((t * held - 100 * attended) / (100 - t));
       return {
-        ...s,
-        key: subjectKey(s),
-        att: attended,
-        t,
-        pct,
+        ...base,
         level: 'critical',
-        scheduledToday,
-        tip: need != null ? `Attend the next ${need} class${need === 1 ? '' : 'es'} in a row` : 'Target cannot be reached',
+        tip: need != null ? `Attend the next ${plural(need, 'class')} in a row` : 'Target cannot be reached',
       };
     }
     const spare = Math.floor((100 * attended) / t - held);
     if (pct - t < CLOSE_MARGIN || spare === 0) {
       return {
-        ...s,
-        key: subjectKey(s),
-        att: attended,
-        t,
-        pct,
+        ...base,
         level: 'risk',
-        scheduledToday,
-        tip: spare === 0 ? "Don't skip the next class" : `${spare} skip${spare === 1 ? '' : 's'} left before target`,
+        tip: spare === 0 ? "Don't skip the next class" : `${plural(spare, 'skip')} left before target`,
       };
     }
-    return { ...s, key: subjectKey(s), att: attended, t, pct, level: 'ok', scheduledToday, tip: `${spare} skips to spare` };
+    return { ...base, level: 'ok', tip: `${plural(spare, 'skip')} to spare` };
   });
 
-  const criticalSubjects = classified
-    .filter((s) => s.level === 'critical')
-    .sort((a, b) => a.pct - a.t - (b.pct - b.t));
-  const riskSubjects = classified
-    .filter((s) => s.level === 'risk')
-    .sort((a, b) => a.pct - a.t - (b.pct - b.t));
+  const byGap = (a, b) => a.pct - a.t - (b.pct - b.t);
+  const criticalSubjects = classified.filter((s) => s.level === 'critical').sort(byGap);
+  const riskSubjects = classified.filter((s) => s.level === 'risk').sort(byGap);
 
   const off = vm.official;
   const isJoinedOfficial = Boolean(off?.joined || vm.setup?.officialScheduleId);
@@ -146,8 +147,8 @@ const buildBrief = (vm, note) => {
   const totalActionCount =
     (note ? 1 : 0) +
     criticalSubjects.length +
-    quizzes.length +
-    exams.length +
+    riskSubjects.length +
+    assessments.length +
     holidays.length +
     officialUpdates.length +
     todayEvents.length +
@@ -168,28 +169,25 @@ const buildBrief = (vm, note) => {
     todayEvents,
     quizzes,
     exams,
+    assessments,
     holidays,
     campusEvents,
     criticalSubjects,
     riskSubjects,
     officialUpdates,
     joinableSchedule,
-    overallLow: att && att.held > 0 && att.pct != null && att.pct < vm.target,
+    overallLow: Boolean(att && att.held > 0 && att.pct != null && att.pct < vm.target),
     totalActionCount,
   };
 };
 
 /* ---------- Visual building blocks ---------- */
 
-const SectionLabel = ({ children, right }) => {
-  const { colors } = useThemeTokens();
-  return (
-    <View style={st.secHead}>
-      <Text style={[st.secLabel, { color: colors.muted }]}>{children}</Text>
-      {right}
-    </View>
-  );
-};
+const CountPill = ({ count, bg, fg }) => (
+  <View style={[st.countPill, { backgroundColor: bg }]}>
+    <Text style={[st.countText, { color: fg }]}>{count}</Text>
+  </View>
+);
 
 const QuickLink = ({ to, label, onBeforeGo }) => {
   const { colors } = useThemeTokens();
@@ -202,52 +200,89 @@ const QuickLink = ({ to, label, onBeforeGo }) => {
   );
 };
 
-/** Colored identification chip with crisp solid numeric pill for the collapsed bar. */
+/* Titled group. In the "All" tab it previews a few items and offers "View all". */
+const Section = ({ title, count, link, hidden = 0, onMore, children }) => {
+  const { colors } = useThemeTokens();
+  return (
+    <View style={st.section}>
+      <View style={st.secHead}>
+        <View style={st.secTitle}>
+          <Text numberOfLines={1} style={[st.secLabel, { color: colors.muted }]}>{title}</Text>
+          {count > 0 ? <CountPill count={count} bg={colors.inset} fg={colors.body} /> : null}
+        </View>
+        {link}
+      </View>
+      {children}
+      {hidden > 0 ? (
+        <Pressable
+          onPress={onMore}
+          accessibilityRole="button"
+          style={({ pressed }) => [st.moreBtn, { borderColor: colors.line, opacity: pressed ? 0.7 : 1 }]}
+        >
+          <Text style={[st.moreText, { color: colors.body }]}>View {hidden} more</Text>
+          <ChevronRight size={14} color={colors.muted} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+};
+
+/** Colored chip with a numeric pill for the collapsed bar. */
 const NumberBadge = ({ icon: Icon, label, count, bg, line, fg, solid, solidFg = '#FFFFFF', hint }) => (
   <View style={[st.numBadge, { backgroundColor: bg, borderColor: line }]}>
     <Icon size={13} color={fg} />
-    <Text style={[st.numBadgeLabel, { color: fg }]}>
+    <Text numberOfLines={1} style={[st.numBadgeLabel, { color: fg }]}>
       {label}
       {hint ? <Text style={st.numBadgeHint}> · {hint}</Text> : null}
     </Text>
-    <View style={[st.numPill, { backgroundColor: solid }]}>
-      <Text style={[st.numPillText, { color: solidFg }]}>{count}</Text>
-    </View>
+    <CountPill count={count} bg={solid} fg={solidFg} />
   </View>
 );
 
-const InfoStrip = ({ tone, icon: Icon, title, sub, badge, badgeTone, onPressTo, onBeforeGo }) => {
+/* One list row inside the modal. Use `flat` when it already sits in a card. */
+const InfoStrip = ({ tone, icon: Icon, title, sub, badge, onPressTo, onBeforeGo, flat }) => {
   const { colors } = useThemeTokens();
   const content = (
-    <View style={[st.strip, { backgroundColor: tone.bg, borderColor: tone.line }]}>
-      <View style={[st.stripBar, { backgroundColor: tone.solid }]} />
-      <View style={[st.stripIcon, { backgroundColor: tone.iconBg || tone.bg }]}>
+    <View style={[st.strip, flat ? st.stripFlat : { backgroundColor: colors.inset, borderColor: colors.line }]}>
+      <View style={[st.stripIcon, { backgroundColor: tone.bg, borderColor: tone.line }]}>
         <Icon size={16} color={tone.iconColor} />
       </View>
       <View style={st.flex}>
-        <View style={st.stripTop}>
-          <Text style={[st.stripTitle, { color: tone.fg }]}>{title}</Text>
-          {badge ? (
-            <View style={[st.miniPill, { backgroundColor: badgeTone?.bg || tone.solid }]}>
-              <Text style={[st.miniPillText, { color: badgeTone?.fg || '#FFFFFF' }]}>{badge}</Text>
-            </View>
-          ) : null}
-        </View>
-        {sub ? <Text style={[st.stripSub, { color: colors.body }]}>{sub}</Text> : null}
+        <Text numberOfLines={3} style={[st.stripTitle, { color: colors.ink }]}>{title}</Text>
+        {sub ? <Text style={[st.stripSub, { color: colors.muted }]}>{sub}</Text> : null}
+        {badge ? (
+          <View style={[st.miniPill, { backgroundColor: tone.bg, borderColor: tone.line }]}>
+            <Text style={[st.miniPillText, { color: tone.fg }]}>{badge}</Text>
+          </View>
+        ) : null}
       </View>
-      {onPressTo ? <ChevronRight size={15} color={tone.iconColor} /> : null}
+      {onPressTo ? <ChevronRight size={15} color={colors.muted} style={st.chevron} /> : null}
     </View>
   );
 
-  if (onPressTo) {
-    return (
-      <Link to={onPressTo} onPress={onBeforeGo} accessibilityRole="link">
-        {content}
-      </Link>
-    );
-  }
-  return content;
+  if (!onPressTo) return content;
+  return (
+    <Link to={onPressTo} onPress={onBeforeGo} accessibilityRole="link">
+      {content}
+    </Link>
+  );
 };
+
+const BulkButton = ({ tone, icon: Icon, label, busy, disabled, onPress, a11y }) => (
+  <Pressable
+    disabled={disabled}
+    onPress={onPress}
+    accessibilityRole="button"
+    accessibilityLabel={a11y}
+    style={({ pressed }) => [
+      st.bulkBtn,
+      { backgroundColor: tone.bg, borderColor: tone.line, opacity: disabled ? 0.6 : pressed ? 0.85 : 1 },
+    ]}
+  >
+    <Icon size={14} color={tone.iconColor} />
+    <Text style={[st.bulkBtnText, { color: tone.fg }]}>{busy ? 'Marking…' : label}</Text>
+  </Pressable>
+);
 
 /* ---------- Main component ---------- */
 
@@ -257,8 +292,18 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('all');
   const [bulkBusy, setBulkBusy] = useState(null);
+  const [tick, setTick] = useState(0);
 
-  const brief = useMemo(() => buildBrief(vm, note), [vm, note]);
+  // Refresh "Now / Up next" countdowns every minute
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 60000);
+    return () => clearInterval(id);
+  }, []);
+
+  const brief = useMemo(() => {
+    void tick;
+    return buildBrief(vm, note);
+  }, [vm, note, tick]);
   const {
     nowMin,
     todayIso,
@@ -272,6 +317,7 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
     todayEvents,
     quizzes,
     exams,
+    assessments,
     holidays,
     campusEvents,
     criticalSubjects,
@@ -281,17 +327,6 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
     overallLow,
     totalActionCount,
   } = brief;
-
-  const hasAcademicUrgent = criticalSubjects.length > 0 || riskSubjects.length > 0;
-  const hasAssessments = quizzes.length > 0 || exams.length > 0;
-  const hasHolidays = holidays.length > 0;
-  const hasNotices =
-    Boolean(note) ||
-    todayEvents.length > 0 ||
-    pendingToday.length > 0 ||
-    backlogCount > 0 ||
-    officialUpdates.length > 0 ||
-    Boolean(joinableSchedule);
 
   const handleBulkMark = async (status) => {
     if (!onBulkMark || bulkBusy) return;
@@ -303,34 +338,15 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
     }
   };
 
-  // Hide only if there are literally no classes today, no attendance data, and no alerts/events.
-  if (!nextFull && !vm.att?.held && !totalActionCount && !classesLeftToday) return null;
+  // Hide only if there are literally no classes, no attendance data, and no alerts/events.
+  if (!nextFull && !vm.att?.held && !totalActionCount && !classesLeftToday && !pendingToday.length && !campusEvents.length) {
+    return null;
+  }
 
   const palettes = {
-    bad: {
-      bg: colors.badBg,
-      line: colors.badLine,
-      fg: colors.badFg,
-      iconColor: colors.badIcon,
-      solid: colors.badSolid,
-      solidFg: '#FFFFFF',
-    },
-    warn: {
-      bg: colors.warnBg,
-      line: colors.warnLine,
-      fg: colors.warnInk,
-      iconColor: colors.warnIcon,
-      solid: colors.warnSolid,
-      solidFg: '#111113',
-    },
-    quiz: {
-      bg: colors.violetBg,
-      line: colors.violetLine,
-      fg: colors.violetFg,
-      iconColor: colors.violetIcon,
-      solid: '#7C3AED',
-      solidFg: '#FFFFFF',
-    },
+    bad: { bg: colors.badBg, line: colors.badLine, fg: colors.badFg, iconColor: colors.badIcon, solid: colors.badSolid, solidFg: '#FFFFFF' },
+    warn: { bg: colors.warnBg, line: colors.warnLine, fg: colors.warnInk, iconColor: colors.warnIcon, solid: colors.warnSolid, solidFg: '#111113' },
+    quiz: { bg: colors.violetBg, line: colors.violetLine, fg: colors.violetFg, iconColor: colors.violetIcon, solid: '#7C3AED', solidFg: '#FFFFFF' },
     exam: {
       bg: dark ? 'rgba(59, 130, 246, 0.16)' : colors.brandBg,
       line: dark ? 'rgba(96, 165, 250, 0.34)' : colors.brandLine,
@@ -339,105 +355,29 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
       solid: colors.accent,
       solidFg: '#FFFFFF',
     },
-    holiday: {
-      bg: colors.okBg,
-      line: colors.okLine,
-      fg: colors.okFg,
-      iconColor: colors.okIcon,
-      solid: colors.okSolid,
-      solidFg: '#111113',
-    },
-    info: {
-      bg: colors.infoBg,
-      line: colors.infoLine,
-      fg: colors.infoFg,
-      iconColor: colors.infoIcon,
-      solid: colors.infoBtn || colors.infoSolid,
-      solidFg: '#FFFFFF',
-    },
+    holiday: { bg: colors.okBg, line: colors.okLine, fg: colors.okFg, iconColor: colors.okIcon, solid: colors.okSolid, solidFg: '#111113' },
+    info: { bg: colors.infoBg, line: colors.infoLine, fg: colors.infoFg, iconColor: colors.infoIcon, solid: colors.infoBtn || colors.infoSolid, solidFg: '#FFFFFF' },
   };
 
-  const nextQuizDiff = quizzes[0] ? dayDiff(todayIso, quizzes[0].startDate) : null;
-  const nextExamDiff = exams[0] ? dayDiff(todayIso, exams[0].startDate) : null;
-  const nextHolidayDiff = holidays[0] ? dayDiff(todayIso, holidays[0].startDate) : null;
-
-  const collapsedBadges = [];
-  if (criticalSubjects.length > 0) {
-    collapsedBadges.push({
-      key: 'crit',
-      ...palettes.bad,
-      icon: XCircle,
-      label: 'Critical',
-      count: criticalSubjects.length,
-    });
-  } else if (riskSubjects.length > 0) {
-    collapsedBadges.push({
-      key: 'risk',
-      ...palettes.warn,
-      icon: AlertTriangle,
-      label: 'At risk',
-      count: riskSubjects.length,
-    });
-  }
-  if (quizzes.length > 0) {
-    collapsedBadges.push({
-      key: 'quiz',
-      ...palettes.quiz,
-      icon: ClipboardCheck,
-      label: 'Quiz',
-      hint: countdownLabel(nextQuizDiff),
-      count: quizzes.length,
-    });
-  }
-  if (exams.length > 0) {
-    collapsedBadges.push({
-      key: 'exam',
-      ...palettes.exam,
-      icon: GraduationCap,
-      label: 'Exam',
-      hint: countdownLabel(nextExamDiff),
-      count: exams.length,
-    });
-  }
-  if (holidays.length > 0) {
-    collapsedBadges.push({
-      key: 'holiday',
-      ...palettes.holiday,
-      icon: Sun,
-      label: 'Holiday',
-      hint: countdownLabel(nextHolidayDiff),
-      count: holidays.length,
-    });
-  }
-  if (joinableSchedule) {
-    collapsedBadges.push({
-      key: 'connect',
-      ...palettes.info,
-      icon: Link2,
-      label: 'Connect CR',
-      count: 1,
-    });
-  }
-  if (officialUpdates.length > 0) {
-    collapsedBadges.push({
-      key: 'cr',
-      ...palettes.warn,
-      icon: Megaphone,
-      label: 'CR',
-      count: officialUpdates.length,
-    });
-  }
+  /* ---------- collapsed badges ---------- */
+  const hintFor = (list) => (list[0] ? countdownLabel(dayDiff(todayIso, list[0].startDate)) : '');
   const totalUnmarkedCount = unmarkedPast.length + backlogCount;
-  if (totalUnmarkedCount > 0) {
-    collapsedBadges.push({
-      key: 'unmarked',
-      ...palettes.info,
-      icon: Clock,
-      label: 'Unmarked',
-      hint: backlogCount > 0 ? '7d' : 'Today',
-      count: totalUnmarkedCount,
-    });
-  }
+
+  const collapsedBadges = [
+    criticalSubjects.length > 0
+      ? { key: 'crit', ...palettes.bad, icon: XCircle, label: 'Critical', count: criticalSubjects.length }
+      : riskSubjects.length > 0
+        ? { key: 'risk', ...palettes.warn, icon: AlertTriangle, label: 'At risk', count: riskSubjects.length }
+        : null,
+    quizzes.length ? { key: 'quiz', ...palettes.quiz, icon: ClipboardCheck, label: 'Quiz', hint: hintFor(quizzes), count: quizzes.length } : null,
+    exams.length ? { key: 'exam', ...palettes.exam, icon: GraduationCap, label: 'Exam', hint: hintFor(exams), count: exams.length } : null,
+    totalUnmarkedCount > 0
+      ? { key: 'unmarked', ...palettes.info, icon: Clock, label: 'Unmarked', hint: backlogCount > 0 ? '7d' : 'Today', count: totalUnmarkedCount }
+      : null,
+    officialUpdates.length ? { key: 'cr', ...palettes.warn, icon: Megaphone, label: 'CR', count: officialUpdates.length } : null,
+    holidays.length ? { key: 'holiday', ...palettes.holiday, icon: Sun, label: 'Holiday', hint: hintFor(holidays), count: holidays.length } : null,
+    joinableSchedule ? { key: 'connect', ...palettes.info, icon: Link2, label: 'Connect CR', count: 1 } : null,
+  ].filter(Boolean);
 
   const joinableMeta = joinableSchedule
     ? [
@@ -449,23 +389,23 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
         .join(' · ')
     : '';
 
+  /* ---------- hero ---------- */
   const heroClass = liveClass || nextFull;
+  const startsLater = heroClass?.start && mins(heroClass.start) > nowMin;
+  const heroCountdown = liveClass?.end
+    ? `${duration(mins(liveClass.end) - nowMin)} left`
+    : startsLater
+      ? `In ${duration(mins(heroClass.start) - nowMin)}`
+      : '';
   const heroTitle = liveClass
     ? `Now: ${liveClass.name || liveClass.code}`
     : nextFull
       ? `Up next: ${nextFull.name || nextFull.code}`
       : classesLeftToday > 0
-        ? `${classesLeftToday} class${classesLeftToday === 1 ? '' : 'es'} left today`
+        ? `${plural(classesLeftToday, 'class')} left today`
         : 'All classes done today';
   const heroMeta = heroClass
-    ? [
-        liveClass && liveClass.end
-          ? classCountdown(mins(liveClass.end), nowMin, true)
-          : heroClass.start
-            ? `${heroClass.start}${mins(heroClass.start) > nowMin ? ` · ${classCountdown(mins(heroClass.start), nowMin, false)}` : ''}`
-            : null,
-        heroClass.room,
-      ]
+    ? [liveClass ? heroCountdown : [heroClass.start, heroCountdown].filter(Boolean).join(' · '), heroClass.room]
         .filter(Boolean)
         .join(' · ')
     : totalActionCount > 0
@@ -475,32 +415,77 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
   const att = vm.att;
   const attOk = att && (att.pct ?? 0) >= vm.target;
 
+  /* ---------- modal sections ---------- */
+  const subjectAlerts = [...criticalSubjects, ...riskSubjects];
+  const todoCount = pendingToday.length + backlogCount + (joinableSchedule ? 1 : 0);
+  const attendanceCount = subjectAlerts.length;
+  const updates = [
+    ...(note ? [{ key: 'note', tone: palettes.bad, icon: BellRing, title: note }] : []),
+    ...todayEvents.map((e) => ({
+      key: `tev-${e.id}`,
+      tone: palettes.warn,
+      icon: CalendarDays,
+      title: e.title,
+      badge: 'Today',
+      sub: e.affectsClasses ? 'Affected classes are cancelled today.' : e.type,
+    })),
+    ...officialUpdates.map((u, i) => ({
+      key: `off-${u.id || u._id || i}`,
+      tone: u.status === 'pending' ? palettes.warn : palettes.info,
+      icon: Megaphone,
+      title: updateText(u),
+      badge: u.status === 'pending' ? 'Needs action' : 'CR',
+      sub: u.status === 'pending' ? 'Open Official Schedule to confirm or dismiss.' : 'New official update from your CR.',
+      to: ROUTES.official,
+    })),
+    ...campusEvents.map((ev) => ({
+      key: `cev-${ev.id}`,
+      tone: palettes.info,
+      icon: CalendarDays,
+      title: ev.title,
+      badge: countdownLabel(dayDiff(todayIso, ev.startDate)),
+      sub: dateRange(ev),
+      to: ROUTES.calendar,
+    })),
+  ];
+
+  const has = {
+    todo: todoCount > 0,
+    attendance: attendanceCount > 0 || overallLow,
+    exams: assessments.length > 0,
+    holidays: holidays.length > 0,
+    updates: updates.length > 0,
+  };
+
   const modalTabs = [
-    ['all', 'All', totalActionCount],
-    hasAssessments ? ['assessments', 'Quiz & Exam', quizzes.length + exams.length] : null,
-    hasAcademicUrgent ? ['critical', 'Attendance', criticalSubjects.length + riskSubjects.length] : null,
-    hasHolidays ? ['holidays', 'Holidays', holidays.length] : null,
-    hasNotices
-      ? [
-          'notices',
-          'Updates',
-          officialUpdates.length +
-            unmarkedPast.length +
-            backlogCount +
-            todayEvents.length +
-            (note ? 1 : 0) +
-            (joinableSchedule ? 1 : 0),
-        ]
-      : null,
+    ['all', 'All', 0],
+    has.todo ? ['todo', 'To do', todoCount] : null,
+    has.attendance ? ['attendance', 'Attendance', attendanceCount] : null,
+    has.exams ? ['exams', 'Exams', assessments.length] : null,
+    has.holidays ? ['holidays', 'Holidays', holidays.length] : null,
+    has.updates ? ['updates', 'Updates', updates.length] : null,
   ].filter(Boolean);
 
   const activeTab = modalTabs.some(([k]) => k === tab) ? tab : 'all';
-  const showSection = (key) => activeTab === 'all' || activeTab === key;
-  const closeModal = () => setOpen(false);
-  const goToOfficialConnect = () => {
-    closeModal();
-    navigate(ROUTES.official);
+  const show = (key) => has[key] && (activeTab === 'all' || activeTab === key);
+  const preview = (list) => (activeTab === 'all' ? list.slice(0, PREVIEW) : list);
+  const hiddenCount = (list) => list.length - preview(list).length;
+
+  const closeModal = () => {
+    setOpen(false);
+    setTab('all');
   };
+  const goTo = (route, options) => {
+    closeModal();
+    navigate(route, options);
+  };
+  const linkTo = (route) => (vm.demo ? null : route);
+  const headerLink = (route, label) =>
+    vm.demo ? null : <QuickLink to={route} label={label} onBeforeGo={closeModal} />;
+
+  const solidBg = dark ? '#F4F4F5' : colors.accent;
+  const solidInk = dark ? '#111113' : '#FFFFFF';
+  const card = { backgroundColor: colors.inset, borderColor: colors.line };
 
   return (
     <>
@@ -517,23 +502,13 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
           onPress={() => setOpen(true)}
           accessibilityRole="button"
           accessibilityLabel={`Student brief. ${heroTitle}. ${collapsedBadges.map((b) => `${b.label} ${b.count}`).join(', ')}`}
-          style={({ pressed }) => [
-            st.barPress,
-            pressed && { backgroundColor: dark ? 'rgba(255,255,255,0.06)' : colors.hover },
-          ]}
+          style={({ pressed }) => [st.barPress, pressed && { backgroundColor: dark ? 'rgba(255,255,255,0.06)' : colors.hover }]}
         >
           <View style={st.barTop}>
             <View
               style={[
                 st.barIcon,
-                {
-                  backgroundColor:
-                    criticalSubjects.length > 0
-                      ? palettes.bad.bg
-                      : liveClass
-                        ? palettes.holiday.bg
-                        : colors.brandBg,
-                },
+                { backgroundColor: liveClass ? palettes.holiday.bg : criticalSubjects.length > 0 ? palettes.bad.bg : colors.brandBg },
               ]}
             >
               {liveClass ? (
@@ -546,12 +521,8 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
             </View>
 
             <View style={st.flex}>
-              <Text numberOfLines={1} style={[st.barTitle, { color: colors.ink }]}>
-                {heroTitle}
-              </Text>
-              <Text numberOfLines={1} style={[st.barMeta, { color: colors.muted }]}>
-                {heroMeta}
-              </Text>
+              <Text numberOfLines={2} style={[st.barTitle, { color: colors.ink }]}>{heroTitle}</Text>
+              <Text numberOfLines={1} style={[st.barMeta, { color: colors.muted }]}>{heroMeta}</Text>
             </View>
 
             <View style={[st.openPill, { backgroundColor: colors.inset, borderColor: colors.line }]}>
@@ -562,9 +533,18 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
 
           <View style={st.badgeRow}>
             {collapsedBadges.length > 0 ? (
-              collapsedBadges.map(({ key, ...badge }) => <NumberBadge key={key} {...badge} />)
+              <>
+                {collapsedBadges.slice(0, MAX_BADGES).map(({ key, ...badge }) => (
+                  <NumberBadge key={key} {...badge} />
+                ))}
+                {collapsedBadges.length > MAX_BADGES ? (
+                  <View style={[st.numBadge, st.moreBadge, { backgroundColor: colors.inset, borderColor: colors.line }]}>
+                    <Text style={[st.numBadgeLabel, { color: colors.body }]}>+{collapsedBadges.length - MAX_BADGES} more</Text>
+                  </View>
+                ) : null}
+              </>
             ) : (
-              <View style={[st.numBadge, { backgroundColor: palettes.holiday.bg, borderColor: palettes.holiday.line }]}>
+              <View style={[st.numBadge, st.moreBadge, { backgroundColor: palettes.holiday.bg, borderColor: palettes.holiday.line }]}>
                 <ShieldCheck size={13} color={palettes.holiday.iconColor} />
                 <Text style={[st.numBadgeLabel, { color: palettes.holiday.fg }]}>All caught up · No urgent alerts</Text>
               </View>
@@ -573,35 +553,24 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
         </Pressable>
 
         {joinableSchedule ? (
-          <View
-            style={[
-              st.connectBanner,
-              {
-                borderTopColor: palettes.info.line,
-                backgroundColor: palettes.info.bg,
-              },
-            ]}
-          >
+          <View style={[st.connectBanner, { borderTopColor: palettes.info.line, backgroundColor: palettes.info.bg }]}>
             <View style={[st.connectIcon, { backgroundColor: dark ? 'rgba(56, 189, 248, 0.18)' : colors.surface }]}>
               <Link2 size={15} color={palettes.info.iconColor} />
             </View>
-            <View style={st.flex}>
+            <View style={st.connectText}>
               <Text style={[st.connectTitle, { color: palettes.info.fg }]}>Official schedule ready to connect</Text>
               <Text style={[st.connectSub, { color: colors.body }]}>
                 {joinableMeta || 'Matches your year, semester, branch & section'}
               </Text>
             </View>
             <Pressable
-              onPress={goToOfficialConnect}
+              onPress={() => goTo(ROUTES.official)}
               accessibilityRole="button"
               accessibilityLabel="Connect official schedule"
-              style={({ pressed }) => [
-                st.connectBtn,
-                { backgroundColor: dark ? '#F4F4F5' : colors.accent, opacity: pressed ? 0.85 : 1 },
-              ]}
+              style={({ pressed }) => [st.connectBtn, { backgroundColor: solidBg, opacity: pressed ? 0.85 : 1 }]}
             >
-              <Text style={[st.connectBtnText, { color: dark ? '#111113' : '#FFFFFF' }]}>Connect</Text>
-              <ArrowRight size={13} color={dark ? '#111113' : '#FFFFFF'} />
+              <Text style={[st.connectBtnText, { color: solidInk }]}>Connect</Text>
+              <ArrowRight size={13} color={solidInk} />
             </Pressable>
           </View>
         ) : null}
@@ -609,12 +578,11 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
 
       <Modal open={open} onClose={closeModal} title="Student Brief">
         <View style={st.modalBody}>
-          {/* Filter tabs when there are multiple categories */}
+          {/* Tabs: one swipeable row */}
           {modalTabs.length > 2 && (
-            <View style={st.tabRow}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.tabRow}>
               {modalTabs.map(([k, label, cnt]) => {
                 const on = activeTab === k;
-                const fg = on ? (dark ? '#111113' : '#FFFFFF') : colors.body;
                 return (
                   <Pressable
                     key={k}
@@ -623,41 +591,30 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
                     accessibilityState={{ selected: on }}
                     style={[
                       st.tabChip,
-                      {
-                        backgroundColor: on ? (dark ? '#F4F4F5' : colors.accent) : colors.inset,
-                        borderColor: on ? 'transparent' : colors.line,
-                      },
+                      { backgroundColor: on ? solidBg : colors.inset, borderColor: on ? 'transparent' : colors.line },
                     ]}
                   >
-                    <Text style={[st.tabText, { color: fg }]}>
-                      {label}
-                      {cnt > 0 ? ` (${cnt})` : ''}
-                    </Text>
+                    <Text style={[st.tabText, { color: on ? solidInk : colors.body }]}>{label}</Text>
+                    {cnt > 0 ? <Text style={[st.tabCount, { color: on ? solidInk : colors.muted }]}>{cnt}</Text> : null}
                   </Pressable>
                 );
               })}
-            </View>
+            </ScrollView>
           )}
 
-          {/* Live / Up Next Class + Quick Attendance Meter */}
+          {/* Class + attendance summary (side by side when there is room) */}
           {activeTab === 'all' && (heroClass || att) ? (
             <View style={st.pulseGrid}>
               {heroClass ? (
-                <View style={[st.pulseBox, { backgroundColor: colors.inset, borderColor: colors.line }]}>
-                  <View style={st.stripTop}>
+                <View style={[st.pulseBox, card]}>
+                  <View style={st.rowBetween}>
                     <Text style={[st.pulseLabel, { color: liveClass ? palettes.holiday.fg : colors.accentInk || colors.accentSoft }]}>
-                      {liveClass ? 'HAPPENING NOW' : 'UP NEXT TODAY'}
+                      {liveClass ? 'HAPPENING NOW' : 'UP NEXT'}
                     </Text>
-                    <Text style={[st.pulseTag, { color: colors.muted }]}>
-                      {liveClass && liveClass.end
-                        ? classCountdown(mins(liveClass.end), nowMin, true)
-                        : heroClass.start
-                          ? classCountdown(mins(heroClass.start), nowMin, false)
-                          : ''}
-                    </Text>
+                    <Text style={[st.pulseTag, { color: colors.muted }]}>{heroCountdown}</Text>
                   </View>
                   <Text style={[st.pulseTitle, { color: colors.ink }]}>{heroClass.name || heroClass.code}</Text>
-                  <Text style={[st.stripSub, { color: colors.muted, textTransform: 'capitalize' }]}>
+                  <Text style={[st.stripSub, st.capitalize, { color: colors.muted }]}>
                     {[heroClass.start && heroClass.end ? `${heroClass.start}–${heroClass.end}` : heroClass.start, heroClass.type, heroClass.room]
                       .filter(Boolean)
                       .join(' · ')}
@@ -666,19 +623,19 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
               ) : null}
 
               {att ? (
-                <View style={[st.pulseBox, { backgroundColor: colors.inset, borderColor: colors.line }]}>
-                  <View style={st.stripTop}>
-                    <Text style={[st.pulseLabel, { color: colors.muted }]}>OVERALL ATTENDANCE</Text>
+                <View style={[st.pulseBox, card]}>
+                  <View style={st.rowBetween}>
+                    <Text style={[st.pulseLabel, { color: colors.muted }]}>ATTENDANCE</Text>
                     <Text style={[st.pulseTag, { color: colors.muted }]}>
-                      {classesLeftToday > 0 ? `${classesLeftToday} class${classesLeftToday === 1 ? '' : 'es'} left` : 'Day complete'}
+                      {classesLeftToday > 0 ? `${plural(classesLeftToday, 'class')} left` : 'Day complete'}
                     </Text>
                   </View>
                   <View style={st.attHeadline}>
-                    <Text style={[st.attPct, { color: att.held === 0 ? colors.muted : attOk ? colors.okFg : colors.badFg }]}>
+                    <Text style={[st.attPct, { color: !att.held ? colors.muted : attOk ? colors.okFg : colors.badFg }]}>
                       {att.pct == null ? '–' : `${Math.round(att.pct)}%`}
                     </Text>
                     <Text style={[st.stripSub, { color: colors.muted }]}>
-                      {att.att}/{att.held} held · Target {vm.target}%
+                      {att.att}/{att.held} · Target {vm.target}%
                     </Text>
                   </View>
                   <Meter value={att.pct ?? 0} marker={vm.target} color={attOk ? colors.okSolid : colors.badSolid} />
@@ -687,280 +644,215 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
             </View>
           ) : null}
 
-          {/* Quizzes & Exams (High Priority) */}
-          {showSection('assessments') && (hasAssessments || activeTab === 'assessments') ? (
-            <View style={st.section}>
-              <SectionLabel right={!vm.demo ? <QuickLink to={ROUTES.calendar} label="Calendar" onBeforeGo={closeModal} /> : null}>
-                Quizzes & exams ({quizzes.length + exams.length})
-              </SectionLabel>
-              {quizzes.map((q) => {
-                const diff = dayDiff(todayIso, q.startDate);
-                return (
-                  <InfoStrip
-                    key={q.id}
-                    tone={palettes.quiz}
-                    icon={ClipboardCheck}
-                    title={q.title}
-                    badge={countdownLabel(diff)}
-                    sub={`Quiz · ${fmtShort(q.startDate)}${q.affectsClasses ? ' · Cancels classes' : ''}`}
-                    onPressTo={vm.demo ? null : ROUTES.calendar}
-                    onBeforeGo={closeModal}
-                  />
-                );
-              })}
-              {exams.map((ex) => {
-                const diff = dayDiff(todayIso, ex.startDate);
-                const range = ex.endDate !== ex.startDate ? `${fmtShort(ex.startDate)} – ${fmtShort(ex.endDate)}` : fmtShort(ex.startDate);
-                return (
-                  <InfoStrip
-                    key={ex.id}
-                    tone={palettes.exam}
-                    icon={GraduationCap}
-                    title={ex.title}
-                    badge={countdownLabel(diff)}
-                    sub={`Exam · ${range}${ex.affectsClasses ? ' · Regular classes off' : ''}`}
-                    onPressTo={vm.demo ? null : ROUTES.calendar}
-                    onBeforeGo={closeModal}
-                  />
-                );
-              })}
-            </View>
-          ) : null}
-
-          {/* Critical & At-Risk Classes */}
-          {showSection('critical') && (hasAcademicUrgent || overallLow) ? (
-            <View style={st.section}>
-              <SectionLabel right={!vm.demo ? <QuickLink to={ROUTES.attendance} label="Attendance" onBeforeGo={closeModal} /> : null}>
-                Critical & at-risk classes ({criticalSubjects.length + riskSubjects.length})
-              </SectionLabel>
-              {overallLow ? (
-                <InfoStrip
-                  tone={palettes.bad}
-                  icon={TrendingDown}
-                  title={`Overall attendance is ${Math.round(att.pct)}%`}
-                  badge="Below target"
-                  sub={`Target is ${vm.target}%. Focus on attending critical subjects first.`}
-                />
-              ) : null}
-              {criticalSubjects.map((s) => (
-                <InfoStrip
-                  key={s.key}
-                  tone={palettes.bad}
-                  icon={XCircle}
-                  title={`${s.name || s.code} · ${Math.round(s.pct)}%`}
-                  badge={s.scheduledToday ? 'Today' : `${s.att}/${s.held}`}
-                  sub={`${s.tip} (target ${s.t}%)`}
-                  onPressTo={vm.demo ? null : ROUTES.attendance}
-                  onBeforeGo={closeModal}
-                />
-              ))}
-              {riskSubjects.map((s) => (
-                <InfoStrip
-                  key={s.key}
-                  tone={palettes.warn}
-                  icon={AlertTriangle}
-                  title={`${s.name || s.code} · ${Math.round(s.pct)}%`}
-                  badge={s.scheduledToday ? 'Today' : 'Close'}
-                  sub={`${s.tip} (${s.att}/${s.held}, target ${s.t}%)`}
-                  onPressTo={vm.demo ? null : ROUTES.attendance}
-                  onBeforeGo={closeModal}
-                />
-              ))}
-            </View>
-          ) : null}
-
-          {/* Next Holidays & Breaks */}
-          {showSection('holidays') && hasHolidays ? (
-            <View style={st.section}>
-              <SectionLabel right={!vm.demo ? <QuickLink to={ROUTES.calendar} label="Calendar" onBeforeGo={closeModal} /> : null}>
-                Next holidays & breaks ({holidays.length})
-              </SectionLabel>
-              {holidays.slice(0, 4).map((h) => {
-                const diff = dayDiff(todayIso, h.startDate);
-                const days = spanDays(h.startDate, h.endDate);
-                const range = h.endDate !== h.startDate ? `${fmtShort(h.startDate)} – ${fmtShort(h.endDate)}` : fmtShort(h.startDate);
-                return (
-                  <InfoStrip
-                    key={h.id}
-                    tone={palettes.holiday}
-                    icon={Sun}
-                    title={h.title}
-                    badge={countdownLabel(diff)}
-                    sub={`${range} · ${days} day${days === 1 ? '' : 's'} off`}
-                    onPressTo={vm.demo ? null : ROUTES.calendar}
-                    onBeforeGo={closeModal}
-                  />
-                );
-              })}
-            </View>
-          ) : null}
-
-          {/* Action queue: Today's notices, unmarked classes, campus events, CR updates */}
-          {showSection('notices') && (hasNotices || campusEvents.length > 0) ? (
-            <View style={st.section}>
-              <SectionLabel right={!vm.demo && officialUpdates.length ? <QuickLink to={ROUTES.official} label="Official" onBeforeGo={closeModal} /> : null}>
-                Student notices & tasks
-              </SectionLabel>
-              {note ? <InfoStrip tone={palettes.bad} icon={BellRing} title={note} /> : null}
+          {/* 1. Things to act on */}
+          {show('todo') ? (
+            <Section title="To do" count={todoCount}>
               {pendingToday.length > 0 ? (
-                <View style={[st.actionCard, { backgroundColor: palettes.info.bg, borderColor: palettes.info.line }]}>
+                <View style={[st.actionCard, card]}>
                   <InfoStrip
+                    flat
                     tone={palettes.info}
                     icon={Clock}
-                    title={
-                      unmarkedPast.length > 0
-                        ? `${unmarkedPast.length} earlier · ${pendingToday.length} pending today`
-                        : `${pendingToday.length} class${pendingToday.length === 1 ? '' : 'es'} pending today`
-                    }
-                    badge="Today"
-                    sub={pendingToday.map((c) => c.code || c.name).slice(0, 4).join(', ')}
+                    title={`${plural(pendingToday.length, 'class')} to mark today`}
+                    sub={[
+                      unmarkedPast.length > 0 ? `${unmarkedPast.length} already over` : null,
+                      pendingToday.map((c) => c.code || c.name).slice(0, 4).join(', '),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   />
                   {onBulkMark ? (
                     <View style={st.actionRow}>
-                      <Pressable
+                      <BulkButton
+                        tone={palettes.holiday}
+                        icon={Check}
+                        label="All present"
+                        busy={bulkBusy === 'present'}
                         disabled={Boolean(bulkBusy)}
                         onPress={() => handleBulkMark('present')}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Mark all ${pendingToday.length} pending classes today as present`}
-                        style={({ pressed }) => [
-                          st.bulkBtn,
-                          {
-                            backgroundColor: palettes.holiday.bg,
-                            borderColor: palettes.holiday.line,
-                            opacity: bulkBusy ? 0.6 : pressed ? 0.85 : 1,
-                          },
-                        ]}
-                      >
-                        <Check size={14} color={palettes.holiday.iconColor} />
-                        <Text style={[st.bulkBtnText, { color: palettes.holiday.fg }]}>
-                          {bulkBusy === 'present' ? 'Marking…' : 'All Present'}
-                        </Text>
-                      </Pressable>
-                      <Pressable
+                        a11y={`Mark all ${pendingToday.length} pending classes today as present`}
+                      />
+                      <BulkButton
+                        tone={palettes.bad}
+                        icon={X}
+                        label="All absent"
+                        busy={bulkBusy === 'absent'}
                         disabled={Boolean(bulkBusy)}
                         onPress={() => handleBulkMark('absent')}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Mark all ${pendingToday.length} pending classes today as absent`}
-                        style={({ pressed }) => [
-                          st.bulkBtn,
-                          {
-                            backgroundColor: palettes.bad.bg,
-                            borderColor: palettes.bad.line,
-                            opacity: bulkBusy ? 0.6 : pressed ? 0.85 : 1,
-                          },
-                        ]}
-                      >
-                        <X size={14} color={palettes.bad.iconColor} />
-                        <Text style={[st.bulkBtnText, { color: palettes.bad.fg }]}>
-                          {bulkBusy === 'absent' ? 'Marking…' : 'All Absent'}
-                        </Text>
-                      </Pressable>
+                        a11y={`Mark all ${pendingToday.length} pending classes today as absent`}
+                      />
                     </View>
                   ) : null}
                 </View>
               ) : null}
+
               {backlogCount > 0 ? (
-                <View style={[st.actionCard, { backgroundColor: palettes.warn.bg, borderColor: palettes.warn.line }]}>
+                <View style={[st.actionCard, card]}>
                   <InfoStrip
+                    flat
                     tone={palettes.warn}
                     icon={CalendarDays}
-                    title={`${backlogCount} unmarked class${backlogCount === 1 ? '' : 'es'} in the last 7 days`}
-                    badge="Backlog"
+                    title={`${plural(backlogCount, 'class')} unmarked in the last 7 days`}
                     sub={
                       backlogDays
                         .slice(0, 4)
-                        .map((d) => `${fmtShort(d.date)} (${d.classes.length})`)
+                        .map((d) => `${fmtShort(d.date)} (${d.classes?.length || 0})`)
                         .join(' · ') + (backlogDays.length > 4 ? ` · +${backlogDays.length - 4} more` : '')
                     }
                   />
                   {!vm.demo ? (
                     <Button
                       icon={CalendarDays}
-                      onPress={() => {
-                        closeModal();
-                        navigate(ROUTES.calendar, { state: { focusDate: backlogDays[backlogDays.length - 1].date } });
-                      }}
+                      onPress={() => goTo(ROUTES.calendar, { state: { focusDate: backlogDays[backlogDays.length - 1]?.date } })}
                     >
                       Review & mark on Calendar
                     </Button>
                   ) : null}
                 </View>
               ) : null}
-              {todayEvents.map((e) => (
-                <InfoStrip
-                  key={`tev-${e.id}`}
-                  tone={palettes.warn}
-                  icon={CalendarDays}
-                  title={e.title}
-                  badge="Today"
-                  sub={e.affectsClasses ? 'Affected classes are cancelled today.' : e.type}
-                />
-              ))}
+
               {joinableSchedule ? (
-                <View style={[st.connectModalCard, { backgroundColor: palettes.info.bg, borderColor: palettes.info.line }]}>
+                <View style={[st.actionCard, card]}>
                   <InfoStrip
+                    flat
                     tone={palettes.info}
                     icon={Link2}
                     title="Official schedule available for your class"
-                    badge="Ready"
                     sub={
                       joinableMeta
-                        ? `${joinableMeta} — connect to auto-sync classes, quizzes, exams & holidays.`
+                        ? `${joinableMeta}. Connect to auto-sync classes, quizzes, exams & holidays.`
                         : 'Matches your year, semester, branch & section. Connect to auto-sync updates.'
                     }
                   />
-                  <Button icon={Link2} onPress={goToOfficialConnect}>
+                  <Button icon={Link2} onPress={() => goTo(ROUTES.official)}>
                     Connect official schedule
                   </Button>
                 </View>
               ) : null}
-              {officialUpdates.slice(0, 5).map((u, i) => (
-                <InfoStrip
-                  key={`off-${u.id || u._id || i}`}
-                  tone={u.status === 'pending' ? palettes.warn : palettes.info}
-                  icon={Megaphone}
-                  title={typeof u.summary === 'string' ? u.summary : u.summary?.text || `A ${u.targetKind || 'schedule'} was ${u.change || 'updated'}.`}
-                  badge={u.status === 'pending' ? 'Needs action' : 'CR'}
-                  sub={u.status === 'pending' ? 'Open Official Schedule to confirm or dismiss.' : 'New official update from your CR.'}
-                  onPressTo={vm.demo ? null : ROUTES.official}
-                  onBeforeGo={closeModal}
-                />
-              ))}
-              {campusEvents.slice(0, 2).map((ev) => (
-                <InfoStrip
-                  key={`cev-${ev.id}`}
-                  tone={palettes.info}
-                  icon={CalendarDays}
-                  title={ev.title}
-                  badge={countdownLabel(dayDiff(todayIso, ev.startDate))}
-                  sub={fmtShort(ev.startDate)}
-                  onPressTo={vm.demo ? null : ROUTES.calendar}
-                  onBeforeGo={closeModal}
-                />
-              ))}
-            </View>
+            </Section>
           ) : null}
 
-          {!totalActionCount && !hasAcademicUrgent && !hasAssessments && !hasHolidays && !hasNotices ? (
-            <Card style={[st.clearBox, { backgroundColor: colors.inset }]}>
+          {/* 2. Attendance alerts */}
+          {show('attendance') ? (
+            <Section
+              title="Attendance alerts"
+              count={attendanceCount}
+              link={headerLink(ROUTES.attendance, 'Open')}
+              hidden={hiddenCount(subjectAlerts)}
+              onMore={() => setTab('attendance')}
+            >
+              {overallLow ? (
+                <InfoStrip
+                  tone={palettes.bad}
+                  icon={TrendingDown}
+                  title={`Overall attendance is ${Math.round(att.pct)}%`}
+                  badge="Below target"
+                  sub={`Target is ${vm.target}%. Focus on critical subjects first.`}
+                />
+              ) : null}
+              {preview(subjectAlerts).map((s) => {
+                const bad = s.level === 'critical';
+                return (
+                  <InfoStrip
+                    key={s.key}
+                    tone={bad ? palettes.bad : palettes.warn}
+                    icon={bad ? XCircle : AlertTriangle}
+                    title={`${s.name || s.code} · ${Math.round(s.pct)}%`}
+                    badge={s.scheduledToday ? 'Class today' : null}
+                    sub={`${s.tip} (${s.att}/${s.held}, target ${s.t}%)`}
+                    onPressTo={linkTo(ROUTES.attendance)}
+                    onBeforeGo={closeModal}
+                  />
+                );
+              })}
+            </Section>
+          ) : null}
+
+          {/* 3. Quizzes & exams, soonest first */}
+          {show('exams') ? (
+            <Section
+              title="Quizzes & exams"
+              count={assessments.length}
+              link={headerLink(ROUTES.calendar, 'Calendar')}
+              hidden={hiddenCount(assessments)}
+              onMore={() => setTab('exams')}
+            >
+              {preview(assessments).map((e) => {
+                const quiz = e.type === 'quiz';
+                return (
+                  <InfoStrip
+                    key={e.id}
+                    tone={quiz ? palettes.quiz : palettes.exam}
+                    icon={quiz ? ClipboardCheck : GraduationCap}
+                    title={e.title}
+                    badge={countdownLabel(dayDiff(todayIso, e.startDate))}
+                    sub={`${quiz ? 'Quiz' : 'Exam'} · ${dateRange(e)}${e.affectsClasses ? ' · Classes off' : ''}`}
+                    onPressTo={linkTo(ROUTES.calendar)}
+                    onBeforeGo={closeModal}
+                  />
+                );
+              })}
+            </Section>
+          ) : null}
+
+          {/* 4. Holidays */}
+          {show('holidays') ? (
+            <Section
+              title="Holidays & breaks"
+              count={holidays.length}
+              link={headerLink(ROUTES.calendar, 'Calendar')}
+              hidden={hiddenCount(holidays)}
+              onMore={() => setTab('holidays')}
+            >
+              {preview(holidays).map((h) => (
+                <InfoStrip
+                  key={h.id}
+                  tone={palettes.holiday}
+                  icon={Sun}
+                  title={h.title}
+                  badge={countdownLabel(dayDiff(todayIso, h.startDate))}
+                  sub={`${dateRange(h)} · ${plural(spanDays(h.startDate, h.endDate), 'day')} off`}
+                  onPressTo={linkTo(ROUTES.calendar)}
+                  onBeforeGo={closeModal}
+                />
+              ))}
+            </Section>
+          ) : null}
+
+          {/* 5. Notices and CR updates */}
+          {show('updates') ? (
+            <Section
+              title="Updates"
+              count={updates.length}
+              link={officialUpdates.length ? headerLink(ROUTES.official, 'Official') : null}
+              hidden={hiddenCount(updates)}
+              onMore={() => setTab('updates')}
+            >
+              {preview(updates).map(({ key, to, ...u }) => (
+                <InfoStrip key={key} {...u} onPressTo={to ? linkTo(to) : null} onBeforeGo={closeModal} />
+              ))}
+              {officialUpdates.length > 0 && onReadAll && !vm.demo ? (
+                <Button
+                  variant="glass"
+                  onPress={() => {
+                    onReadAll();
+                    closeModal();
+                  }}
+                >
+                  Mark CR updates as read
+                </Button>
+              ) : null}
+            </Section>
+          ) : null}
+
+          {!Object.values(has).some(Boolean) ? (
+            <View style={[st.clearBox, card]}>
               <CheckCircle2 size={28} color={colors.okIcon} />
               <Text style={[st.pulseTitle, { color: colors.okFg }]}>All caught up</Text>
               <Text style={[st.stripSub, { color: colors.muted, textAlign: 'center' }]}>
-                No quizzes, exams, critical subjects, or unread CR updates right now.
+                Nothing needs your attention right now.
               </Text>
-            </Card>
-          ) : null}
-
-          {officialUpdates.length > 0 && onReadAll && !vm.demo ? (
-            <Button
-              variant="glass"
-              onPress={() => {
-                onReadAll();
-                closeModal();
-              }}
-            >
-              Mark CR updates as read
-            </Button>
+            </View>
           ) : null}
         </View>
       </Modal>
@@ -970,129 +862,43 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
 
 const st = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
-  barCard: {
-    borderRadius: 16,
-    borderWidth: HAIR,
-    overflow: 'hidden',
-  },
-  barPress: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 9,
-  },
-  connectBanner: {
-    borderTopWidth: HAIR,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 8,
-  },
-  connectIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  connectTitle: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
-  connectSub: { fontSize: 11.5, lineHeight: 16 },
-  connectBtn: {
-    minHeight: 34,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  connectBtnText: { fontSize: 12.5, fontWeight: '700' },
-  connectModalCard: {
-    borderRadius: 16,
-    borderWidth: HAIR,
-    padding: 8,
-    gap: 8,
-  },
-  actionCard: {
-    borderRadius: 16,
-    borderWidth: HAIR,
-    padding: 8,
-    gap: 8,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  bulkBtn: {
-    flex: 1,
-    minWidth: 120,
-    minHeight: 38,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
-    borderWidth: HAIR,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  bulkBtnText: { fontSize: 13, fontWeight: '700' },
+  rowBetween: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  capitalize: { textTransform: 'capitalize' },
+
+  /* collapsed card */
+  barCard: { borderRadius: 16, borderWidth: HAIR, overflow: 'hidden' },
+  barPress: { paddingHorizontal: 12, paddingVertical: 10, gap: 9 },
   barTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   barIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   barTitle: { fontSize: 14, fontWeight: '700', lineHeight: 19 },
   barMeta: { fontSize: 12, lineHeight: 16, marginTop: 1 },
-  openPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    minHeight: 30,
-    paddingLeft: 10,
-    paddingRight: 7,
-    borderRadius: 999,
-    borderWidth: HAIR,
-  },
+  openPill: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 30, paddingLeft: 10, paddingRight: 7, borderRadius: 999, borderWidth: HAIR },
   openText: { fontSize: 12, fontWeight: '700' },
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  numBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 28,
-    paddingLeft: 8,
-    paddingRight: 4,
-    paddingVertical: 3,
-    borderRadius: 999,
-    borderWidth: HAIR,
-  },
-  numBadgeLabel: { fontSize: 12, fontWeight: '700' },
+  numBadge: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 28, paddingLeft: 8, paddingRight: 4, paddingVertical: 3, borderRadius: 999, borderWidth: HAIR },
+  moreBadge: { paddingRight: 8 },
+  numBadgeLabel: { flexShrink: 1, fontSize: 12, fontWeight: '700' },
   numBadgeHint: { fontSize: 11.5, fontWeight: '600', opacity: 0.9 },
-  numPill: {
-    minWidth: 20,
-    height: 20,
-    paddingHorizontal: 6,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  numPillText: { fontSize: 11.5, fontWeight: '800' },
+  countPill: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  countText: { fontSize: 11.5, fontWeight: '800' },
 
-  modalBody: { gap: 16 },
-  tabRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  tabChip: {
-    minHeight: 34,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: HAIR,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabText: { fontSize: 12.5, fontWeight: '700' },
+  connectBanner: { borderTopWidth: HAIR, paddingHorizontal: 12, paddingVertical: 9, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  connectIcon: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  connectText: { flexGrow: 1, flexShrink: 1, flexBasis: 180, minWidth: 0 },
+  connectTitle: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
+  connectSub: { fontSize: 11.5, lineHeight: 16 },
+  connectBtn: { marginLeft: 'auto', minHeight: 36, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  connectBtnText: { fontSize: 12.5, fontWeight: '700' },
 
-  pulseGrid: { gap: 8 },
-  pulseBox: { borderRadius: 14, borderWidth: HAIR, padding: 12, gap: 6 },
+  /* modal */
+  modalBody: { gap: 18 },
+  tabRow: { flexDirection: 'row', gap: 6, paddingRight: 4 },
+  tabChip: { minHeight: 36, paddingHorizontal: 13, borderRadius: 999, borderWidth: HAIR, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  tabText: { fontSize: 13, fontWeight: '700' },
+  tabCount: { fontSize: 11.5, fontWeight: '800' },
+
+  pulseGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  pulseBox: { flexGrow: 1, flexShrink: 1, flexBasis: 240, borderRadius: 14, borderWidth: HAIR, padding: 12, gap: 6 },
   pulseLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
   pulseTitle: { fontSize: 15, fontWeight: '700', lineHeight: 20 },
   pulseTag: { fontSize: 12, fontWeight: '600' },
@@ -1100,28 +906,27 @@ const st = StyleSheet.create({
   attPct: { fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
 
   section: { gap: 8 },
-  secHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  secLabel: { fontSize: 11.5, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase' },
-  quickLink: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 28, paddingHorizontal: 4 },
+  secHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 28 },
+  secTitle: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  secLabel: { flexShrink: 1, fontSize: 11.5, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase' },
+  quickLink: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32, paddingHorizontal: 4 },
   quickLinkText: { fontSize: 12.5, fontWeight: '700' },
+  moreBtn: { minHeight: 36, borderRadius: 12, borderWidth: HAIR, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  moreText: { fontSize: 12.5, fontWeight: '700' },
 
-  strip: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    paddingVertical: 10,
-    paddingLeft: 13,
-    paddingRight: 10,
-    borderRadius: 14,
-    borderWidth: HAIR,
-    overflow: 'hidden',
-  },
-  stripBar: { position: 'absolute', left: 0, top: 8, bottom: 8, width: 3.5, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
-  stripIcon: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
-  stripTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
-  stripTitle: { flexShrink: 1, fontSize: 13.5, fontWeight: '700', lineHeight: 19 },
+  strip: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 10, borderRadius: 14, borderWidth: HAIR },
+  stripFlat: { padding: 0, borderWidth: 0 },
+  stripIcon: { width: 32, height: 32, borderRadius: 10, borderWidth: HAIR, alignItems: 'center', justifyContent: 'center' },
+  stripTitle: { fontSize: 13.5, fontWeight: '700', lineHeight: 19 },
   stripSub: { fontSize: 12.5, lineHeight: 17, marginTop: 2 },
-  miniPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  miniPill: { alignSelf: 'flex-start', marginTop: 6, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, borderWidth: HAIR },
   miniPillText: { fontSize: 11, fontWeight: '800' },
-  clearBox: { padding: 18, alignItems: 'center', gap: 6, borderRadius: 16 },
+  chevron: { alignSelf: 'center' },
+
+  actionCard: { borderRadius: 16, borderWidth: HAIR, padding: 10, gap: 10 },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  bulkBtn: { flex: 1, minWidth: 120, minHeight: 40, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, borderWidth: HAIR, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  bulkBtnText: { fontSize: 13, fontWeight: '700' },
+
+  clearBox: { padding: 18, alignItems: 'center', gap: 6, borderRadius: 16, borderWidth: HAIR },
 });
