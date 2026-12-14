@@ -48,7 +48,7 @@ const Mark = ({ st }) => {
 
 export const WeekCard = React.memo(function WeekCard({ week, demo }) {
   const { colors, dark, g, row } = useSurfaces();
-  const [sel, setSel] = useState(() => (week.find((d) => d.isToday) || week[0]).date);
+  const [sel, setSel] = useState(() => ((week || []).find((d) => d?.isToday) || week?.[0])?.date || '');
   const day = week.find((d) => d.date === sel) || week[0];
 
   return (
@@ -137,9 +137,9 @@ export const WeekCard = React.memo(function WeekCard({ week, demo }) {
 
 export const EventsCard = React.memo(function EventsCard({ events, today, demo }) {
   const { colors, dark, g, row } = useSurfaces();
-  const upcoming = events
-    .filter((e) => e.endDate >= today && e.confirmed !== false)
-    .sort((a, b) => a.startDate.localeCompare(b.startDate))
+  const upcoming = (Array.isArray(events) ? events : [])
+    .filter((e) => e && e.endDate && e.startDate && e.endDate >= today && e.confirmed !== false)
+    .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))
     .slice(0, 5);
 
   return (
@@ -182,8 +182,10 @@ export const EventsCard = React.memo(function EventsCard({ events, today, demo }
   );
 });
 
-export const OfficialCard = React.memo(function OfficialCard({ official, onReadAll, demo }) {
+export const OfficialCard = React.memo(function OfficialCard({ official: rawOfficial, onReadAll, demo }) {
   const { colors, dark, g, row } = useSurfaces();
+  const official = rawOfficial || {};
+  const updates = Array.isArray(official.updates) ? official.updates : [];
   const unreadCount = official.joined ? official.unread || 0 : 0;
   const joinMeta = official.joinable
     ? [
@@ -222,9 +224,9 @@ export const OfficialCard = React.memo(function OfficialCard({ official, onReadA
       ) : null}
 
       {official.joined ? (
-        official.updates.length ? (
+        updates.length ? (
           <View style={{ gap: 6 }}>
-            {official.updates.slice(0, 4).map((u) => {
+            {updates.slice(0, 4).map((u) => {
               const unread = !(u.readAt || u.read);
               return (
                 <View

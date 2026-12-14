@@ -80,20 +80,24 @@ const Navbar = ({ context }) => {
     animate(1);
   };
   const closeMenu = useCallback(() => {
+    if (!open) return;
     animate(0, () => setOpen(false));
-  }, [animate]);
+  }, [animate, open]);
+  const closeMenuImmediate = useCallback(() => {
+    if (open) setOpen(false);
+    progress.setValue(0);
+  }, [open, progress]);
 
   const prevPathRef = useRef(pathname);
   useEffect(() => {
     if (prevPathRef.current !== pathname) {
       prevPathRef.current = pathname;
-      if (open) closeMenu();
+      if (open) closeMenuImmediate();
     }
-  }, [pathname, open, closeMenu]);
+  }, [pathname, open, closeMenuImmediate]);
 
   const go = (to) => {
-    setOpen(false);
-    progress.setValue(0);
+    closeMenuImmediate();
     navigate(to);
   };
 
@@ -104,7 +108,7 @@ const Navbar = ({ context }) => {
   const overlay = dark ? 'rgba(0,0,0,0.38)' : 'rgba(15,23,42,0.16)';
 
   const brand = (
-    <Link to="/" onPress={closeMenu} style={styles.brand}>
+    <Link to="/" onPress={closeMenuImmediate} style={styles.brand}>
       <BrandLogo size={28} />
       <Text style={[styles.brandText, { color: colors.ink }]}>BitAttend</Text>
     </Link>

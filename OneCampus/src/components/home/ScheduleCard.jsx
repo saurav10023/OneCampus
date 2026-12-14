@@ -229,7 +229,7 @@ const CalendarSheet = ({ open, base, off, events, onPick, onClose }) => {
   const marked = useMemo(() => {
     const set = new Set();
     (events || []).forEach((e) => {
-      if (e.confirmed === false || !EVENT_TYPES.includes(e.type)) return;
+      if (!e || e.confirmed === false || !EVENT_TYPES.includes(e.type) || !e.startDate || !e.endDate) return;
       for (let d = 1; d <= dim; d += 1) {
         const iso = toIso(new Date(y, m, d));
         if (e.startDate <= iso && e.endDate >= iso) set.add(d);
@@ -413,15 +413,16 @@ export default function ScheduleCard({
     });
   }, [iso, stripFirst, byDate, cache, demo, today?.date, request]);
 
-  const classes = isToday ? today.classes : dayOf(iso)?.classes;
+  const todayClasses = Array.isArray(today?.classes) ? today.classes : [];
+  const classes = isToday ? todayClasses : dayOf(iso)?.classes;
   const known = classes != null;
-  const nextId = isToday ? today.nextClass?.id : null;
+  const nextId = isToday ? today?.nextClass?.id : null;
   const dayEvents = isToday
-    ? today.events || []
-    : (events || []).filter((e) => e.confirmed !== false && e.startDate <= iso && e.endDate >= iso && EVENT_TYPES.includes(e.type));
+    ? today?.events || []
+    : (events || []).filter((e) => e && e.confirmed !== false && e.startDate <= iso && e.endDate >= iso && EVENT_TYPES.includes(e.type));
 
   const label = off === 0 ? 'Today' : off === 1 ? 'Tomorrow' : dayName(iso, 'long');
-  const countOf = (o) => (o === 0 ? today.classes.length : dayOf(toIso(dateAt(o)))?.classes?.length);
+  const countOf = (o) => (o === 0 ? todayClasses.length : dayOf(toIso(dateAt(o)))?.classes?.length);
   const countText = known ? `${classes.length} ${classes.length === 1 ? 'class' : 'classes'}` : 'Loading';
 
   const go = (o) => {
@@ -579,7 +580,7 @@ export default function ScheduleCard({
           ) : (
             <Empty
               title={isToday ? 'No classes today' : `No classes ${off === 1 ? 'tomorrow' : 'on ' + dayName(iso, 'long')}`}
-              sub={isToday && today.nextDay ? `Next classes: ${fmtLong(today.nextDay.date)}, ${today.nextDay.classCount} scheduled.` : 'Enjoy the free day.'}
+              sub={isToday && today?.nextDay ? `Next classes: ${fmtLong(today.nextDay.date)}, ${today.nextDay.classCount} scheduled.` : 'Enjoy the free day.'}
             />
           )}
         </View>

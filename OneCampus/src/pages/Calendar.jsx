@@ -1077,12 +1077,12 @@ const MonthProgressBar = ({ trackColor, barColor }) => {
 };
 
 export default function Calendar() {
-  const { setup } = useOutletContext();
+  const { setup } = useOutletContext() || {};
   const location = useLocation();
   const { colors, dark } = useThemeTokens();
-  const setupId = setup._id;
+  const setupId = setup?._id;
   // Kept in state so "Today" moves on if the screen stays open past midnight.
-  const [today, setToday] = useState(() => todayIn(setup.timezone));
+  const [today, setToday] = useState(() => todayIn(setup?.timezone));
 
   const [cursor, setCursor] = useState(() => ({
     y: Number(today.slice(0, 4)),
@@ -1140,7 +1140,7 @@ export default function Calendar() {
 
   const loadMonth = useCallback(
     async (ck, g) => {
-      if (asked.current.has(ck)) return;
+      if (!setupId || asked.current.has(ck)) return;
       asked.current.add(ck);
       setMonths((s) => ({ ...s, [ck]: { status: 'loading', days: s[ck]?.days || {} } }));
       try {

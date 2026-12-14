@@ -105,6 +105,40 @@ function routeToPathname(route) {
   return route.params?.__pathname || '/';
 }
 
+function parseSearchParams(search) {
+  const raw = String(search || '');
+  try {
+    return new URLSearchParams(raw);
+  } catch {
+    const p = new URLSearchParams();
+    raw
+      .replace(/^\?/, '')
+      .split('&')
+      .filter(Boolean)
+      .forEach((pair) => {
+        const [rawK, ...rest] = pair.split('=');
+        const rawV = rest.join('=');
+        try {
+          p.append(decodeURIComponent(rawK.replace(/\+/g, ' ')), decodeURIComponent(rawV.replace(/\+/g, ' ')));
+        } catch {
+          p.append(rawK, rawV);
+        }
+      });
+    return p;
+  }
+}
+
+function serializeSearchParams(next) {
+  if (!next) return '';
+  if (typeof next === 'string') return parseSearchParams(next).toString();
+  if (typeof next.entries === 'function') {
+    const p = new URLSearchParams();
+    for (const [k, v] of next.entries()) p.append(String(k), String(v));
+    return p.toString();
+  }
+  return new URLSearchParams(next).toString();
+}
+
 export function RouterSync({ children }) {
   const [loc, setLoc] = useState({ pathname: '/', search: '', state: null, params: {} });
   const pendingRef = useRef(null);
@@ -129,7 +163,8 @@ export function RouterSync({ children }) {
     const target = resolveRouteTarget(to, options);
     const params = target.isTab ? { screen: target.screen, params: target.params } : target.params;
     const rootState = navigationRef.getRootState();
-    const topRouteName = rootState?.routes?.[rootState.index ?? rootState.routes.length - 1]?.name;
+    const routes = rootState?.routes || [];
+    const topRouteName = routes[rootState?.index ?? routes.length - 1]?.name;
 
     // Never replace MainTabs with itself when redirecting between tabs (e.g. ActiveSetupRoute -> /setups),
     // which would needlessly unmount and reset the entire bottom-tab navigator.
@@ -162,8 +197,8 @@ export function RouterSync({ children }) {
   const setSearchParams = useCallback((nextInit, options = {}) => {
     if (!navigationRef.isReady()) return;
     const next =
-      typeof nextInit === 'function' ? nextInit(new URLSearchParams(searchRef.current)) : nextInit;
-    const q = new URLSearchParams(next).toString();
+      typeof nextInit === 'function' ? nextInit(parseSearchParams(searchRef.current)) : nextInit;
+    const q = serializeSearchParams(next);
     const search = q ? `?${q}` : '';
     const extra = options.state !== undefined ? { __state: options.state } : {};
 
@@ -216,7 +251,7 @@ export function useParams() {
 
 export function useSearchParams() {
   const { search, setSearchParams } = useContext(RouterStateContext);
-  const params = useMemo(() => new URLSearchParams(search || ''), [search]);
+  const params = useMemo(() => parseSearchParams(search), [search]);
   return [params, setSearchParams];
 }
 

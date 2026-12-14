@@ -5,6 +5,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { BarChart3, CalendarDays, CalendarRange, Layers, LayoutDashboard } from 'lucide-react-native';
 
 import { navigationRef, RouterSync, useRouterBridge } from '@/lib/router';
+import ErrorBoundary from '@/components/ErrorBoundary';
 import { useThemeTokens } from '@/styles/darkTheme';
 import Layout from '@/Layout';
 import ProtectedRoute from '@/components/ProtectedRoute';
@@ -176,7 +177,9 @@ function NavigatorShell() {
 export default function App() {
   return (
     <RouterSync>
-      <NavigatorShell />
+      <ErrorBoundary title="Something went wrong">
+        <NavigatorShell />
+      </ErrorBoundary>
     </RouterSync>
   );
 }

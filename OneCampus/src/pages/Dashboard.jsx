@@ -756,11 +756,12 @@ const DayChip = ({ date, info, selected, isToday, onSelect, colors }) => {
 /* -------------------------------- Dashboard -------------------------------- */
 
 const Dashboard = () => {
-  const { setup, reload: reloadSetup } = useOutletContext();
+  const outlet = useOutletContext() || {};
+  const { setup, reload: reloadSetup } = outlet;
   const { colors, dark } = useThemeTokens();
   const navigate = useNavigate();
-  const setupId = setup._id;
-  const target = setup.targetPercentage ?? 75;
+  const setupId = setup?._id;
+  const target = setup?.targetPercentage ?? 75;
 
   const cachedOv = getCachedSetupOverview(setupId, false, 300000);
   const [overall, setOverall] = useState(() => (cachedOv ? overallOf(cachedOv) : null));

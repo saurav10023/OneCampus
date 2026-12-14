@@ -738,7 +738,7 @@ const ClassSheet = ({ pick, onClose, onOpenDay, onManage }) => {
 
 /* ═════════ Screen ═════════ */
 const Timetable = () => {
-  const { setup, reload: reloadSetup } = useOutletContext();
+  const { setup, reload: reloadSetup } = useOutletContext() || {};
   const { colors, dark } = useThemeTokens();
   const [params, setParams] = useSearchParams();
   const now = useClock();
@@ -763,6 +763,7 @@ const Timetable = () => {
   const requestId = useRef(0); // drops slow, out-of-date responses
 
   const load = useCallback(async () => {
+    if (!setup?._id) return;
     const id = ++requestId.current;
     setError('');
     setBusy(true);
@@ -784,6 +785,7 @@ const Timetable = () => {
   }, [load, view, version]);
 
   const loadBase = useCallback(async () => {
+    if (!setup?._id) return;
     setBaseError('');
     try {
       setBase(await occurrencesApi.week(setup._id, null));

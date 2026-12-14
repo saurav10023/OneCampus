@@ -322,7 +322,7 @@ const SubjectCard = React.memo(function SubjectCard({
 /* ---------- screen ---------- */
 
 const Attendance = () => {
-  const { setup } = useOutletContext();
+  const { setup } = useOutletContext() || {};
   const navigate = useNavigate();
   const { colors, dark } = useThemeTokens();
   const palette = useMemo(() => getTonePalette(colors), [colors]);
@@ -330,8 +330,8 @@ const Attendance = () => {
   const plannerY = useRef(0);
   const requestRef = useRef(0);
   const undoingRef = useRef(false);
-  const setupId = setup._id;
-  const target = setup.targetPercentage ?? 75;
+  const setupId = setup?._id;
+  const target = setup?.targetPercentage ?? 75;
 
   const [showArchived, setShowArchived] = useState(false);
   const [data, setData] = useState(() => getCachedSetupOverview(setupId, false, 300000));
@@ -363,6 +363,7 @@ const Attendance = () => {
   );
 
   const load = useCallback(async () => {
+    if (!setupId) return;
     // Ignore responses from older requests (e.g. toggling "Archived" quickly)
     const requestId = ++requestRef.current;
     setError('');

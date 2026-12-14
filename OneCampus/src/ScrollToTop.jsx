@@ -31,7 +31,11 @@ export const ScrollProvider = ({ defaultRefresh, children }) => {
   }, []);
 
   const scrollToY = useCallback((y = 0, animated = true) => {
-    scrollRef.current?.scrollTo?.({ y: Math.max(0, y), animated });
+    try {
+      scrollRef.current?.scrollTo?.({ y: Math.max(0, y), animated });
+    } catch {
+      /* ignore during screen transition/unmount */
+    }
   }, []);
 
   const scrollToTop = useCallback((animated = true) => {

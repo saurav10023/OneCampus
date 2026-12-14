@@ -23,16 +23,18 @@ const Ring = ({ value = 0, size = 120, stroke = 8, tone = 'brand', target, child
   };
   const color = toneMap[tone] || TONES[tone] || colors.accent;
 
-  const r = (size - stroke) / 2;
-  const mid = size / 2;
+  const safeSize = Number(size) > 0 ? Number(size) : 120;
+  const safeStroke = Number(stroke) > 0 ? Number(stroke) : 8;
+  const r = Math.max(1, (safeSize - safeStroke) / 2);
+  const mid = safeSize / 2;
   const circ = 2 * Math.PI * r;
   const offset = circ * (1 - v / 100);
 
   let tick = null;
-  if (target != null && Number(target) > 0 && Number(target) < 100) {
+  if (target != null && Number.isFinite(Number(target)) && Number(target) > 0 && Number(target) < 100) {
     const th = (Number(target) / 100) * 2 * Math.PI;
-    const r1 = r - stroke / 2 - 2;
-    const r2 = r + stroke / 2 + 2;
+    const r1 = r - safeStroke / 2 - 2;
+    const r2 = r + safeStroke / 2 + 2;
     tick = {
       x1: mid + r1 * Math.cos(th),
       y1: mid + r1 * Math.sin(th),
@@ -42,16 +44,16 @@ const Ring = ({ value = 0, size = 120, stroke = 8, tone = 'brand', target, child
   }
 
   return (
-    <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]}>
-      <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: [{ rotate: '-90deg' }] }}>
-        <Circle cx={mid} cy={mid} r={r} fill="none" stroke={colors.track} strokeWidth={stroke} />
+    <View style={[{ width: safeSize, height: safeSize, alignItems: 'center', justifyContent: 'center' }, style]}>
+      <Svg width={safeSize} height={safeSize} viewBox={`0 0 ${safeSize} ${safeSize}`} style={{ transform: [{ rotate: '-90deg' }] }}>
+        <Circle cx={mid} cy={mid} r={r} fill="none" stroke={colors.track} strokeWidth={safeStroke} />
         <Circle
           cx={mid}
           cy={mid}
           r={r}
           fill="none"
           stroke={color}
-          strokeWidth={stroke}
+          strokeWidth={safeStroke}
           strokeLinecap="round"
           strokeDasharray={circ}
           strokeDashoffset={offset}
@@ -71,7 +73,10 @@ const Ring = ({ value = 0, size = 120, stroke = 8, tone = 'brand', target, child
       <View
         style={{
           position: 'absolute',
-          inset: 0,
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
           alignItems: 'center',
           justifyContent: 'center',
           paddingHorizontal: 10,

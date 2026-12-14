@@ -14,7 +14,11 @@ let LinearGradient = null;
 try { BlurView = require('@react-native-community/blur').BlurView; } catch (e) { BlurView = null; }
 try { LinearGradient = require('react-native-linear-gradient').default; } catch (e) { LinearGradient = null; }
 
-export const HAS_BLUR = !!BlurView;
+// Android @react-native-community/blur wraps decorView.findViewById(android.R.id.content)
+// which can crash Fabric / NativeStack transitions (e.g. navigating to Home) when cards unmount or scroll.
+// Keep native BlurView on iOS and use the crisp smoked-glass / clay fallback on Android.
+const NATIVE_BLUR = Platform.OS === 'ios' && !!BlurView;
+export const HAS_BLUR = NATIVE_BLUR;
 
 /* ------------------------------------------------------------------ */
 /* Apple-style liquid glass tokens: almost no tint, a lit top edge,    */
@@ -147,7 +151,7 @@ export const GlassBackdrop = ({ intensity = 45, light = false }) => {
   const g = glassTokens(dark);
   return (
     <>
-      {BlurView ? (
+      {NATIVE_BLUR ? (
         <BlurView
           blurType={blurType(dark)}
           blurAmount={blurAmount(intensity)}
