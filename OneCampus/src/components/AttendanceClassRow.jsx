@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  AlertTriangle, Ban, CalendarOff, Check, CheckCircle2, ChevronRight, ClipboardList,
+  Ban, CalendarOff, Check, ChevronRight, ClipboardList,
   GraduationCap, Lock, PartyPopper, ShieldCheck, Sparkles, Sun, X,
 } from 'lucide-react-native';
 import { toneFor } from '@/styles/tones';
@@ -25,15 +25,13 @@ export const STATUSES = [
   { key: 'excused', label: "Don't count", colorKey: 'infoSolid', lineKey: 'infoLine', bgKey: 'infoBg', txKey: 'infoFg', icon: ShieldCheck },
 ];
 
-/* ───────── Glass theme (matches Setups and Dashboard) ───────── */
-const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
-
-const surface = (colors, dark) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
-  borderColor: dark ? LINE : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+/* ───────── Smoked glass / clay row theme (matches Frontend AttendanceClassRow) ───────── */
+const surface = (colors, dark, cancelled = false) => ({
+  borderWidth: 1,
+  backgroundColor: cancelled
+    ? (dark ? 'rgba(12, 16, 24, 0.7)' : colors.inset)
+    : (dark ? '#070A10' : colors.surface),
+  borderColor: cancelled ? colors.lineSoft : colors.line,
 });
 
 const alpha = (c, a, fallback) => {
@@ -43,15 +41,10 @@ const alpha = (c, a, fallback) => {
 };
 
 const tinted = (color, dark) => ({
-  borderWidth: HAIR,
-  backgroundColor: alpha(color, dark ? 0.14 : 0.08, dark ? LINE : '#F1F5F9'),
-  borderColor: alpha(color, dark ? 0.38 : 0.24, dark ? LINE : 'rgba(15,23,42,0.08)'),
+  borderWidth: 1,
+  backgroundColor: alpha(color, dark ? 0.14 : 0.08, dark ? 'rgba(255,255,255,0.07)' : '#F1F5F9'),
+  borderColor: alpha(color, dark ? 0.34 : 0.24, dark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.08)'),
 });
-
-const ADVICE_ICONS = {
-  must: AlertTriangle, should: AlertTriangle, cant_skip: AlertTriangle, close: AlertTriangle,
-  safe: CheckCircle2, first: Sparkles,
-};
 
 const fmtPct = (v) => (v === null || v === undefined ? null : `${Math.round(v * 10) / 10}%`);
 const num = (v) =>
@@ -117,7 +110,7 @@ export const MarkButtons = React.memo(function MarkButtons({ c, future = false, 
   const [tapped, setTapped] = useState(null);
 
   return (
-    <View style={styles.segment}>
+    <View style={[styles.segment, { backgroundColor: colors.inset }]}>
       {STATUSES.map((s) => {
         const locked = s.key === 'present' && future;
         const disabled = busy || locked;
@@ -126,9 +119,12 @@ export const MarkButtons = React.memo(function MarkButtons({ c, future = false, 
         const pct = fmtPct(preview?.[s.key]);
         const Icon = locked ? Lock : s.icon;
         const solid = colors[s.colorKey];
-        const activeBg = dark ? solid : (colors[s.txKey] || solid);
-        const activeFg = dark ? '#111113' : '#FFFFFF';
-        const fg = active ? activeFg : colors[s.txKey] || colors.ink;
+        const activeBg =
+          s.key === 'present' ? colors.okBtn : s.key === 'absent' ? colors.badBtn : colors.ink;
+        const activeFg = s.key === 'excused' ? colors.page : '#FFFFFF';
+        const idleBg = pressed => (pressed ? colors.hover : dark ? 'rgba(255,255,255,0.04)' : colors.surface);
+        const fg = active ? activeFg : s.key === 'excused' ? colors.muted : colors.body;
+        const iconFg = active ? activeFg : s.key === 'excused' ? colors.muted : solid;
 
         return (
           <Pressable
@@ -148,25 +144,25 @@ export const MarkButtons = React.memo(function MarkButtons({ c, future = false, 
               active
                 ? { backgroundColor: activeBg, borderColor: activeBg }
                 : {
-                    backgroundColor: alpha(solid, pressed ? (dark ? 0.3 : 0.22) : dark ? 0.16 : 0.11, colors.inset),
-                    borderColor: alpha(solid, dark ? 0.45 : 0.32, colors.line),
+                    backgroundColor: idleBg(pressed),
+                    borderColor: colors.line,
                   },
               pressed && { transform: [{ scale: 0.97 }] },
-              locked && { opacity: 0.4 },
+              locked && { opacity: 0.45 },
             ]}
           >
             <View style={styles.markLabelRow}>
               {saving ? (
                 <ActivityIndicator size="small" color={fg} style={styles.spinner} />
               ) : (
-                <Icon size={12} color={fg} strokeWidth={2.6} />
+                <Icon size={12} color={iconFg} strokeWidth={2.6} />
               )}
               <Text numberOfLines={1} style={[styles.markText, { color: fg }]}>
                 {s.key === 'excused' ? 'Exclude' : s.label}
               </Text>
             </View>
             {pct ? (
-              <Text numberOfLines={1} style={[styles.markPct, { color: fg, opacity: active ? 0.92 : 0.85 }]}>
+              <Text numberOfLines={1} style={[styles.markPct, { color: fg, opacity: active ? 0.9 : 0.8 }]}>
                 {pct}
               </Text>
             ) : null}
@@ -177,16 +173,15 @@ export const MarkButtons = React.memo(function MarkButtons({ c, future = false, 
   );
 });
 
-/** One verdict line, e.g. "Can skip  4 spare". */
+/** One verdict line, e.g. "Can skip · 4 spare". */
 export const AdviceLine = React.memo(function AdviceLine({ advice, colors }) {
   const tone = toneFor(colors, advice.toneKey || 'mute');
-  const Icon = ADVICE_ICONS[advice.level] || CheckCircle2;
   return (
-    <View style={styles.adviceRow}>
-      <Icon size={12} color={tone.tx} />
+    <View style={[styles.advicePill, { backgroundColor: tone.bg, borderColor: tone.bd }]}>
+      <View style={[styles.adviceDot, { backgroundColor: tone.solid }]} />
       <Text numberOfLines={2} style={[styles.advice, { color: tone.tx }]}>
         {advice.label}
-        {advice.detail ? <Text style={[styles.adviceDetail, { color: colors.muted }]}>{`  ${advice.detail}`}</Text> : null}
+        {advice.detail ? ` · ${advice.detail}` : ''}
       </Text>
     </View>
   );
@@ -232,7 +227,7 @@ export const AttendanceClassRow = React.memo(function AttendanceClassRow({
   const aTone = showMessage ? toneFor(colors, advice.toneKey || 'mute') : null;
   const marked = STATUSES.find((st) => st.key === c.status);
   const isNext = next && !cancelled;
-  const nextColor = dark ? 'rgba(255,255,255,0.55)' : colors.accent;
+  const nextColor = colors.brandRing;
 
   // Edge colour follows the situation: cancellation, your mark, then an attendance warning.
   const urgent = advice?.toneKey === 'bad' || advice?.toneKey === 'warn';
@@ -259,16 +254,11 @@ export const AttendanceClassRow = React.memo(function AttendanceClassRow({
     <View
       style={[
         styles.card,
-        surface(colors, dark),
-        isNext && { borderWidth: 1, borderColor: nextColor, borderTopColor: nextColor },
+        surface(colors, dark, cancelled),
+        isNext && { borderColor: nextColor },
+        cancelled && { opacity: 0.85 },
       ]}
     >
-      {edge ? (
-        <View
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, { backgroundColor: alpha(edge, dark ? 0.07 : 0.045, 'transparent') }]}
-        />
-      ) : null}
       {edge ? <View pointerEvents="none" style={[styles.edge, { backgroundColor: edge }]} /> : null}
 
       <Pressable
@@ -342,28 +332,28 @@ export const AttendanceClassRow = React.memo(function AttendanceClassRow({
 
 const tabular = ['tabular-nums'];
 const styles = StyleSheet.create({
-  card: { borderRadius: 12, paddingVertical: 8, paddingLeft: 12, paddingRight: 10, gap: 6, overflow: 'hidden' },
-  edge: { position: 'absolute', left: 0, top: 8, bottom: 8, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
+  card: { borderRadius: 16, paddingVertical: 12, paddingLeft: 16, paddingRight: 14, gap: 8, overflow: 'hidden' },
+  edge: { position: 'absolute', left: 0, top: 12, bottom: 12, width: 3.5, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   info: { flex: 1, minWidth: 0 },
   nameRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  name: { flexShrink: 1, fontSize: 14, lineHeight: 19, fontWeight: '800', letterSpacing: -0.3 },
+  name: { flexShrink: 1, fontSize: 14.5, lineHeight: 19.5, fontWeight: '700', letterSpacing: -0.2 },
   struck: { textDecorationLine: 'line-through' },
-  meta: { fontSize: 11.5, lineHeight: 15.5, fontVariant: tabular },
+  meta: { fontSize: 12, lineHeight: 16, fontVariant: tabular },
   score: { alignItems: 'flex-end' },
-  scorePct: { fontSize: 15, lineHeight: 18, fontWeight: '800', letterSpacing: -0.5, fontVariant: tabular },
+  scorePct: { fontSize: 16.5, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3, fontVariant: tabular },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 20, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  chipText: { fontSize: 11, fontWeight: '700' },
-  adviceRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  advice: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, fontWeight: '700' },
-  adviceDetail: { fontWeight: '500' },
-  segment: { flexDirection: 'row', gap: 6, marginTop: 2 },
-  segBtn: { flex: 1, minWidth: 0, minHeight: 36, borderRadius: 9, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, paddingVertical: 5, gap: 1 },
+  chipText: { fontSize: 11, fontWeight: '600' },
+  advicePill: { alignSelf: 'flex-start', maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 8, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 3 },
+  adviceDot: { width: 6, height: 6, borderRadius: 3, flexShrink: 0 },
+  advice: { flexShrink: 1, fontSize: 11.5, lineHeight: 16, fontWeight: '600' },
+  segment: { flexDirection: 'row', gap: 4, marginTop: 2, padding: 4, borderRadius: 12 },
+  segBtn: { flex: 1, minWidth: 0, minHeight: 38, borderRadius: 9, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, paddingVertical: 5, gap: 1 },
   markLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, maxWidth: '100%' },
   spinner: { width: 12, height: 12, transform: [{ scale: 0.7 }] },
-  markText: { fontSize: 12, lineHeight: 15, fontWeight: '800' },
-  markPct: { fontSize: 11, lineHeight: 13, fontWeight: '700', fontVariant: tabular },
+  markText: { fontSize: 12, lineHeight: 15, fontWeight: '600' },
+  markPct: { fontSize: 11, lineHeight: 13, fontWeight: '500', fontVariant: tabular },
 });
 
 export default AttendanceClassRow;

@@ -11,7 +11,7 @@ const LayoutBody = ({ children, hideFooter = false }) => {
   const { registerScrollRef, triggerRefresh, refreshing } = useScroll();
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.inset }}>
+    <View style={{ flex: 1, backgroundColor: colors.page }}>
       <Navbar />
       <ScrollView
         ref={registerScrollRef}

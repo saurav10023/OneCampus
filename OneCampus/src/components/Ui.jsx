@@ -45,14 +45,14 @@ const useGlass = () => {
     colors,
     dark,
     // Surfaces
-    fill: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
-    fillField: dark ? 'rgba(255,255,255,0.05)' : colors.surface,
-    fillSoft: dark ? 'rgba(255,255,255,0.05)' : colors.inset,
-    fillPressed: dark ? 'rgba(255,255,255,0.13)' : colors.line,
+    fill: dark ? (colors.cardSurface || '#0D1017') : colors.surface,
+    fillField: dark ? colors.inset : colors.surface,
+    fillSoft: colors.inset,
+    fillPressed: dark ? colors.hover : colors.hover,
     // Lines
     border: dark ? 'rgba(255,255,255,0.11)' : colors.line,
     // Top-edge light catch that gives the glass feel
-    edge: dark ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.95)',
+    edge: dark ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.95)',
     edgeOnColor: 'rgba(255,255,255,0.28)',
     shadow: dark ? '#000000' : '#1B1F3B',
   };
@@ -64,15 +64,23 @@ const glassStyles = StyleSheet.create({
 
 /* ---------- Surfaces ---------- */
 
-// Glass card: translucent fill + hairline border + top edge highlight. No shadow (keeps it flat and fast).
+// Smoked glass card in dark mode, soft clay card in light mode (22px curve matching Frontend .oc-card).
 export const Card = ({ style, children, ...rest }) => {
   const g = useGlass();
   return (
     <View
-      style={[{ borderRadius: 20, backgroundColor: g.fill, borderWidth: HAIR, borderColor: g.border }, style]}
+      style={[
+        {
+          borderRadius: 22,
+          backgroundColor: g.fill,
+          borderWidth: 1,
+          borderColor: g.border,
+          ...(g.dark ? { borderTopColor: g.edge } : {}),
+        },
+        style,
+      ]}
       {...rest}
     >
-      <View pointerEvents="none" style={[glassStyles.edge, { backgroundColor: g.edge }]} />
       {children}
     </View>
   );
@@ -390,11 +398,11 @@ export const Button = ({
   const handlePress = onPress || onClick;
 
   const fg = { primary: '#FFFFFF', danger: '#FFFFFF', glass: colors.ink, ghost: colors.body }[variant] || '#FFFFFF';
-  const base = { primary: colors.accent, danger: colors.badBtn, glass: g.fill, ghost: 'transparent' }[variant] || colors.accent;
+  const base = { primary: colors.accent, danger: colors.badBtn, glass: g.dark ? colors.inset : colors.surface, ghost: 'transparent' }[variant] || colors.accent;
   const pressedBg =
-    { primary: colors.accent, danger: colors.badBtn, glass: g.fillPressed, ghost: g.dark ? 'rgba(255,255,255,0.08)' : colors.inset }[variant] ||
+    { primary: colors.accentHover || colors.accent, danger: colors.badBtn, glass: g.fillPressed, ghost: g.dark ? 'rgba(255,255,255,0.08)' : colors.inset }[variant] ||
     colors.accent;
-  const border = { primary: colors.accent, danger: colors.badBtn, glass: g.border, ghost: 'transparent' }[variant] || g.border;
+  const border = { primary: colors.accent, danger: colors.badBtn, glass: colors.line, ghost: 'transparent' }[variant] || g.border;
   const solid = variant === 'primary' || variant === 'danger';
 
   return (
@@ -409,11 +417,11 @@ export const Button = ({
           alignItems: 'center',
           justifyContent: 'center',
           gap: 8,
-          borderRadius: 16,
-          borderWidth: variant === 'ghost' ? 0 : HAIR,
+          borderRadius: 12,
+          borderWidth: variant === 'ghost' ? 0 : 1,
           borderColor: border,
           backgroundColor: pressed && !isDisabled ? pressedBg : base,
-          minHeight: size === 'sm' ? 42 : 48,
+          minHeight: size === 'sm' ? 38 : 44,
           paddingHorizontal: size === 'sm' ? 14 : 18,
           paddingVertical: 8,
           opacity: isDisabled ? 0.5 : pressed && solid ? 0.9 : 1,
@@ -465,11 +473,12 @@ export const Modal = ({ open, onClose, title, children, footer }) => {
             maxWidth: 640,
             alignSelf: 'center',
             maxHeight: '90%',
-            backgroundColor: colors.surface,
-            borderTopLeftRadius: 28,
-            borderTopRightRadius: 28,
-            borderWidth: HAIR,
+            backgroundColor: g.fill,
+            borderTopLeftRadius: 26,
+            borderTopRightRadius: 26,
+            borderWidth: 1,
             borderColor: g.border,
+            ...(g.dark ? { borderTopColor: g.edge } : {}),
             overflow: 'hidden',
           }}
         >
@@ -1001,13 +1010,15 @@ export const Warnings = ({ data }) => {
 };
 
 export const Badge = ({ tone = 'neutral', children, style }) => {
-  const { colors, dark } = useThemeTokens();
+  const { colors } = useThemeTokens();
   const tones = {
-    neutral: { bg: dark ? 'rgba(255,255,255,0.07)' : colors.inset, fg: colors.body, bd: dark ? 'rgba(255,255,255,0.11)' : colors.line },
+    neutral: { bg: colors.inset, fg: colors.body, bd: colors.line },
     brand: { bg: colors.brandBg, fg: colors.brandFg, bd: colors.brandLine },
-    green: { bg: colors.okBg, fg: colors.okInk || colors.okFg, bd: colors.okLine },
-    amber: { bg: colors.warnBg, fg: colors.warnInk || colors.warnFg, bd: colors.warnLine },
-    red: { bg: colors.badBg, fg: colors.badInk || colors.badFg, bd: colors.badLine },
+    green: { bg: colors.okBg, fg: colors.okFg, bd: colors.okLine },
+    amber: { bg: colors.warnBg, fg: colors.warnFg, bd: colors.warnLine },
+    red: { bg: colors.badBg, fg: colors.badFg, bd: colors.badLine },
+    info: { bg: colors.infoBg, fg: colors.infoFg, bd: colors.infoLine },
+    violet: { bg: colors.violetBg, fg: colors.violetFg, bd: colors.violetLine },
   };
   const t = tones[tone] || tones.neutral;
 
@@ -1021,7 +1032,7 @@ export const Badge = ({ tone = 'neutral', children, style }) => {
           gap: 4,
           height: 22,
           borderRadius: 999,
-          borderWidth: HAIR,
+          borderWidth: 1,
           borderColor: t.bd,
           backgroundColor: t.bg,
           paddingHorizontal: 9,

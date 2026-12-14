@@ -54,37 +54,36 @@ const inARow = (a, h, goal) => {
   return Math.max(0, Math.ceil((goal * h - 100 * a) / (100 - goal) - EPS));
 };
 
-/* Dark mode: flat, fused glass (same as AttendanceCard / ScheduleCard) — no glow, no blur */
+/* Dark mode: smoked inset + crisp borders matching Frontend SkipPlanner */
 const DARK = {
-  fill: 'rgba(255,255,255,0.065)',
-  press: 'rgba(255,255,255,0.10)',
+  fill: '#0C1018',
+  press: '#141A28',
   sel: 'rgba(255,255,255,0.13)',
-  line: 'rgba(255,255,255,0.11)',
+  line: 'rgba(255,255,255,0.10)',
   selLine: 'rgba(255,255,255,0.20)',
-  rim: 'rgba(255,255,255,0.20)',
-  selRim: 'rgba(255,255,255,0.28)',
-  track: 'rgba(255,255,255,0.08)',
-  tick: 'rgba(255,255,255,0.35)',
+  rim: 'rgba(255,255,255,0.10)',
+  selRim: 'rgba(255,255,255,0.20)',
+  track: 'rgba(255,255,255,0.10)',
+  tick: 'rgba(244,246,250,0.65)',
 };
 const HAIR = StyleSheet.hairlineWidth;
 const flat = ({ pressed, selected } = {}) => ({
   backgroundColor: selected ? DARK.sel : pressed ? DARK.press : DARK.fill,
-  borderWidth: HAIR,
+  borderWidth: 1,
   borderColor: selected ? DARK.selLine : DARK.line,
-  borderTopColor: selected ? DARK.selRim : DARK.rim,
 });
 
-/* Status colours kept in both themes. In dark, fills become glass and colour lives in text/lines. */
-const tones = (c, dark) => {
-  const t = (fg, bg, line, solid) => (dark ? { fg, bg: DARK.fill, line, solid } : { fg, bg, line, solid });
+/* Status colours kept in both themes (matches Frontend TONES). */
+const tones = (c) => {
+  const t = (fg, bg, line, solid) => ({ fg, bg, line, solid });
   return {
     ok: t(c.okFg, c.okBg, c.okLine, c.okSolid),
     warn: t(c.warnFg, c.warnBg, c.warnLine, c.warnSolid),
     bad: t(c.badFg || c.warnFg, c.badBg || c.warnBg, c.badLine || c.warnLine, c.badSolid || c.warnSolid),
     idle: {
       fg: c.muted,
-      bg: dark ? DARK.fill : c.inset,
-      line: dark ? DARK.line : c.lineSoft,
+      bg: c.inset,
+      line: c.lineSoft,
       solid: c.line,
     },
   };
@@ -101,13 +100,14 @@ const Chip = ({ on, onPress, disabled, children }) => {
       accessibilityRole="button"
       accessibilityState={{ selected: !!on, disabled: !!disabled }}
       style={({ pressed }) => [
-        dark ? flat({ pressed, selected: on }) : glassSurface(dark, { strong: on, pressed, shadow: false }),
         s.chip,
-        on && !dark && { backgroundColor: colors.accent, borderColor: colors.accent },
+        on
+          ? { backgroundColor: dark ? '#F4F4F5' : colors.accent, borderColor: dark ? '#F4F4F5' : colors.accent }
+          : { backgroundColor: pressed ? colors.hover : (dark ? 'rgba(255,255,255,0.065)' : colors.surface), borderColor: colors.line },
         { opacity: disabled ? 0.35 : 1 },
       ]}
     >
-      <Text style={[s.chipText, { color: on ? (dark ? colors.ink : colors.onAccent) : colors.body }]}>{children}</Text>
+      <Text style={[s.chipText, { color: on ? (dark ? '#111113' : '#FFFFFF') : colors.body }]}>{children}</Text>
     </Pressable>
   );
 };
@@ -154,9 +154,10 @@ const Block = ({ icon: Icon, title, right, open, onToggle, children, label }) =>
     <View
       style={[
         s.block,
-        dark
-          ? [flat({ selected: open }), { borderWidth: HAIR }]
-          : { backgroundColor: colors.inset, borderColor: open ? colors.ring : 'transparent' },
+        {
+          backgroundColor: colors.inset,
+          borderColor: open ? (dark ? 'rgba(255,255,255,0.20)' : colors.ring) : colors.lineSoft,
+        },
       ]}
     >
       <Pressable
@@ -182,9 +183,9 @@ const Block = ({ icon: Icon, title, right, open, onToggle, children, label }) =>
 /* ───────── main ───────── */
 export default function SkipPlanner({ att, target, remaining, defaultOpen = true }) {
   const { colors, dark } = useThemeTokens();
-  const T = tones(colors, dark);
-  const well = dark ? flat() : { backgroundColor: colors.inset };
-  const hair = dark ? DARK.line : colors.line;
+  const T = tones(colors);
+  const well = { backgroundColor: colors.inset, borderWidth: 1, borderColor: colors.lineSoft };
+  const hair = colors.line;
 
   const [open, setOpen] = useState(defaultOpen);
   const [sel, setSel] = useState('all');
@@ -317,8 +318,8 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
           style={({ pressed }) => [!open && pressed && { opacity: 0.75 }]}
         >
           <View style={s.header}>
-            <View style={[s.headIcon, dark ? flat() : { backgroundColor: colors.brandBg }]}>
-              <CalendarClock size={16} color={dark ? colors.body || colors.ink : colors.brandFg} />
+            <View style={[s.headIcon, { backgroundColor: dark ? colors.inset : colors.brandBg, borderWidth: 1, borderColor: dark ? colors.line : colors.brandLine }]}>
+              <CalendarClock size={16} color={dark ? colors.body : colors.brandFg} />
             </View>
             <View style={s.flex1}>
               <Text numberOfLines={1} style={[s.headTitle, { color: colors.ink }]}>{title}</Text>
@@ -453,9 +454,11 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
             <View
               style={[
                 s.status,
-                dark
-                  ? [flat(), { borderColor: T[st.t].line, borderTopColor: T[st.t].line }]
-                  : { backgroundColor: T[st.t].bg },
+                {
+                  backgroundColor: T[st.t].bg,
+                  borderWidth: 1,
+                  borderColor: T[st.t].line,
+                },
               ]}
             >
               <StIcon size={14} color={T[st.t].fg} />
@@ -543,9 +546,10 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
                 <View
                   style={[
                     s.result,
-                    dark
-                      ? { backgroundColor: DARK.fill, borderWidth: HAIR, borderColor: rt.line }
-                      : { backgroundColor: colors.surface, borderColor: rt.line },
+                    {
+                      backgroundColor: dark ? 'rgba(255,255,255,0.05)' : colors.surface,
+                      borderColor: rt.line,
+                    },
                   ]}
                 >
                   <View style={s.resTop}>
@@ -556,9 +560,11 @@ export default function SkipPlanner({ att, target, remaining, defaultOpen = true
                       <View
                         style={[
                           s.delta,
-                          dark
-                            ? { backgroundColor: DARK.fill, borderWidth: HAIR, borderColor: delta < 0 ? T.bad.line : T.ok.line }
-                            : { backgroundColor: delta < 0 ? T.bad.bg : T.ok.bg },
+                          {
+                            backgroundColor: delta < 0 ? T.bad.bg : T.ok.bg,
+                            borderWidth: 1,
+                            borderColor: delta < 0 ? T.bad.line : T.ok.line,
+                          },
                         ]}
                       >
                         <Text style={[s.deltaText, { color: delta < 0 ? T.bad.fg : T.ok.fg }]}>

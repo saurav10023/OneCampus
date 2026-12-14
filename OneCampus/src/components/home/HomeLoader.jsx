@@ -7,16 +7,15 @@ import BrandLogo from '@/components/BrandLogo';
 
 /* ---------- glass helpers (same as Setups) ---------- */
 
-const HAIR = StyleSheet.hairlineWidth;
 const LINE = 'rgba(255,255,255,0.11)';
 const SOLID = '#F4F4F5';
 const SWEEP_W = 96;
 
 const surface = (colors, dark) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
+  borderWidth: 1,
+  backgroundColor: dark ? (colors.cardSurface || '#0D1017') : colors.surface,
   borderColor: dark ? LINE : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
 });
 
 const phaseLabel = () => {
@@ -176,10 +175,10 @@ const HomeLoader = ({ mode = 'home' }) => {
 export default HomeLoader;
 
 const s = StyleSheet.create({
-  wrap: { width: '100%', gap: 8 },
+  wrap: { width: '100%', gap: 12 },
   flex1: { flex: 1, minWidth: 0 },
-  card: { borderRadius: 14, overflow: 'hidden' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
+  card: { borderRadius: 22, overflow: 'hidden' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
   emblem: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   ring: { position: 'absolute', width: 44, height: 44, borderRadius: 22, borderWidth: 1.5 },
   arc: { borderColor: 'transparent' },
@@ -187,13 +186,13 @@ const s = StyleSheet.create({
   subtitle: { fontSize: 11.5, lineHeight: 16, marginTop: 2 },
   track: { height: 2, overflow: 'hidden' },
   sweep: { width: SWEEP_W, height: 2, borderRadius: 2 },
-  edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
-  body: { paddingLeft: 15, paddingRight: 12, paddingVertical: 12, gap: 9 },
+  edge: { position: 'absolute', left: 0, top: 12, bottom: 12, width: 3.5, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
+  body: { paddingLeft: 16, paddingRight: 14, paddingVertical: 14, gap: 9 },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   actions: { flexDirection: 'row', gap: 8, marginTop: 3 },
   statRow: { flexDirection: 'row', gap: 8 },
-  stat: { flex: 1, borderRadius: 14, padding: 11, gap: 7 },
-  listHeader: { paddingHorizontal: 12, paddingVertical: 11 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: HAIR, paddingHorizontal: 12, paddingVertical: 10 },
+  stat: { flex: 1, borderRadius: 16, padding: 12, gap: 7 },
+  listHeader: { paddingHorizontal: 14, paddingVertical: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, paddingHorizontal: 14, paddingVertical: 11 },
   lines: { gap: 6 },
 });

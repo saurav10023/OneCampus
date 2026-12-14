@@ -21,7 +21,7 @@ export const ROUTES = {
 
 /* ---------- surfaces ---------- */
 
-export const Card = ({ style, ...p }) => <UiCard style={[{ borderRadius: 20 }, style]} {...p} />;
+export const Card = ({ style, ...p }) => <UiCard style={[{ borderRadius: 22 }, style]} {...p} />;
 export const Glass = Card;
 
 export const Title = ({ children, sub, right }) => {
@@ -62,7 +62,7 @@ export const Eyebrow = ({ children }) => {
 
 /* ---------- small controls ---------- */
 
-export const Pill = ({ icon: Icon, iconColor, dot, bg, fg, children, style }) => {
+export const Pill = ({ icon: Icon, iconColor, dot, bg, fg, borderColor, children, style }) => {
   const { colors } = useThemeTokens();
   const color = fg || colors.ink;
   return (
@@ -77,7 +77,9 @@ export const Pill = ({ icon: Icon, iconColor, dot, bg, fg, children, style }) =>
           minHeight: 28,
           paddingVertical: 4,
           paddingHorizontal: 10,
-          borderRadius: 14,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: borderColor || colors.lineSoft,
           backgroundColor: bg || colors.inset,
         },
         style,
@@ -90,7 +92,7 @@ export const Pill = ({ icon: Icon, iconColor, dot, bg, fg, children, style }) =>
   );
 };
 
-export const IconButton = ({ onPress, label, disabled, children, size = 38, style }) => {
+export const IconButton = ({ onPress, label, disabled, children, size = 36, style }) => {
   const { colors } = useThemeTokens();
   return (
     <Pressable
@@ -104,9 +106,11 @@ export const IconButton = ({ onPress, label, disabled, children, size = 38, styl
           width: size,
           height: size,
           borderRadius: 12,
+          borderWidth: 1,
+          borderColor: colors.line,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: pressed ? colors.line : colors.inset,
+          backgroundColor: pressed ? colors.hover : colors.inset,
           opacity: disabled ? 0.4 : 1,
         },
         style,
@@ -119,10 +123,10 @@ export const IconButton = ({ onPress, label, disabled, children, size = 38, styl
 
 export const SeeAll = ({ to, children }) => {
   const { colors } = useThemeTokens();
-  const fg = colors.accentInk || colors.accentSoft;
+  const fg = colors.accentSoft || colors.accentInk;
   return (
     <Link to={to} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-      <Text style={{ fontSize: 13, fontWeight: '600', color: fg }}>{children}</Text>
+      <Text style={{ fontSize: 12.5, fontWeight: '600', color: fg }}>{children}</Text>
       <ChevronRight size={14} color={fg} />
     </Link>
   );
@@ -137,21 +141,21 @@ export const CtaLink = ({ to, primary, onPress, icon: Icon, children, style }) =
       onPress={onPress}
       style={[
         {
-          minHeight: 48,
-          paddingHorizontal: 14,
-          borderRadius: 14,
+          minHeight: 44,
+          paddingHorizontal: 20,
+          borderRadius: 12,
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'center',
           gap: 8,
-          backgroundColor: primary ? colors.accent : colors.surface,
-          borderWidth: primary ? 0 : 1,
-          borderColor: colors.line,
+          backgroundColor: primary ? colors.accent : colors.inset,
+          borderWidth: 1,
+          borderColor: primary ? colors.accent : colors.line,
         },
         style,
       ]}
     >
-      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 14.5, fontWeight: '600', color: fg }}>{children}</Text>
+      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 14, fontWeight: '600', color: fg }}>{children}</Text>
       {Icon ? <Icon size={16} color={fg} /> : null}
     </Link>
   );
@@ -162,7 +166,18 @@ export const CtaLink = ({ to, primary, onPress, icon: Icon, children, style }) =
 export const StatRow = ({ items }) => {
   const { colors } = useThemeTokens();
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', borderRadius: 16, backgroundColor: colors.inset, paddingVertical: 12, rowGap: 10 }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: colors.lineSoft,
+        backgroundColor: colors.inset,
+        paddingVertical: 12,
+        rowGap: 10,
+      }}
+    >
       {items.map((it, i) => (
         <View
           key={it.k}

@@ -71,12 +71,12 @@ const Faq = ({ faqs }) => {
 };
 
 const FEATURES = (c) => [
-  { icon: CalendarDays, bg: c.brandBg, fg: c.accentSoft, title: 'Weekly timetable', text: 'Build your setup once; every class is generated.' },
-  { icon: CheckCircle2, bg: c.okBg, fg: c.okIcon, title: 'Honest attendance', text: 'One tap per class. Holidays never count against you.' },
-  { icon: CalendarClock, bg: c.warnBg, fg: c.warnIcon, title: 'Skip planner', text: 'See how many classes you can miss and stay on target.' },
-  { icon: CalendarRange, bg: c.infoBg, fg: c.infoIcon, title: 'Academic calendar', text: 'Exams, quizzes and holidays beside your classes.' },
-  { icon: Users, bg: c.violetBg, fg: c.violetIcon, title: 'Share with classmates', text: 'Publish your setup so others can copy and edit it.' },
-  { icon: Megaphone, bg: c.badBg, fg: c.badIcon, title: 'Official schedule', text: 'Join your CR’s timetable and changes reach you.' },
+  { icon: CalendarDays, bg: c.brandBg, bd: c.brandLine, fg: c.accentSoft, title: 'Weekly timetable', text: 'Build your setup once; every class is generated.' },
+  { icon: CheckCircle2, bg: c.okBg, bd: c.okLine, fg: c.okIcon, title: 'Honest attendance', text: 'One tap per class. Holidays never count against you.' },
+  { icon: CalendarClock, bg: c.warnBg, bd: c.warnLine, fg: c.warnIcon, title: 'Skip planner', text: 'See how many classes you can miss and stay on target.' },
+  { icon: CalendarRange, bg: c.infoBg, bd: c.infoLine, fg: c.infoIcon, title: 'Academic calendar', text: 'Exams, quizzes and holidays beside your classes.' },
+  { icon: Users, bg: c.violetBg, bd: c.violetLine, fg: c.violetIcon, title: 'Share with classmates', text: 'Publish your setup so others can copy and edit it.' },
+  { icon: Megaphone, bg: c.badBg, bd: c.badLine, fg: c.badIcon, title: 'Official schedule', text: 'Join your CR’s timetable and changes reach you.' },
 ];
 
 const STEPS = [
@@ -109,9 +109,9 @@ export default function Landing() {
 
       <Section label="Features" title="Built around how college works">
         <Rows>
-          {FEATURES(colors).map(({ icon: Icon, bg, fg, title, text }) => (
+          {FEATURES(colors).map(({ icon: Icon, bg, bd, fg, title, text }) => (
             <View key={title} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}>
-              <View style={{ width: 38, height: 38, borderRadius: 11, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ width: 40, height: 40, borderRadius: 12, borderWidth: 1, borderColor: bd, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon size={19} color={fg} />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
@@ -127,8 +127,8 @@ export default function Landing() {
         <Rows>
           {STEPS.map(([t, d], i) => (
             <View key={t} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}>
-              <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ fontSize: 13.5, fontWeight: '700', color: '#FFFFFF' }}>{i + 1}</Text>
+              <View style={{ width: 34, height: 34, borderRadius: 12, borderWidth: 1, borderColor: colors.brandLine, backgroundColor: colors.brandBg, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ fontSize: 14, fontWeight: '700', color: colors.brandFg }}>{i + 1}</Text>
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ fontSize: 15, fontWeight: '600', color: colors.ink }}>{t}</Text>
@@ -139,7 +139,7 @@ export default function Landing() {
         </Rows>
       </Section>
 
-      <View style={{ borderRadius: 20, borderWidth: HAIR, borderColor: colors.brandLine, backgroundColor: colors.brandBg, padding: 18, gap: 14 }}>
+      <View style={{ borderRadius: 22, borderWidth: 1, borderColor: colors.brandLine, backgroundColor: colors.brandBg, padding: 18, gap: 14 }}>
         <View style={{ gap: 6 }}>
           <Text style={{ fontSize: 11.5, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.brandFg }}>For class representatives</Text>
           <Text style={{ fontSize: 20, fontWeight: '800', letterSpacing: -0.4, lineHeight: 25, color: colors.ink }}>

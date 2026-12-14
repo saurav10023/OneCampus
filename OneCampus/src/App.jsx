@@ -137,7 +137,7 @@ function NavigatorShell() {
       colors: {
         ...base.colors,
         primary: colors.accent,
-        background: colors.inset,
+        background: colors.page,
         card: colors.surface,
         text: colors.ink,
         border: colors.line,
@@ -153,7 +153,7 @@ function NavigatorShell() {
         screenOptions={{
           headerShown: false,
           animation: 'slide_from_right',
-          contentStyle: { backgroundColor: colors.inset },
+          contentStyle: { backgroundColor: colors.page },
         }}
       >
         <Stack.Screen name="Home" component={HomeScreen} options={{ animation: 'fade' }} />

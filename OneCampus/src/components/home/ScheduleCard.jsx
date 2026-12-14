@@ -14,43 +14,52 @@ const EVENT_TYPES = ['holiday', 'exam', 'quiz'];
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-/* Dark mode: flat, sober glass — translucent fill + hairline, no glow or shadow */
+/* Dark mode: smoked inset + crisp line tokens matching Frontend */
 const DARK = {
-  fill: 'rgba(255,255,255,0.065)',
-  press: 'rgba(255,255,255,0.10)',
-  sel: 'rgba(255,255,255,0.13)',
-  line: 'rgba(255,255,255,0.11)',
-  selLine: 'rgba(255,255,255,0.20)',
-  rim: 'rgba(255,255,255,0.20)',
-  selRim: 'rgba(255,255,255,0.30)',
-  today: 'rgba(255,255,255,0.35)',
+  fill: 'rgba(255,255,255,0.055)',
+  press: '#141A28',
+  sel: '#F4F4F5',
+  line: 'rgba(255,255,255,0.10)',
+  selLine: '#F4F4F5',
+  rim: 'rgba(255,255,255,0.18)',
+  selRim: '#F4F4F5',
+  today: 'rgba(96,165,250,0.55)',
   tint: 'rgba(0,0,0,0.22)',
 };
 
-/* Fused glass: faint fill, hairline edge, slightly lit top rim */
 const flat = ({ pressed, selected } = {}) => ({
-  backgroundColor: selected ? DARK.sel : pressed ? DARK.press : DARK.fill,
-  borderWidth: HAIR,
+  backgroundColor: selected ? DARK.sel : pressed ? DARK.press : '#0C1018',
+  borderWidth: 1,
   borderColor: selected ? DARK.selLine : DARK.line,
-  borderTopColor: selected ? DARK.selRim : DARK.rim,
 });
 
-/* Recessed area: soft inset in light, flat glass in dark */
-const well = (colors, dark, pressed) =>
-  dark ? flat({ pressed }) : { backgroundColor: pressed ? colors.hover : colors.inset };
+/* Recessed area: soft inset with lineSoft border */
+const well = (colors, dark, pressed) => ({
+  backgroundColor: pressed ? colors.hover : colors.inset,
+  borderWidth: 1,
+  borderColor: colors.lineSoft,
+});
 
-/* Selected day/date: accent in light, quiet raised glass in dark */
-const selected = (colors, dark) => (dark ? flat({ selected: true }) : { backgroundColor: colors.accent });
+/* Selected day/date: accent in light, crisp white rounded square (#F4F4F5) in dark */
+const selected = (colors, dark) => ({
+  backgroundColor: dark ? '#F4F4F5' : colors.accent,
+  borderWidth: 1,
+  borderColor: dark ? '#F4F4F5' : colors.accent,
+});
 
 /* Today marker ring when not selected */
-const todayRing = (colors, dark) => ({ borderWidth: dark ? 1 : 1.5, borderColor: dark ? DARK.today : colors.ring });
+const todayRing = (colors) => ({
+  borderWidth: 1,
+  borderColor: colors.brandRing,
+  backgroundColor: colors.brandBg,
+});
 
 const Divider = ({ dark, colors }) => (
   <View style={{ height: HAIR, backgroundColor: dark ? DARK.line : colors.line }} />
 );
 
 const RoundButton = ({ label, disabled, onPress, children }) => {
-  const { dark } = useThemeTokens();
+  const { colors } = useThemeTokens();
   return (
     <Pressable
       onPress={onPress}
@@ -60,8 +69,17 @@ const RoundButton = ({ label, disabled, onPress, children }) => {
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!disabled }}
       style={({ pressed }) => [
-        dark ? flat({ pressed }) : glassSurface(dark, { pressed, shadow: !disabled }),
-        { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.35 : 1 },
+        {
+          width: 36,
+          height: 36,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: colors.line,
+          backgroundColor: pressed ? colors.hover : colors.inset,
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: disabled ? 0.35 : 1,
+        },
         pressed && { transform: [{ scale: 0.96 }] },
       ]}
     >
@@ -71,21 +89,26 @@ const RoundButton = ({ label, disabled, onPress, children }) => {
 };
 
 const Notice = ({ tone, icon: Icon, children }) => {
-  const { colors, dark } = useThemeTokens();
+  const { colors } = useThemeTokens();
   const t = tone === 'bad'
     ? { line: colors.badLine, bg: colors.badBg, fg: colors.badFg, icon: colors.badIcon }
     : { line: colors.warnLine, bg: colors.warnBg, fg: colors.warnInk, icon: colors.warnIcon };
   return (
     <View
-      style={[
-        { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderRadius: 14, padding: 10, overflow: 'hidden' },
-        dark ? flat() : { borderWidth: HAIR, borderColor: t.line, backgroundColor: t.bg },
-      ]}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 10,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: t.line,
+        backgroundColor: t.bg,
+        padding: 11,
+        overflow: 'hidden',
+      }}
     >
-      {/* dark: colour shows only as a thin accent bar + icon */}
-      {dark ? <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, backgroundColor: t.icon, opacity: 1 }} /> : null}
-      {Icon ? <Icon size={16} color={t.icon} style={{ marginTop: 1, marginLeft: dark ? 2 : 0 }} /> : null}
-      <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color: dark ? colors.body : t.fg }}>{children}</Text>
+      {Icon ? <Icon size={16} color={t.icon} style={{ marginTop: 1 }} /> : null}
+      <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color: t.fg }}>{children}</Text>
     </View>
   );
 };
@@ -93,8 +116,8 @@ const Notice = ({ tone, icon: Icon, children }) => {
 const Empty = ({ title, sub, action }) => {
   const { colors, dark } = useThemeTokens();
   return (
-    <View style={[well(colors, dark), { borderRadius: 14, padding: 16, alignItems: 'center', gap: 4 }]}>
-      <Text style={{ fontSize: 14.5, fontWeight: '600', color: colors.ink }}>{title}</Text>
+    <View style={[well(colors, dark), { borderRadius: 16, padding: 18, alignItems: 'center', gap: 4 }]}>
+      <Text style={{ fontSize: 14.5, fontWeight: '700', color: colors.ink }}>{title}</Text>
       <Text style={{ fontSize: 13, color: colors.muted, textAlign: 'center' }}>{sub}</Text>
       {action}
     </View>
@@ -164,7 +187,7 @@ const DetailSheet = ({ c, date, canMark, onPick, onClose, advice }) => {
                 const tint = colors[colorKey];
                 /* light: readable dark-accent solid fill when active; dark: quiet glass + coloured icon */
                 const bg = on
-                  ? dark ? DARK.sel : (activeBg || tint)
+                  ? dark ? 'rgba(255,255,255,0.13)' : (activeBg || tint)
                   : null;
                 return (
                   <Pressable
@@ -239,7 +262,7 @@ const CalendarSheet = ({ open, base, off, events, onPick, onClose }) => {
   }, [events, y, m, dim]);
 
   const cells = [...Array(lead).fill(null), ...Array.from({ length: dim }, (_, i) => i + 1)];
-  const selFg = dark ? colors.ink : colors.onAccent;
+  const selFg = dark ? '#111113' : colors.onAccent;
 
   return (
     <Modal open={open} onClose={onClose} title="Pick a date">
@@ -309,13 +332,18 @@ const CalendarSheet = ({ open, base, off, events, onPick, onClose }) => {
           to="/calendar"
           onPress={onClose}
           accessibilityRole="link"
-          style={[
-            { height: 46, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-            dark ? flat({ selected: true }) : { backgroundColor: colors.accent },
-          ]}
+          style={{
+            height: 44,
+            borderRadius: 12,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            backgroundColor: colors.accent,
+          }}
         >
-          <CalendarRange size={16} color={dark ? colors.brandFg : colors.onAccent} />
-          <Text style={{ fontSize: 14, fontWeight: '700', color: dark ? colors.ink : colors.onAccent }}>Open full calendar</Text>
+          <CalendarRange size={16} color="#FFFFFF" />
+          <Text style={{ fontSize: 14, fontWeight: '600', color: '#FFFFFF' }}>Open full calendar</Text>
         </Link>
       </View>
     </Modal>
@@ -444,7 +472,7 @@ export default function ScheduleCard({
   const loadProblem = !known && (status[iso] === 'failed' || status[iso] === 'done');
   const strip = Array.from({ length: 7 }, (_, k) => stripStart + k).filter((o) => o <= MAX_OFF);
   const showNotices = dayEvents.length > 0 || (isToday && (note || ask));
-  const onFg = dark ? colors.ink : colors.onAccent;
+  const onFg = dark ? '#111113' : colors.onAccent;
 
   return (
     <GlassCard radius={22}>
@@ -453,10 +481,10 @@ export default function ScheduleCard({
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <View style={{ flex: 1, minWidth: 110 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 20, fontWeight: '700', letterSpacing: -0.5, color: colors.ink }}>{label}</Text>
+              <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 18, fontWeight: '700', letterSpacing: -0.3, color: colors.ink }}>{label}</Text>
               {demo && isToday ? <Badge tone="brand">Sample</Badge> : null}
             </View>
-            <Text numberOfLines={1} style={{ fontSize: 12, color: colors.muted, marginTop: 2 }}>
+            <Text numberOfLines={1} style={{ fontSize: 12.5, color: colors.muted, marginTop: 2 }}>
               {fmtLong(iso)} · {countText}
             </Text>
           </View>
@@ -465,27 +493,32 @@ export default function ScheduleCard({
               onPress={() => go(0)}
               accessibilityRole="button"
               accessibilityLabel="Back to today"
-              style={({ pressed }) => [
-                dark ? flat({ pressed, selected: true }) : [glassSurface(dark, { strong: true, pressed, shadow: false }), { backgroundColor: colors.brandBg }],
-                { height: 38, paddingHorizontal: 12, borderRadius: 19, justifyContent: 'center' },
-              ]}
+              style={({ pressed }) => ({
+                height: 32,
+                paddingHorizontal: 10,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: colors.brandLine,
+                backgroundColor: pressed ? colors.hover : colors.brandBg,
+                justifyContent: 'center',
+              })}
             >
-              <Text style={{ fontSize: 13, fontWeight: '600', color: dark ? colors.ink : colors.brandFg }}>Today</Text>
+              <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.brandFg }}>Today</Text>
             </Pressable>
           )}
           <RoundButton disabled={off === 0} label="Previous day" onPress={() => go(off - 1)}>
-            <ChevronLeft size={18} color={colors.ink} />
+            <ChevronLeft size={16} color={colors.body} />
           </RoundButton>
           <RoundButton disabled={off === MAX_OFF} label="Next day" onPress={() => go(off + 1)}>
-            <ChevronRight size={18} color={colors.ink} />
+            <ChevronRight size={16} color={colors.body} />
           </RoundButton>
           <RoundButton label="Open calendar" onPress={() => setCalOpen(true)}>
-            <CalendarDays size={17} color={dark ? colors.body : colors.brandFg} />
+            <CalendarDays size={16} color={colors.accentSoft} />
           </RoundButton>
         </View>
 
         {/* Week strip */}
-        <View style={{ flexDirection: 'row', gap: 4 }}>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
           {strip.map((o) => {
             const d = dateAt(o);
             const on = o === off;
@@ -498,19 +531,21 @@ export default function ScheduleCard({
                 accessibilityState={{ selected: on }}
                 style={({ pressed }) => [
                   on ? selected(colors, dark) : well(colors, dark, pressed),
-                  { flex: 1, minHeight: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 1 },
+                  { flex: 1, minHeight: 54, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 2 },
                   o === 0 && !on && todayRing(colors, dark),
                 ]}
               >
-                <Text style={{ fontSize: 11, fontWeight: '600', color: on ? onFg : colors.muted }}>{dayName(toIso(d))}</Text>
-                <Text style={{ fontSize: 16, fontWeight: on ? '700' : '600', color: on ? onFg : colors.ink }}>{d.getDate()}</Text>
+                <Text style={{ fontSize: 10.5, fontWeight: '700', textTransform: 'uppercase', color: on ? onFg : colors.muted, opacity: on ? 0.8 : 1 }}>
+                  {dayName(toIso(d)).charAt(0)}
+                </Text>
+                <Text style={{ fontSize: 14.5, fontWeight: '700', color: on ? onFg : colors.ink }}>{d.getDate()}</Text>
                 <View
                   style={{
-                    width: 4,
-                    height: 4,
-                    borderRadius: 2,
+                    width: 5,
+                    height: 5,
+                    borderRadius: 2.5,
                     opacity: 1,
-                    backgroundColor: countOf(o) ? (on && !dark ? onFg : colors.brandDot) : 'transparent',
+                    backgroundColor: countOf(o) ? (on ? onFg : colors.accentSoft) : 'transparent',
                   }}
                 />
               </Pressable>

@@ -7,25 +7,18 @@ import { Card, ROUTES, Title, dayName, fmtLong, fmtShort, local, tone } from './
 import { useThemeTokens } from '@/styles/darkTheme';
 import { glassTokens } from '@/components/Glass';
 
-const HAIR = StyleSheet.hairlineWidth;
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** Theme helper: tokens + glass tokens + a reusable "inner row" surface. */
 const useSurfaces = () => {
   const { colors, dark } = useThemeTokens();
   const g = glassTokens(dark);
-  // Resting inner row: clear glass with a lit edge in dark, soft inset (clay) in light.
-  const row = dark
-    ? {
-        backgroundColor: g.fill,
-        borderWidth: HAIR,
-        borderTopColor: g.edgeTop,
-        borderLeftColor: g.edgeSide,
-        borderRightColor: g.edgeSide,
-        borderBottomColor: g.edgeBottom,
-      }
-    : { backgroundColor: colors.inset };
-  const rowPressed = dark ? g.fillPress : colors.line;
+  const row = {
+    backgroundColor: colors.inset,
+    borderWidth: 1,
+    borderColor: colors.lineSoft,
+  };
+  const rowPressed = colors.hover;
   return { colors, dark, g, row, rowPressed };
 };
 
@@ -55,9 +48,11 @@ export const WeekCard = React.memo(function WeekCard({ week, demo }) {
     <Card style={{ padding: 14, gap: 10 }}>
       <Title right={!demo && <TitleLink to={ROUTES.attendance}>Timetable</TitleLink>}>This week</Title>
 
-      <View style={{ flexDirection: 'row', gap: 4 }}>
+      <View style={{ flexDirection: 'row', gap: 5 }}>
         {week.map((d) => {
           const on = d.date === sel;
+          const onBg = dark ? '#F4F4F5' : colors.accent;
+          const onFg = dark ? '#111113' : '#FFFFFF';
           return (
             <Pressable
               key={d.date}
@@ -67,26 +62,27 @@ export const WeekCard = React.memo(function WeekCard({ week, demo }) {
               accessibilityState={{ selected: on }}
               style={({ pressed }) => ({
                 flex: 1,
-                minHeight: 50,
+                minHeight: 52,
                 borderRadius: 12,
-                borderWidth: !on && d.isToday ? 1.5 : 0,
-                borderColor: colors.brandRing,
-                // Active = brand tint (white-glass in dark); never a blue fill in dark mode.
+                borderWidth: 1,
+                borderColor: on ? onBg : d.isToday ? colors.brandRing : colors.lineSoft,
                 backgroundColor: on
-                  ? colors.brandBg
-                  : pressed
-                    ? dark ? g.fillPress : colors.line
-                    : dark ? g.fill : colors.inset,
+                  ? onBg
+                  : d.isToday
+                    ? colors.brandBg
+                    : pressed
+                      ? colors.hover
+                      : colors.inset,
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 1,
               })}
             >
-              <Text style={{ fontSize: 11, fontWeight: '600', color: on ? colors.brandFg : colors.muted }}>{dayName(d.date)}</Text>
-              <Text style={{ fontSize: 15, fontWeight: '700', color: on ? colors.brandFg : colors.ink }}>{local(d.date).getDate()}</Text>
+              <Text style={{ fontSize: 11, fontWeight: '600', color: on ? onFg : colors.muted }}>{dayName(d.date)}</Text>
+              <Text style={{ fontSize: 15, fontWeight: '700', color: on ? onFg : colors.ink }}>{local(d.date).getDate()}</Text>
               <View style={{ flexDirection: 'row', gap: 2, height: 5, alignItems: 'center' }}>
                 {d.classes.slice(0, 4).map((c) => (
-                  <View key={c.id} style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: on ? colors.brandFg : c.color }} />
+                  <View key={c.id} style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: on ? onFg : c.color }} />
                 ))}
               </View>
             </Pressable>
@@ -154,9 +150,9 @@ export const EventsCard = React.memo(function EventsCard({ events, today, demo }
                 <View
                   style={{
                     width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
-                    backgroundColor: dark ? g.fillStrong : colors.surface,
-                    borderWidth: HAIR,
-                    borderColor: dark ? g.hairline : colors.line,
+                    backgroundColor: colors.surface,
+                    borderWidth: 1,
+                    borderColor: colors.line,
                   }}
                 >
                   <Text style={{ fontSize: 14, fontWeight: '700', lineHeight: 16, color: colors.ink }}>{d.getDate()}</Text>
@@ -231,7 +227,11 @@ export const OfficialCard = React.memo(function OfficialCard({ official: rawOffi
               return (
                 <View
                   key={u.id || u._id}
-                  style={[row, { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 }]}
+                  style={[
+                    row,
+                    unread && { backgroundColor: colors.brandBg, borderColor: colors.brandLine },
+                    { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+                  ]}
                 >
                   <View style={{ width: 7, height: 7, borderRadius: 4, marginTop: 6, flexShrink: 0, backgroundColor: unread ? colors.accentSoft : 'transparent' }} />
                   {/* Badge sits under the text, so the text keeps the full width */}
@@ -255,7 +255,7 @@ export const OfficialCard = React.memo(function OfficialCard({ official: rawOffi
           <Text style={{ fontSize: 13.5, lineHeight: 19, color: colors.muted }}>You're in sync with your CR. Changes will appear here.</Text>
         )
       ) : official.joinable ? (
-        <View style={{ borderRadius: 14, borderWidth: HAIR, borderColor: colors.brandLine, backgroundColor: colors.brandBg, padding: 12, gap: 10 }}>
+        <View style={{ borderRadius: 16, borderWidth: 1, borderColor: colors.lineSoft, backgroundColor: colors.inset, padding: 16, gap: 10 }}>
           <View style={{ gap: 3 }}>
             <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink }}>Your CR has published a timetable</Text>
             {joinMeta ? <Text style={{ fontSize: 12, fontWeight: '600', color: colors.brandFg }}>{joinMeta}</Text> : null}

@@ -26,16 +26,16 @@ export const HAS_BLUR = NATIVE_BLUR;
 /* ------------------------------------------------------------------ */
 export const GLASS = {
   dark: {
-    fill: 'rgba(255,255,255,0.045)',
-    fillStrong: 'rgba(255,255,255,0.10)',
-    fillPress: 'rgba(255,255,255,0.15)',
-    edgeTop: 'rgba(255,255,255,0.28)',
-    edgeSide: 'rgba(255,255,255,0.10)',
-    edgeBottom: 'rgba(255,255,255,0.04)',
-    sheen: 'rgba(255,255,255,0.07)',
-    tint: 'rgba(0,0,0,0.48)', // deeper smoked glass
-    solid: '#05070C',
-    hairline: 'rgba(255,255,255,0.07)',
+    fill: 'rgba(255,255,255,0.055)',
+    fillStrong: 'rgba(255,255,255,0.12)',
+    fillPress: 'rgba(255,255,255,0.16)',
+    edgeTop: 'rgba(255,255,255,0.18)',
+    edgeSide: 'rgba(255,255,255,0.11)',
+    edgeBottom: 'rgba(255,255,255,0.11)',
+    sheen: 'rgba(255,255,255,0.055)',
+    tint: 'rgba(10,14,24,0.68)', // smoked liquid glass matching Frontend .oc-card
+    solid: '#0D1017',
+    hairline: 'rgba(255,255,255,0.10)',
     shadow: '#000000',
   },
   light: {
@@ -43,13 +43,13 @@ export const GLASS = {
     fillStrong: 'rgba(255,255,255,0.80)',
     fillPress: 'rgba(255,255,255,0.92)',
     edgeTop: 'rgba(255,255,255,0.95)',
-    edgeSide: 'rgba(255,255,255,0.65)',
-    edgeBottom: 'rgba(15,23,42,0.07)',
+    edgeSide: 'rgba(226,232,240,0.95)',
+    edgeBottom: 'rgba(226,232,240,0.95)',
     sheen: 'rgba(255,255,255,0.55)',
     tint: 'rgba(255,255,255,0.30)',
-    solid: '#F6F7FA',
-    hairline: 'rgba(15,23,42,0.06)',
-    shadow: '#5B6B8C',
+    solid: '#FFFFFF',
+    hairline: 'rgba(15,23,42,0.08)',
+    shadow: '#1E293B',
   },
 };
 
@@ -152,19 +152,21 @@ export const GlassBackdrop = ({ intensity = 45, light = false }) => {
   return (
     <>
       {NATIVE_BLUR ? (
-        <BlurView
-          blurType={blurType(dark)}
-          blurAmount={blurAmount(intensity)}
-          reducedTransparencyFallbackColor={g.solid}
-          overlayColor="transparent"
-          style={StyleSheet.absoluteFill}
-          pointerEvents="none"
-        />
+        <>
+          <BlurView
+            blurType={blurType(dark)}
+            blurAmount={blurAmount(intensity)}
+            reducedTransparencyFallbackColor={g.solid}
+            overlayColor="transparent"
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: g.tint }]} />
+        </>
       ) : (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: g.solid }]} />
       )}
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: g.tint }]} />
-      <GlassSheen dark={dark} height="40%" />
+      <GlassSheen dark={dark} height="45%" />
     </>
   );
 };

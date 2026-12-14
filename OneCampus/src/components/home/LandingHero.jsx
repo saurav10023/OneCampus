@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LayoutAnimation, Platform, Pressable, StyleSheet, Text, UIManager, View } from 'react-native';
+import { LayoutAnimation, Platform, Pressable, Text, UIManager, View } from 'react-native';
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Minus, ShieldCheck, X, XCircle } from 'lucide-react-native';
 import { Card, CtaLink, Pill, ROUTES } from './Shared';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -9,7 +9,6 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-const HAIR = StyleSheet.hairlineWidth;
 const PERKS = ['Phone and laptop', 'Holidays handled', 'Syncs with your CR'];
 const MARKS = [
   ['present', 'Present', Check, 'okBtn'],
@@ -48,7 +47,7 @@ const classify = (list) =>
 
 /* ───────── Collapsible "needs attention" tab ───────── */
 export const AttentionTab = ({ subjects = DEMO_SUBJECTS, defaultOpen = false }) => {
-  const { colors } = useThemeTokens();
+  const { colors, dark } = useThemeTokens();
   const [open, setOpen] = useState(defaultOpen);
 
   const red = { fg: colors.badFg, bg: colors.badBg, line: colors.badLine, solid: colors.badSolid };
@@ -85,7 +84,7 @@ export const AttentionTab = ({ subjects = DEMO_SUBJECTS, defaultOpen = false }) 
         style={({ pressed }) => ({ padding: 12, gap: 10, opacity: pressed ? 0.85 : 1 })}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <View style={{ width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: head.solid }}>
+          <View style={{ width: 32, height: 32, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: head.solid }}>
             <HeadIcon size={17} color={head === red ? '#FFFFFF' : '#111113'} />
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -108,14 +107,14 @@ export const AttentionTab = ({ subjects = DEMO_SUBJECTS, defaultOpen = false }) 
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 6,
-                    minHeight: 30,
-                    paddingLeft: 8,
+                    minHeight: 28,
+                    paddingLeft: 9,
                     paddingRight: 10,
                     paddingVertical: 4,
-                    borderRadius: 15,
+                    borderRadius: 999,
                     borderWidth: 1,
-                    borderColor: isRed ? colors.badLine : t.solid,
-                    backgroundColor: isRed ? colors.badBg : colors.surface,
+                    borderColor: isRed ? colors.badLine : colors.warnLine,
+                    backgroundColor: dark ? colors.inset : colors.surface,
                   }}
                 >
                   {isRed ? <XCircle size={14} color={colors.badIcon} /> : <AlertTriangle size={14} color={colors.warnIcon} />}
@@ -142,7 +141,7 @@ export const AttentionTab = ({ subjects = DEMO_SUBJECTS, defaultOpen = false }) 
           {(allGood ? ok : flagged).map((s) => {
             const t = toneOf(s.level);
             return (
-              <View key={s.code} style={{ flexDirection: 'row', borderRadius: 12, overflow: 'hidden', backgroundColor: colors.surface }}>
+              <View key={s.code} style={{ flexDirection: 'row', borderRadius: 12, borderWidth: 1, borderColor: colors.lineSoft, overflow: 'hidden', backgroundColor: dark ? colors.inset : colors.surface }}>
                 <View style={{ width: 4, backgroundColor: t.solid }} />
                 <View style={{ flex: 1, minWidth: 0, paddingVertical: 9, paddingHorizontal: 10, gap: 6 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -191,17 +190,17 @@ export const AttentionTab = ({ subjects = DEMO_SUBJECTS, defaultOpen = false }) 
 
 // Same layout as a class row on the Today card, so the preview reads as the real thing.
 const Preview = () => {
-  const { colors, dark } = useThemeTokens();
+  const { colors } = useThemeTokens();
   const [mark, setMark] = useState('present');
   return (
-    <Card style={{ padding: 14, gap: 10 }}>
+    <Card style={{ padding: 16, gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <Text style={{ fontSize: 17, fontWeight: '800', letterSpacing: -0.3, color: colors.ink }}>Today</Text>
-        <Pill dot={colors.accent} bg={colors.brandBg} fg={colors.brandFg}>Starts in 12 min</Pill>
+        <Text style={{ fontSize: 17, fontWeight: '700', letterSpacing: -0.3, color: colors.ink }}>Today</Text>
+        <Pill dot={colors.accentSoft} bg={colors.brandBg} fg={colors.brandFg} borderColor={colors.brandLine}>Starts in 12 min</Pill>
       </View>
 
-      <View style={{ flexDirection: 'row', borderRadius: 14, overflow: 'hidden', backgroundColor: colors.inset }}>
-        <View style={{ width: 3, backgroundColor: colors.accent }} />
+      <View style={{ flexDirection: 'row', borderRadius: 16, borderWidth: 1, borderColor: colors.lineSoft, overflow: 'hidden', backgroundColor: colors.inset }}>
+        <View style={{ width: 3.5, backgroundColor: colors.accentSoft }} />
         <View style={{ flex: 1, minWidth: 0, padding: 12, gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={{ minWidth: 46 }}>
@@ -217,8 +216,8 @@ const Preview = () => {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {MARKS.map(([key, text, Icon, tint]) => {
               const on = mark === key;
-              const activeBg = key === 'present' ? colors.okFg : key === 'absent' ? colors.badFg : colors.infoFg;
-              const fg = on ? (dark ? '#111113' : '#FFFFFF') : colors.body;
+              const activeBg = key === 'present' ? colors.okBtn : key === 'absent' ? colors.badBtn : colors.infoBtn;
+              const fg = on ? '#FFFFFF' : colors.body;
               return (
                 <Pressable
                   key={key}
@@ -229,17 +228,17 @@ const Preview = () => {
                   style={({ pressed }) => ({
                     flex: 1,
                     minWidth: 84,
-                    minHeight: 40,
+                    minHeight: 38,
                     paddingHorizontal: 8,
                     paddingVertical: 6,
-                    borderRadius: 12,
+                    borderRadius: 10,
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: 5,
-                    borderWidth: on ? 0 : HAIR,
-                    borderColor: colors.line,
-                    backgroundColor: on ? (activeBg || colors[tint]) : pressed ? colors.line : colors.surface,
+                    borderWidth: 1,
+                    borderColor: on ? (activeBg || colors[tint]) : colors.line,
+                    backgroundColor: on ? (activeBg || colors[tint]) : pressed ? colors.hover : colors.surface,
                   })}
                 >
                   <Icon size={15} color={fg} />

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Platform, StyleSheet, useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const THEME_KEY = 'oc-theme';
@@ -14,7 +14,7 @@ const MODE_KEY = 'bitattend.themeMode';
  */
 
 export const SPACE = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
-export const RADII = { container: 24, card: 16, control: 12, pill: 9999 };
+export const RADII = { container: 22, card: 16, control: 12, pill: 9999 };
 
 export const LIGHT = {
   dark: false,
@@ -59,7 +59,7 @@ export const LIGHT = {
   activeDate: '#4F46E5',
 
   // ---- status (immutable) ----
-  okBg: '#DCFCE7',
+  okBg: '#ECFDF5',
   okLine: '#A7F3D0',
   okFg: '#047857',
   okInk: '#065F46',
@@ -67,30 +67,30 @@ export const LIGHT = {
   okSolid: '#10B981',
   okBtn: '#10B981',
 
-  warnBg: '#FEF3C7',
+  warnBg: '#FFFBEB',
   warnLine: '#FDE68A',
   warnFg: '#B45309',
   warnInk: '#78350F',
-  warnIcon: '#B45309',
+  warnIcon: '#D97706',
   warnSolid: '#F59E0B',
 
-  badBg: '#FEE2E2',
-  badLine: '#FCCACA',
-  badFg: '#B91C1C',
-  badInk: '#991B1B',
-  badIcon: '#DC2626',
-  badSolid: '#EF4444',
-  badBtn: '#EF4444',
+  badBg: '#FFF1F2',
+  badLine: '#FECDD3',
+  badFg: '#A32A42',
+  badInk: '#9F1239',
+  badIcon: '#E11D48',
+  badSolid: '#F43F5E',
+  badBtn: '#F43F5E',
 
-  infoBg: '#EEF6FF',
-  infoLine: '#BAE0FD',
+  infoBg: '#F0F9FF',
+  infoLine: '#BAE6FD',
   infoFg: '#0369A1',
   infoInk: '#075985',
   infoIcon: '#0284C7',
   infoSolid: '#38BDF8',
   infoBtn: '#0EA5E9',
 
-  violetBg: '#F3F1FF',
+  violetBg: '#F5F3FF',
   violetLine: '#DDD6FE',
   violetFg: '#6D28D9',
   violetIcon: '#7C3AED',
@@ -114,87 +114,87 @@ export const DARK = {
   glassBtn: 'rgba(255, 255, 255, 0.07)',
   glassBtnPress: 'rgba(255, 255, 255, 0.13)',
   glassBtnLine: 'rgba(255, 255, 255, 0.16)',
-  surface: '#05070C', // solid fallback when blur is unavailable
-  glass: 'rgba(4, 6, 12, 0.72)', // darker frosted fill drawn over the blur
-  inset: '#020306',
-  raised: '#0B0E16',
-  hover: '#11151F',
+  surface: '#05070C',
+  cardSurface: '#0D1017', // smoked obsidian card fill (matches Frontend .oc-card)
+  glass: 'rgba(10, 14, 24, 0.72)',
+  inset: '#0C1018',
+  raised: '#0F141F',
+  hover: '#141A28',
   bar: 'rgba(0, 0, 0, 0.78)',
 
-  line: 'rgba(255, 255, 255, 0.09)',
-  lineSoft: 'rgba(255, 255, 255, 0.05)',
-  lineStrong: 'rgba(255, 255, 255, 0.14)',
-  track: 'rgba(255, 255, 255, 0.08)',
+  line: 'rgba(255, 255, 255, 0.10)',
+  lineSoft: 'rgba(255, 255, 255, 0.06)',
+  lineStrong: 'rgba(255, 255, 255, 0.18)',
+  track: 'rgba(255, 255, 255, 0.10)',
 
-  ink: '#FFFFFF',
-  body: '#E5E7EB',
-  muted: '#9CA3AF',
-  faint: '#8B93A1',
-  dim: 'rgba(255, 255, 255, 0.22)',
-  dim2: 'rgba(255, 255, 255, 0.38)',
+  ink: '#F4F6FA',
+  body: '#B8C0D0',
+  muted: '#7C8598',
+  faint: '#576072',
+  dim: 'rgba(244, 246, 250, 0.22)',
+  dim2: 'rgba(244, 246, 250, 0.38)',
 
-  // Solid buttons stay blue; tints/text that were blue are now white glass or lifted blue.
   accent: '#2563EB',
   accentInk: '#60A5FA',
   accentHover: '#3B82F6',
   accentPress: '#1D4ED8',
-  accentSoft: '#FFFFFF', // active dots / soft accents
-  accentTint: 'rgba(255, 255, 255, 0.10)',
+  accentSoft: '#60A5FA',
+  accentTint: 'rgba(37, 99, 235, 0.20)',
   onAccent: '#FFFFFF',
-  ring: 'rgba(255, 255, 255, 0.55)',
-  brandBg: 'rgba(255, 255, 255, 0.10)',
-  brandBand: 'rgba(255, 255, 255, 0.30)',
-  brandLine: 'rgba(255, 255, 255, 0.22)',
-  brandRing: 'rgba(255, 255, 255, 0.45)',
-  brandFg: '#FFFFFF', // was #7DB2FF (blue)
-  brandDot: '#FFFFFF',
-  activeDate: '#FFFFFF',
+  ring: '#3B82F6',
+  brandBg: 'rgba(255, 255, 255, 0.11)',
+  brandBand: 'rgba(37, 99, 235, 0.42)',
+  brandLine: 'rgba(255, 255, 255, 0.18)',
+  brandRing: 'rgba(96, 165, 250, 0.55)',
+  brandFg: '#FFFFFF',
+  brandDot: '#60A5FA',
+  activeDate: '#F4F4F5',
 
   // ---- status (immutable) ----
-  okBg: 'rgba(16, 185, 129, 0.15)',
-  okLine: 'rgba(16, 185, 129, 0.32)',
-  okFg: '#34D399',
-  okInk: '#6EE7B7',
+  okBg: 'rgba(16, 185, 129, 0.12)',
+  okLine: 'rgba(52, 211, 153, 0.30)',
+  okFg: '#6EE7B7',
+  okInk: '#A7F3D0',
   okIcon: '#34D399',
-  okSolid: '#10B981',
-  okBtn: '#10B981',
+  okSolid: '#34D399',
+  okBtn: '#059669',
 
-  warnBg: 'rgba(245, 158, 11, 0.15)',
-  warnLine: 'rgba(245, 158, 11, 0.32)',
-  warnFg: '#FBBF24',
-  warnInk: '#FCD34D',
+  warnBg: 'rgba(245, 158, 11, 0.12)',
+  warnLine: 'rgba(251, 191, 36, 0.30)',
+  warnFg: '#FCD34D',
+  warnInk: '#FDE68A',
   warnIcon: '#FBBF24',
-  warnSolid: '#F59E0B',
+  warnSolid: '#FBBF24',
 
-  badBg: 'rgba(239, 68, 68, 0.18)',
-  badLine: 'rgba(248, 113, 113, 0.34)',
-  badFg: '#F87171',
-  badInk: '#FCA5A5',
-  badIcon: '#F87171',
-  badSolid: '#EF4444',
-  badBtn: '#EF4444',
+  badBg: 'rgba(244, 63, 94, 0.12)',
+  badLine: 'rgba(251, 113, 133, 0.30)',
+  badFg: '#FDA4AF',
+  badInk: '#FECDD3',
+  badIcon: '#FB7185',
+  badSolid: '#FB7185',
+  badBtn: '#E11D48',
 
-  infoBg: 'rgba(56, 189, 248, 0.11)',
-  infoLine: 'rgba(56, 189, 248, 0.28)',
+  infoBg: 'rgba(56, 189, 248, 0.12)',
+  infoLine: 'rgba(56, 189, 248, 0.30)',
   infoFg: '#7DD3FC',
   infoInk: '#BAE6FD',
-  infoIcon: '#7DD3FC',
+  infoIcon: '#38BDF8',
   infoSolid: '#38BDF8',
-  infoBtn: '#0EA5E9',
+  infoBtn: '#0284C7',
 
-  violetBg: 'rgba(139, 92, 246, 0.14)',
+  violetBg: 'rgba(167, 139, 250, 0.14)',
   violetLine: 'rgba(167, 139, 250, 0.30)',
-  violetFg: '#C4B5FD',
-  violetIcon: '#C4B5FD',
+  violetFg: '#DDD6FE',
+  violetIcon: '#A78BFA',
 
-  tick: 'rgba(255, 255, 255, 0.55)',
-  tickStrong: 'rgba(255, 255, 255, 0.65)',
-  grabber: 'rgba(255, 255, 255, 0.20)',
-  overlay: 'rgba(0, 0, 0, 0.80)',
+  tick: 'rgba(244, 246, 250, 0.55)',
+  tickStrong: 'rgba(244, 246, 250, 0.65)',
+  grabber: 'rgba(244, 246, 250, 0.22)',
+  overlay: 'rgba(0, 0, 0, 0.76)',
 
   shadow: '#000000',
-  highlight: 'rgba(255, 255, 255, 0.22)',
-  sheen: 'rgba(255, 255, 255, 0.05)',
+  highlight: 'rgba(255, 255, 255, 0.18)',
+  sheen: 'rgba(255, 255, 255, 0.055)',
 };
 
 /** >=75 high, 65-74 mid, <65 low. Same colours in both themes. */
@@ -213,16 +213,17 @@ export const cardStyle = (c, level = 1) => {
   const light = !c.dark;
   const k = level === 2 ? 1.25 : 1;
   return {
-    backgroundColor: c.surface,
-    borderWidth: light ? 0 : StyleSheet.hairlineWidth,
+    backgroundColor: light ? c.surface : (c.cardSurface || c.surface),
+    borderWidth: 1,
     borderColor: c.line,
+    ...(!light ? { borderColor: 'rgba(255, 255, 255, 0.11)', borderTopColor: 'rgba(255, 255, 255, 0.18)' } : {}),
     ...Platform.select({
       android: { elevation: light ? 4 * k : 8 },
       default: {
         shadowColor: c.shadow,
-        shadowOpacity: light ? 0.2 : 0.5 * k,
-        shadowRadius: (light ? 24 : 32) * k,
-        shadowOffset: { width: 0, height: (light ? 8 : 12) * k },
+        shadowOpacity: light ? 0.12 : 0.5 * k,
+        shadowRadius: (light ? 20 : 28) * k,
+        shadowOffset: { width: 0, height: (light ? 6 : 10) * k },
       },
     }),
   };

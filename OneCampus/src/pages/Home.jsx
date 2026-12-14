@@ -14,14 +14,19 @@ import DashboardView from '@/components/home/DashboardView';
 import HomeLoader from '@/components/home/HomeLoader';
 import Landing from '@/components/home/Landing';
 
-const HAIR = StyleSheet.hairlineWidth;
-
-/* Same neutral glass as the onboarding header and forms */
-const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
+/* Smoked obsidian card in dark mode, clean clay card in light mode */
+const cardSurface = (colors, dark) => ({
+  borderWidth: 1,
+  backgroundColor: dark ? (colors.cardSurface || '#0D1017') : colors.surface,
   borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
+});
+
+/* Inset control surface (matches Frontend --inset + --line) */
+const surface = (colors, dark, pressed, soft = false) => ({
+  borderWidth: 1,
+  backgroundColor: pressed ? colors.hover : colors.inset,
+  borderColor: soft ? colors.lineSoft : colors.line,
 });
 
 const DayIcon = ({ size = 14 }) => {
@@ -43,8 +48,8 @@ const ActionLink = ({ to, icon: Icon, label, color }) => {
   const { colors, dark } = useThemeTokens();
   return (
     <Link to={to} accessibilityRole="link" style={StyleSheet.flatten([s.action, surface(colors, dark)])}>
-      <View style={[s.actionIcon, { backgroundColor: dark ? 'rgba(255,255,255,0.08)' : colors.inset }]}>
-        <Icon size={16} color={dark ? colors.ink : color} strokeWidth={2.2} />
+      <View style={[s.actionIcon, { backgroundColor: dark ? 'rgba(255,255,255,0.06)' : colors.surface }]}>
+        <Icon size={16} color={color} strokeWidth={2.2} />
       </View>
       <Text style={[s.actionText, { color: colors.ink }]} numberOfLines={1}>{label}</Text>
     </Link>
@@ -69,7 +74,7 @@ const LiveHome = ({ user }) => {
 
   return (
     <View style={s.root}>
-      <View style={[s.header, surface(colors, dark)]}>
+      <View style={[s.header, cardSurface(colors, dark)]}>
         <View style={s.identity}>
           <View style={[s.avatar, { backgroundColor: dark ? '#F4F4F5' : brand }]}>
             <Text style={[s.avatarText, { color: dark ? '#111113' : '#FFFFFF' }]}>{first.charAt(0).toUpperCase()}</Text>
@@ -90,10 +95,10 @@ const LiveHome = ({ user }) => {
         </View>
 
         {vm ? (
-          <View style={[s.setup, surface(colors, dark)]}>
+          <View style={[s.setup, surface(colors, dark, false, true)]}>
             <View style={[s.dot, { backgroundColor: colors.okSolid }]} />
             <Text style={[s.setupText, s.flex, { color: colors.body }]} numberOfLines={1}>{vm.setup.name}</Text>
-            <Text style={[s.target, { color: dark ? colors.ink : brand }]}>Target {vm.target}%</Text>
+            <Text style={[s.target, { color: colors.accentSoft }]}>Target {vm.target}%</Text>
           </View>
         ) : null}
 
@@ -102,7 +107,7 @@ const LiveHome = ({ user }) => {
             to={vm ? ROUTES.dashboard : '/setups'}
             icon={vm ? LayoutDashboard : Layers}
             label={vm ? 'Dashboard' : 'Open setups'}
-            color={brand}
+            color={colors.accentSoft}
           />
           {vm && (vm.cr || user.role === 'admin') ? (
             <ActionLink to={ROUTES.crStudio} icon={Megaphone} label="CR Studio" color={colors.violetIcon} />
@@ -113,7 +118,7 @@ const LiveHome = ({ user }) => {
       {live.loading && !vm ? <HomeLoader /> : null}
 
       {live.error ? (
-        <GlassCard radius={14}>
+        <GlassCard radius={22}>
           <View style={[s.errorBox, !dark && { backgroundColor: colors.badBg }]}>
             <View style={[s.errorEdge, { backgroundColor: colors.badSolid || colors.badIcon }]} />
             <View style={s.errorRow}>
@@ -160,29 +165,29 @@ export default function Home() {
 }
 
 const s = StyleSheet.create({
-  page: { width: '100%', maxWidth: 1120, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 10, paddingBottom: 32 },
-  root: { gap: 10 },
+  page: { width: '100%', maxWidth: 1120, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 12, paddingBottom: 32 },
+  root: { gap: 14 },
   flex: { flex: 1, minWidth: 0 },
-  header: { borderRadius: 14, padding: 12, gap: 10 },
-  identity: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  avatar: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontSize: 17, fontWeight: '800' },
+  header: { borderRadius: 22, padding: 16, gap: 12 },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatar: { width: 46, height: 46, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 18, fontWeight: '800' },
   dateRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  date: { fontSize: 11.5, fontWeight: '500' },
-  greet: { fontSize: 20, fontWeight: '800', letterSpacing: -0.4, marginTop: 1 },
-  iconBtn: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  setup: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36, paddingHorizontal: 11, borderRadius: 10 },
-  setupText: { fontSize: 12.5, fontWeight: '700' },
-  target: { fontSize: 12, fontWeight: '800' },
-  dot: { width: 6, height: 6, borderRadius: 3 },
+  date: { fontSize: 12, fontWeight: '500' },
+  greet: { fontSize: 21, fontWeight: '800', letterSpacing: -0.4, marginTop: 1 },
+  iconBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  setup: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 38, paddingHorizontal: 12, borderRadius: 12 },
+  setupText: { fontSize: 13, fontWeight: '600' },
+  target: { fontSize: 12.5, fontWeight: '700' },
+  dot: { width: 7, height: 7, borderRadius: 3.5 },
   actions: { flexDirection: 'row', gap: 8 },
-  action: { flex: 1, minWidth: 0, minHeight: 46, paddingHorizontal: 10, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  actionIcon: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  actionText: { flexShrink: 1, fontSize: 13, fontWeight: '700' },
-  errorBox: { padding: 12, gap: 10, borderRadius: 14, overflow: 'hidden' },
-  errorEdge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3 },
+  action: { flex: 1, minWidth: 0, minHeight: 42, paddingHorizontal: 12, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  actionIcon: { width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  actionText: { flexShrink: 1, fontSize: 13, fontWeight: '600' },
+  errorBox: { padding: 16, gap: 10, borderRadius: 22, overflow: 'hidden' },
+  errorEdge: { position: 'absolute', left: 0, top: 12, bottom: 12, width: 3 },
   errorRow: { flexDirection: 'row', gap: 9 },
-  errorTitle: { fontSize: 13, fontWeight: '700' },
-  errorText: { fontSize: 11.5, lineHeight: 16, marginTop: 3 },
-  retry: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, height: 36, paddingHorizontal: 12, borderRadius: 10 },
+  errorTitle: { fontSize: 13.5, fontWeight: '700' },
+  errorText: { fontSize: 12, lineHeight: 17, marginTop: 3 },
+  retry: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, height: 38, paddingHorizontal: 14, borderRadius: 12 },
 });
