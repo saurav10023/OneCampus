@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext";
 
 const WHATSAPP_NUMBER = "919801733223";
 const WHATSAPP_DISPLAY = "+91 98017 33223";
+const PORTFOLIO_URL = "https://portfolio-five-orpin-qp04v1u332.vercel.app/";
 
 const waLink = (text) => `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
 
@@ -161,16 +162,28 @@ const Footer = () => {
             </nav>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-[color:var(--line-soft)] flex items-center justify-between gap-3 text-[12px] text-[color:var(--muted)]">
+          <div className="mt-4 pt-3 border-t border-[color:var(--line-soft)] flex flex-wrap items-center justify-between gap-3 text-[12px] text-[color:var(--muted)]">
             <p>© {new Date().getFullYear()} BitAttend</p>
-            <button
-              type="button"
-              onClick={toTop}
-              className={`group inline-flex items-center gap-1.5 h-8 px-2 font-medium hover:text-[color:var(--ink)] hover:bg-[color:var(--inset)] transition rounded-lg ${FOCUS}`}
-            >
-              Back to top
-              <ArrowUp className="w-3.5 h-3.5 transition-transform duration-300 group-hover:-translate-y-0.5" aria-hidden="true" />
-            </button>
+            <div className="flex items-center gap-2 ml-auto">
+              <a
+                href={PORTFOLIO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open developer portfolio"
+                className={`group inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[12px] font-semibold text-[color:var(--accent-soft)] hover:bg-[color:var(--hover)] transition active:scale-[0.98] ${FOCUS}`}
+              >
+                Developer
+                <ArrowUpRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
+              </a>
+              <button
+                type="button"
+                onClick={toTop}
+                className={`group inline-flex items-center gap-1.5 h-8 px-2 font-medium hover:text-[color:var(--ink)] hover:bg-[color:var(--inset)] transition rounded-lg ${FOCUS}`}
+              >
+                Back to top
+                <ArrowUp className="w-3.5 h-3.5 transition-transform duration-300 group-hover:-translate-y-0.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
