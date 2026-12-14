@@ -3,16 +3,15 @@ import { Link } from "react-router-dom";
 import {
   BookOpen,
   CalendarClock,
-  CalendarRange,
   ChevronRight,
   Inbox,
   Plus,
   RefreshCw,
   Rocket,
   Search,
+  SlidersHorizontal,
   ShieldCheck,
   Sparkles,
-  User,
   Users,
   X,
 } from "lucide-react";
@@ -83,57 +82,19 @@ const SORTS = [
 
 const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1";
 
-// Flat input: white, hairline border, 12px radius, 44px on phones. 16px text on phones, 14px from sm.
+// 16px text on phones stops iOS zooming into the field.
 const selectCls =
-  "h-11 sm:h-10 min-w-0 rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] px-3 text-[16px] sm:text-[14px] text-[color:var(--ink)] outline-none transition-colors " +
+  "h-10 min-w-0 rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] px-3 text-[16px] sm:text-[13.5px] text-[color:var(--ink)] outline-none transition-colors " +
   "hover:border-[color:var(--line-strong)] focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/25";
 
-// Compact status chip for the header: a coloured dot always comes with a text label.
-const StatChip = ({ dot, value, label }) => (
-  <span className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[color:var(--surface)] border border-[color:var(--line)] text-[12.5px] text-[color:var(--body)] whitespace-nowrap">
-    <span className={cx("w-1.5 h-1.5 rounded-full", dot)} aria-hidden="true" />
-    <span className="font-semibold text-[color:var(--ink)] tabular-nums">{value}</span>
-    {label}
-  </span>
-);
+const PANEL = "p-3 sm:p-4 mb-2.5";
 
-const SectionTitle = ({ icon: Icon, title, text, action }) => (
-  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-3">
-    <div className="min-w-0">
-      <h2 className="text-[16px] font-semibold text-[color:var(--ink)] flex items-center gap-2">
-        {Icon && <Icon className="w-[18px] h-[18px] text-[#4F46E5] shrink-0" aria-hidden="true" />}
-        {title}
-      </h2>
-      {text && <p className="text-[12.5px] text-[color:var(--muted)] mt-0.5">{text}</p>}
-    </div>
-    {action}
+// One figure on a schedule card.
+const Count = ({ value, label }) => (
+  <div className="min-w-0 py-1 text-center">
+    <dd className="text-[13.5px] font-semibold leading-tight text-[color:var(--ink)] tabular-nums">{value}</dd>
+    <dt className="truncate text-[10px] leading-tight text-[color:var(--muted)]">{label}</dt>
   </div>
-);
-
-// Small count shown on a schedule card: icon, number, label.
-const Count = ({ icon: Icon, value, label }) => (
-  <span className="flex items-center gap-1.5 text-[12.5px] text-[color:var(--body)] min-w-0">
-    <Icon className="w-3.5 h-3.5 text-[color:var(--muted)] shrink-0" aria-hidden="true" />
-    <span className="font-semibold text-[color:var(--ink)] tabular-nums">{value}</span>
-    <span className="text-[color:var(--muted)] truncate">{label}</span>
-  </span>
-);
-
-// Selected chip: solid indigo. Unselected: white with a hairline border.
-const FilterChip = ({ active, onClick, children, count }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    aria-pressed={active}
-    className={cx(
-      "h-10 sm:h-9 px-3.5 shrink-0 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors border motion-reduce:transition-none active:scale-[0.98]",
-      FOCUS,
-      active ? "bg-[#4F46E5] border-[#4F46E5] text-white" : "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--body)] hover:bg-[color:var(--inset)]"
-    )}
-  >
-    {children}
-    {count !== undefined && <span className={cx("ml-1.5 text-[12px] tabular-nums", active ? "text-white/80" : "text-[color:var(--muted)]")}>{count}</span>}
-  </button>
 );
 
 const blankReq = { college: "", role: "cr", branch: "", section: "", requestNote: "" };
@@ -161,10 +122,11 @@ const CRStudio = () => {
 
   /* ---- list filters ---- */
   const [q, setQ] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("published"); // opens on Live
   const [ownerFilter, setOwnerFilter] = useState("all");
   const [semFilter, setSemFilter] = useState("all");
   const [sort, setSort] = useState("updated");
+  const [showFilters, setShowFilters] = useState(false); // phones only; always visible from sm
 
   const approvedRoles = roles.filter(isApproved);
   // A college admin is either approved through a schedule role, or has the account-level admin role.
@@ -520,10 +482,9 @@ const CRStudio = () => {
     return [...list].sort(sorters[sort] || byUpdated);
   }, [schedules, q, statusFilter, ownerFilter, semFilter, sort]);
 
-  const filtersActive = q.trim() || statusFilter !== "all" || ownerFilter !== "all" || semFilter !== "all";
+  const filtersActive = q.trim() || ownerFilter !== "all" || semFilter !== "all";
   const clearFilters = () => {
     setQ("");
-    setStatusFilter("all");
     setOwnerFilter("all");
     setSemFilter("all");
   };
@@ -535,90 +496,78 @@ const CRStudio = () => {
     return archivedCount;
   };
 
+  const extraFilters = [ownerFilter, semFilter].filter((v) => v !== "all").length;
+
   if (loading) return <PageSpinner />;
 
   const requestsCard = isAdmin && (
-    <Card className="p-3.5 min-[380px]:p-4 sm:p-5 mb-2.5 sm:mb-4">
-      <SectionTitle
-        icon={Inbox}
-        title="Role requests"
-        text="Approve only people you know."
-        action={<Button size="sm" variant="glass" onClick={load}>Refresh</Button>}
-      />
-      <Alert type="error" className="mb-3">{reqLoadError}</Alert>
+    <Card className={PANEL}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-[14px] font-semibold text-[color:var(--ink)]">
+          <Inbox className="w-4 h-4 text-[#4F46E5]" aria-hidden="true" />
+          Role requests
+          {requests.length > 0 && <Badge tone="amber">{requests.length}</Badge>}
+        </h2>
+        <Button size="sm" variant="ghost" onClick={load}>Refresh</Button>
+      </div>
+      <Alert type="error" className="mt-2">{reqLoadError}</Alert>
       {requests.length === 0 ? (
-        !reqLoadError && (
-          <p className="rounded-xl bg-[color:var(--inset)] px-4 py-4 text-center text-[13.5px] text-[color:var(--muted)]">No requests are waiting for review.</p>
-        )
+        !reqLoadError && <p className="mt-1 text-[12.5px] text-[color:var(--muted)]">No requests are waiting for review.</p>
       ) : (
-        <div className="space-y-2.5">
+        <ul className="mt-2 space-y-2">
           {requests.map((r) => (
-            <div key={idOf(r)} className="rounded-xl bg-[color:var(--inset)] px-4 py-3.5 min-w-0">
-              <p className="text-[14.5px] font-semibold text-[color:var(--ink)] break-words">
-                {who(r)} <span className="font-normal text-[color:var(--muted)]">wants to be</span> {roleName[r.role] || r.role}
-              </p>
-              <p className="text-[12.5px] text-[color:var(--muted)] mt-0.5 break-words">{scopeOf(r)}</p>
-              {r.requestNote && <p className="text-[13px] text-[color:var(--body)] mt-2 rounded-lg bg-[color:var(--surface)] border border-[color:var(--line-soft)] px-3 py-2 break-words">“{r.requestNote}”</p>}
-              <div className="grid grid-cols-2 sm:flex gap-2 mt-3">
+            <li key={idOf(r)} className="min-w-0 rounded-xl bg-[color:var(--inset)] p-3 sm:flex sm:items-center sm:justify-between sm:gap-3">
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-semibold text-[color:var(--ink)] break-words">
+                  {who(r)} <span className="font-normal text-[color:var(--muted)]">· {roleName[r.role] || r.role}</span>
+                </p>
+                <p className="text-[12px] text-[color:var(--muted)] break-words">{scopeOf(r)}</p>
+                {r.requestNote && <p className="mt-1 text-[12.5px] italic text-[color:var(--body)] break-words">“{r.requestNote}”</p>}
+              </div>
+              <div className="mt-2 sm:mt-0 grid grid-cols-2 gap-2 shrink-0">
                 <Button size="sm" onClick={() => openDialog("approve", r)}>Approve</Button>
                 <Button size="sm" variant="glass" onClick={() => openDialog("reject", r)}>Reject</Button>
               </div>
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </Card>
   );
 
   return (
-    <div className="max-w-6xl xl:max-w-7xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 py-4 sm:py-6">
-      {/* compact header: one row of title, live counts and actions */}
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 mb-3 sm:mb-4">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 min-w-0">
-          <h1 className="text-[22px] sm:text-[26px] font-semibold tracking-tight text-[color:var(--ink)] leading-tight">CR Studio</h1>
-          {canManage && (
-            <div className="flex flex-wrap items-center gap-1.5" aria-label="Summary">
-              <StatChip dot="bg-emerald-500" value={live} label="Live" />
-              <StatChip dot="bg-amber-500" value={drafts} label="Drafts" />
-              {isAdmin ? (
-                <StatChip dot="bg-indigo-500" value={requests.length} label="Requests" />
-              ) : (
-                <StatChip dot="bg-[color:var(--faint)]" value={archivedCount} label="Archived" />
-              )}
-            </div>
-          )}
-        </div>
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-4 pb-24 sm:py-6">
+      <header className="flex items-center justify-between gap-2 mb-3">
+        <h1 className="min-w-0 truncate text-[21px] sm:text-[24px] font-semibold tracking-tight text-[color:var(--ink)]">CR Studio</h1>
         {canManage && (
           <div className="flex items-center gap-2 shrink-0">
             <Button variant="glass" size="sm" onClick={refresh} disabled={refreshing} className="!h-10 !w-10 !px-0" aria-label="Refresh schedules">
               <RefreshCw className={cx("w-4 h-4", refreshing && "animate-spin motion-reduce:animate-none")} />
             </Button>
-            <Button size="sm" onClick={openNew} className="!h-10 px-4">
-              <Plus className="w-4 h-4" />
-              New schedule
+            <Button size="sm" onClick={openNew} className="!h-10 px-3.5">
+              <Plus className="w-4 h-4" />New schedule
             </Button>
           </div>
         )}
       </header>
 
-      <Alert type="error" className="mb-2.5 sm:mb-4">{error}</Alert>
+      <Alert type="error" className="mb-2.5">{error}</Alert>
 
       {/* admins see waiting requests (or a load error) first: it is the thing that needs action */}
       {(requests.length > 0 || reqLoadError) && requestsCard}
 
-      {/* schedules */}
       {canManage &&
         (schedules.length === 0 ? (
           // When loading failed, the error alert above explains it. Never claim "no schedules" then.
           error ? (
-            <div className="mb-2.5 sm:mb-4">
+            <div className="mb-2.5">
               <Button variant="glass" onClick={refresh} disabled={refreshing}>
                 <RefreshCw className={cx("w-4 h-4", refreshing && "animate-spin motion-reduce:animate-none")} />
                 Try again
               </Button>
             </div>
           ) : (
-            <div className="mb-2.5 sm:mb-4">
+            <div className="mb-2.5">
               <EmptyState
                 title="No official schedules yet"
                 text="Create a draft, add your subjects and weekly classes, then publish it so your class can join."
@@ -627,110 +576,124 @@ const CRStudio = () => {
             </div>
           )
         ) : (
-          <section className="mb-2.5 sm:mb-4">
-            {/* search, sort and filters in one compact card */}
-            <Card className="p-2.5 sm:p-3 mb-2.5 sm:mb-3 space-y-2.5">
-              <div className="grid grid-cols-2 sm:flex gap-2">
-                <label className="relative col-span-2 sm:flex-1 min-w-0">
+          <section className="mb-2.5">
+            {/* search, then status tabs; the rest is tucked behind the filter button on phones */}
+            <div className="mb-2.5 space-y-2">
+              <div className="flex flex-wrap gap-2">
+                <label className="relative flex-1 min-w-0">
                   <span className="sr-only">Search schedules</span>
                   <Search className="w-4 h-4 text-[color:var(--faint)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                   <input
                     type="search"
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
-                    placeholder="Search branch, section, semester or creator"
-                    className={cx(selectCls, "w-full pl-9 pr-3 placeholder:text-[color:var(--faint)]")}
+                    placeholder="Search schedules"
+                    className={cx(selectCls, "w-full pl-9 placeholder:text-[color:var(--faint)]")}
                   />
                 </label>
-                <select value={semFilter} onChange={(e) => setSemFilter(e.target.value)} className={cx(selectCls, "w-full sm:w-auto")} aria-label="Filter by semester">
-                  <option value="all">All semesters</option>
-                  {semesterOptions.map((n) => (
-                    <option key={n} value={n}>Semester {n}</option>
-                  ))}
-                </select>
-                <select value={sort} onChange={(e) => setSort(e.target.value)} className={cx(selectCls, "w-full sm:w-auto")} aria-label="Sort schedules">
-                  {SORTS.map((s) => (
-                    <option key={s.key} value={s.key}>{s.label}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* status and creator filters share one scrolling row */}
-              <div className="flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5" role="group" aria-label="Filters">
-                {STATUS_FILTERS.map((f) => (
-                  <FilterChip key={f.key} active={statusFilter === f.key} onClick={() => setStatusFilter(f.key)} count={statusCount(f.key)}>
-                    {f.label}
-                  </FilterChip>
-                ))}
-                <span className="w-px h-5 bg-[color:var(--line)] shrink-0" aria-hidden="true" />
-                {OWNER_FILTERS.map((f) => (
-                  <FilterChip key={f.key} active={ownerFilter === f.key} onClick={() => setOwnerFilter(f.key)}>
-                    {f.label}
-                  </FilterChip>
-                ))}
-              </div>
-            </Card>
-
-            <p className="text-[12.5px] text-[color:var(--muted)] mb-2.5 px-1 tabular-nums" aria-live="polite">
-              Showing {view.length} of {statusFilter === "archived" ? archivedCount : notArchived}
-              {filtersActive && (
-                <button type="button" onClick={clearFilters} className={cx("ml-2 inline-flex items-center gap-1 text-[#4F46E5] font-medium hover:underline rounded", FOCUS)}>
-                  <X className="w-3 h-3" aria-hidden="true" />
-                  Clear filters
+                <button
+                  type="button"
+                  aria-expanded={showFilters}
+                  aria-label={`Filters${extraFilters ? `, ${extraFilters} applied` : ""}`}
+                  onClick={() => setShowFilters((v) => !v)}
+                  className={cx("relative sm:hidden flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--body)]", FOCUS)}
+                >
+                  <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+                  {extraFilters > 0 && <span aria-hidden="true" className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#4F46E5]" />}
                 </button>
-              )}
-            </p>
+                <div className={cx("w-full grid-cols-2 gap-2 sm:flex sm:w-auto", showFilters ? "grid" : "hidden")}>
+                  <select value={semFilter} onChange={(e) => setSemFilter(e.target.value)} className={selectCls} aria-label="Filter by semester">
+                    <option value="all">All semesters</option>
+                    {semesterOptions.map((n) => (
+                      <option key={n} value={n}>Semester {n}</option>
+                    ))}
+                  </select>
+                  <select value={ownerFilter} onChange={(e) => setOwnerFilter(e.target.value)} className={selectCls} aria-label="Filter by creator">
+                    {OWNER_FILTERS.map((f) => (
+                      <option key={f.key} value={f.key}>{f.label}</option>
+                    ))}
+                  </select>
+                  <select value={sort} onChange={(e) => setSort(e.target.value)} className={cx(selectCls, "col-span-2")} aria-label="Sort schedules">
+                    {SORTS.map((s) => (
+                      <option key={s.key} value={s.key}>{s.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-1 sm:max-w-md" role="group" aria-label="Status">
+                {STATUS_FILTERS.map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    aria-pressed={statusFilter === f.key}
+                    onClick={() => setStatusFilter(f.key)}
+                    className={cx(
+                      "h-9 min-w-0 rounded-lg text-[12.5px] font-semibold whitespace-nowrap transition-colors",
+                      FOCUS,
+                      statusFilter === f.key ? "bg-[#4F46E5] text-white" : "text-[color:var(--body)] hover:bg-[color:var(--surface)]"
+                    )}
+                  >
+                    {f.label}
+                    <span className="ml-1 text-[11px] opacity-70 tabular-nums">{statusCount(f.key)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filtersActive && (
+              <div className="flex items-center justify-between gap-2 mb-2 px-1 text-[12.5px] text-[color:var(--muted)]" aria-live="polite">
+                <span className="tabular-nums">Showing {view.length} of {statusCount(statusFilter)}</span>
+                <button type="button" onClick={clearFilters} className={cx("inline-flex items-center gap-1 rounded font-medium text-[#4F46E5] hover:underline", FOCUS)}>
+                  <X className="w-3 h-3" aria-hidden="true" />Clear filters
+                </button>
+              </div>
+            )}
 
             {view.length === 0 ? (
-              <p className="rounded-xl bg-[color:var(--inset)] px-4 py-8 text-center text-[13.5px] text-[color:var(--muted)]">
-                No schedules match these filters.
+              <p className="rounded-xl border border-dashed border-[color:var(--line-strong)] px-4 py-6 text-center text-[13px] text-[color:var(--muted)]">
+                {filtersActive
+                  ? "No schedules match these filters."
+                  : { published: "No live schedules yet. Check Drafts to publish one.", draft: "No drafts.", archived: "No archived schedules." }[statusFilter] || "No schedules here."}
               </p>
             ) : (
-              <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-4">
+              <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
                 {view.map((s) => {
                   const sid = idOf(s);
                   const counts = s.counts || {};
                   return (
-                    <Link key={sid} to={`/cr-studio/${sid}`} className={cx("group block rounded-2xl min-w-0", FOCUS)}>
-                      <Card className="relative overflow-hidden p-4 sm:p-5 h-full flex flex-col transition-colors group-hover:border-[color:var(--line-strong)] motion-reduce:transition-none">
-                        <span aria-hidden="true" className={cx("absolute inset-x-0 top-0 h-1", schedAccent[s.status] || schedAccent.archived)} />
-                        <div className="flex items-start justify-between gap-3">
+                    <Link key={sid} to={`/cr-studio/${sid}`} className={cx("group block min-w-0 rounded-2xl", FOCUS)}>
+                      <Card className="relative h-full overflow-hidden p-3 flex flex-col gap-2 transition-colors group-hover:border-[color:var(--line-strong)]">
+                        <span aria-hidden="true" className={cx("absolute inset-y-0 left-0 w-[3px]", schedAccent[s.status] || schedAccent.archived)} />
+
+                        <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <h3 className="text-[17px] font-semibold text-[color:var(--ink)] break-words leading-snug">
+                            <h3 className="text-[14.5px] font-semibold leading-snug text-[color:var(--ink)] break-words">
                               {[s.branch, s.section && `Section ${s.section}`].filter(Boolean).join(" ") || "Schedule"}
                             </h3>
-                            <p className="text-[13.5px] text-[color:var(--body)] mt-0.5">{[s.semesterLabel, s.academicYear].filter(Boolean).join(" · ")}</p>
-                            <p className="text-[12.5px] text-[color:var(--muted)] mt-0.5 break-words">{s.college}</p>
+                            <p className="truncate text-[11.5px] text-[color:var(--muted)]">{[s.semesterLabel, s.academicYear, s.college].filter(Boolean).join(" · ")}</p>
                           </div>
                           <Badge tone={schedTone[s.status] || "neutral"}>{schedLabel[s.status] || s.status}</Badge>
                         </div>
 
-                        <p className="flex items-center gap-1.5 text-[12.5px] mt-3 min-w-0">
-                          <User className="w-3.5 h-3.5 text-[color:var(--muted)] shrink-0" aria-hidden="true" />
-                          {s.mine ? (
-                            <span className="font-medium text-[#4F46E5]">Created by you</span>
-                          ) : (
-                            <span className="text-[color:var(--muted)] truncate">Created by {s.createdByName || "a classmate CR"}</span>
-                          )}
-                        </p>
+                        <dl className="grid grid-cols-4 rounded-lg bg-[color:var(--inset)]">
+                          <Count value={counts.subjects ?? 0} label="Subjects" />
+                          <Count value={counts.rules ?? 0} label="Classes" />
+                          <Count value={counts.items ?? 0} label="Calendar" />
+                          <Count value={s.students ?? 0} label="Students" />
+                        </dl>
 
-                        <div className="grid grid-cols-2 gap-x-3 gap-y-2 mt-3 rounded-xl bg-[color:var(--inset)] p-3">
-                          <Count icon={BookOpen} value={counts.subjects ?? 0} label="subjects" />
-                          <Count icon={CalendarClock} value={counts.rules ?? 0} label="weekly classes" />
-                          <Count icon={CalendarRange} value={counts.items ?? 0} label="calendar items" />
-                          <Count icon={Users} value={s.students ?? 0} label="students joined" />
+                        <SemesterMeter start={s.semesterStart} end={s.semesterEnd} />
+
+                        <div className="mt-auto flex items-center justify-between gap-2 text-[11.5px] text-[color:var(--muted)]">
+                          <div className="min-w-0">
+                            <p className="truncate tabular-nums">{fmtDate(s.semesterStart)} to {fmtDate(s.semesterEnd)}</p>
+                            <p className="truncate">{s.mine ? "Created by you" : `By ${s.createdByName || "a classmate CR"}`}</p>
+                          </div>
+                          <span className="flex shrink-0 items-center text-[12px] font-semibold text-[#4F46E5]">
+                            Open<ChevronRight className="w-4 h-4" aria-hidden="true" />
+                          </span>
                         </div>
-
-                        <p className="flex items-center gap-1.5 text-[13px] text-[color:var(--muted)] mt-4 tabular-nums">
-                          <CalendarRange className="w-4 h-4 shrink-0" aria-hidden="true" />
-                          <span className="min-w-0">{fmtDate(s.semesterStart)} to {fmtDate(s.semesterEnd)}</span>
-                        </p>
-                        <SemesterMeter start={s.semesterStart} end={s.semesterEnd} className="mt-3" />
-
-                        <p className="text-[13px] text-[#4F46E5] font-medium mt-auto pt-4 flex items-center gap-1">
-                          Open schedule
-                          <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                        </p>
                       </Card>
                     </Link>
                   );
@@ -742,66 +705,63 @@ const CRStudio = () => {
 
       {/* how it works, shown until a role is approved */}
       {!canManage && (
-        <Card className="@container p-3.5 min-[380px]:p-4 sm:p-5 mb-2.5 sm:mb-4">
-          <SectionTitle
-            title="How it works"
-            text="Three steps to publish a schedule for your class."
-            action={!hasPending && <Button size="sm" onClick={openReq}><Sparkles className="w-4 h-4" />Request a role</Button>}
-          />
-          <ol className="grid grid-cols-1 @2xl:grid-cols-3 gap-2.5 sm:gap-3">
+        <Card className={PANEL}>
+          <h2 className="text-[15px] font-semibold text-[color:var(--ink)]">Publish your class schedule</h2>
+          <ol className="mt-2.5 grid md:grid-cols-3 gap-2">
             {STEPS.map(({ icon: Icon, title, text }, i) => (
-              <li key={title} className="rounded-xl bg-[color:var(--inset)] p-4 min-w-0">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-8 h-8 rounded-full bg-[#4F46E5] text-white text-[13px] font-semibold flex items-center justify-center tabular-nums">{i + 1}</span>
-                  <Icon className="w-[18px] h-[18px] text-[#4F46E5]" aria-hidden="true" />
+              <li key={title} className="flex min-w-0 gap-3 rounded-xl bg-[color:var(--inset)] p-3">
+                <Icon className="mt-0.5 w-[18px] h-[18px] shrink-0 text-[#4F46E5]" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="text-[13.5px] font-semibold text-[color:var(--ink)]">{i + 1}. {title}</p>
+                  <p className="text-[12.5px] leading-snug text-[color:var(--muted)]">{text}</p>
                 </div>
-                <p className="text-[14.5px] font-semibold text-[color:var(--ink)] mt-3">{title}</p>
-                <p className="text-[13px] leading-snug text-[color:var(--muted)] mt-1">{text}</p>
               </li>
             ))}
           </ol>
-          {hasPending && <Alert type="info" className="mt-4">Your request is with a college admin. You can create schedules as soon as it is approved.</Alert>}
+          {hasPending ? (
+            <Alert type="info" className="mt-3">Your request is with a college admin. You can create schedules as soon as it is approved.</Alert>
+          ) : (
+            <Button onClick={openReq} className="mt-3 w-full sm:w-auto"><Sparkles className="w-4 h-4" />Request a role</Button>
+          )}
         </Card>
       )}
 
-      {/* roles */}
-      <Card className="@container p-3.5 min-[380px]:p-4 sm:p-5 mb-2.5 sm:mb-4">
-        <SectionTitle
-          icon={ShieldCheck}
-          title="Your roles"
-          action={canManage && <Button size="sm" variant="glass" onClick={openReq}>Request another role</Button>}
-        />
+      {/* roles: folded away once the CR is set up */}
+      <Card className={PANEL}>
+        <details className="group" open={!canManage || hasPending}>
+          <summary className={cx("flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-lg [&::-webkit-details-marker]:hidden", FOCUS)}>
+            <ShieldCheck className="w-4 h-4 text-[#4F46E5]" aria-hidden="true" />
+            <h2 className="flex-1 text-[14px] font-semibold text-[color:var(--ink)]">Your roles</h2>
+            <span className="text-[12px] text-[color:var(--muted)] tabular-nums">{roles.length}</span>
+            <ChevronRight className="w-4 h-4 text-[color:var(--muted)] transition-transform group-open:rotate-90" aria-hidden="true" />
+          </summary>
 
-        {roles.length === 0 ? (
-          <p className="text-[14px] leading-relaxed text-[color:var(--muted)]">You are a regular student right now. Use “Request a role” if you are your class's CR.</p>
-        ) : (
-          <div className="space-y-2.5">
-            {roles.map((r) => {
-              const RoleIcon = r.role === "admin" ? ShieldCheck : Users;
-              return (
-                <div key={idOf(r)} className="flex flex-col @lg:flex-row @lg:items-center justify-between gap-3 rounded-xl bg-[color:var(--inset)] px-3.5 sm:px-4 py-3 min-w-0">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-10 h-10 rounded-xl bg-indigo-50 text-[#4F46E5] flex items-center justify-center shrink-0">
-                      <RoleIcon className="w-5 h-5" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="text-[14.5px] font-semibold text-[color:var(--ink)]">{roleName[r.role] || r.role}</span>
-                        <Badge tone={roleTone[r.status] || "neutral"}>{statusLabel[r.status] || r.status}</Badge>
-                      </div>
-                      <p className="text-[12.5px] text-[color:var(--muted)] mt-0.5 break-words">{scopeOf(r)}</p>
+          {roles.length === 0 ? (
+            <p className="mt-2 text-[13px] text-[color:var(--muted)]">You are a regular student right now. Use “Request a role” if you are your class's CR.</p>
+          ) : (
+            <ul className="mt-2 space-y-2">
+              {roles.map((r) => (
+                <li key={idOf(r)} className="flex min-w-0 items-center justify-between gap-2 rounded-xl bg-[color:var(--inset)] px-3 py-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-[13.5px] font-semibold text-[color:var(--ink)]">{roleName[r.role] || r.role}</span>
+                      <Badge tone={roleTone[r.status] || "neutral"}>{statusLabel[r.status] || r.status}</Badge>
                     </div>
+                    <p className="text-[12px] text-[color:var(--muted)] break-words">{scopeOf(r)}</p>
                   </div>
                   {(r.status === "pending" || isApproved(r)) && (
-                    <Button size="sm" variant="ghost" className="self-start @lg:self-auto shrink-0" onClick={() => openDialog("withdraw", r)}>
-                      {r.status === "pending" ? "Cancel request" : "Step down"}
+                    <Button size="sm" variant="ghost" className="shrink-0" onClick={() => openDialog("withdraw", r)}>
+                      {r.status === "pending" ? "Cancel" : "Step down"}
                     </Button>
                   )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {canManage && (
+            <Button size="sm" variant="glass" className="mt-2" onClick={openReq}>Request another role</Button>
+          )}
+        </details>
       </Card>
 
       {requests.length === 0 && !reqLoadError && requestsCard}

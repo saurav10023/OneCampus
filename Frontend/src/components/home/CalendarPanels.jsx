@@ -3,65 +3,110 @@ import { Bell, CalendarRange, CheckCircle2, Clock, Link2 } from "lucide-react";
 import { Badge, cx } from "../Ui";
 import { Card, ROUTES, Title, dayName, fmtShort, tone } from "./Shared";
 
+// Keep your existing imports (Card, Link, cx, dayName, fmtShort) and add these two.
+// If this file already imports useState or useId, merge them.
+import { useId, useState } from "react";
+import { ChevronDown } from "lucide-react";
+
 export function WeekCard({ week = [], demo }) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+
   if (!week.length) return null;
+
+  const days = week.map((d) => ({
+    ...d,
+    active: (d.classes || []).filter((c) => c.status !== "cancelled"),
+  }));
+  const total = days.reduce((sum, d) => sum + d.active.length, 0);
+  const today = days.find((d) => d.isToday);
+  const plural = (n) => `${n} ${n === 1 ? "class" : "classes"}`;
+
   return (
     <Card className="p-4 sm:p-5">
-      <Title
-        right={
-          !demo && (
-            <Link to="/timetable" className="text-[12.5px] font-semibold text-[color:var(--accent-soft)] hover:underline">
-              Full timetable
-            </Link>
-          )
-        }
+      <div className="flex items-center gap-3">
+        <h3 className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            aria-controls={panelId}
+            className="group flex w-full items-center gap-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand-ring)]"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] text-[color:var(--muted)] group-hover:text-[color:var(--ink)] group-hover:border-[color:var(--line-strong)] transition-colors">
+              <ChevronDown className={cx("h-4 w-4 transition-transform duration-300", open && "rotate-180")} aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-[15px] font-bold leading-snug text-[color:var(--ink)]">This week</span>
+              <span className="block truncate text-[12px] font-normal text-[color:var(--muted)]">
+                {plural(total)}
+                {today ? ` · ${today.active.length} today` : ""}
+              </span>
+            </span>
+          </button>
+        </h3>
+
+        {!demo && (
+          <Link to="/timetable" className="shrink-0 text-[12.5px] font-semibold text-[color:var(--accent-soft)] hover:underline">
+            Full timetable
+          </Link>
+        )}
+      </div>
+
+      <div
+        id={panelId}
+        className={cx(
+          "grid transition-[grid-template-rows,visibility] duration-300 ease-out motion-reduce:transition-none",
+          open ? "visible grid-rows-[1fr]" : "invisible grid-rows-[0fr]"
+        )}
       >
-        This week
-      </Title>
-
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-        {week.map((d) => {
-          const activeClasses = (d.classes || []).filter((c) => c.status !== "cancelled");
-          return (
-            <div
-              key={d.date}
-              className={cx(
-                "rounded-2xl border p-3 flex flex-col gap-2 min-w-0",
-                d.isToday
-                  ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-ring)]"
-                  : "bg-[color:var(--inset)] border-[color:var(--line-soft)]"
-              )}
-            >
-              <div className="flex items-baseline justify-between gap-1">
-                <span className={cx("text-[12.5px] font-bold", d.isToday ? "text-[color:var(--brand-fg)]" : "text-[color:var(--ink)]")}>
-                  {dayName(d.date)}
-                </span>
-                <span className="text-[11px] text-[color:var(--muted)] tabular-nums">{fmtShort(d.date)}</span>
-              </div>
-
-              {activeClasses.length === 0 ? (
-                <p className="text-[11.5px] text-[color:var(--faint)] py-1">No classes</p>
-              ) : (
-                <div className="space-y-1.5">
-                  {activeClasses.slice(0, 4).map((c) => (
-                    <div key={c.id} className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--line-soft)] px-2 py-1 text-[11.5px]">
-                      <p className="font-bold text-[color:var(--ink)] truncate">{c.code || c.name}</p>
-                      <p className="text-[10.5px] text-[color:var(--muted)] tabular-nums">{c.start}</p>
-                    </div>
-                  ))}
-                  {activeClasses.length > 4 && (
-                    <p className="text-[11px] font-medium text-[color:var(--muted)]">+{activeClasses.length - 4} more</p>
+        <div className="min-h-0 overflow-hidden">
+          {/* Stacked day rows when narrow, seven columns when the card is wide. */}
+          <div className="@container pt-3">
+            <ul className="grid grid-cols-1 gap-1.5 @4xl:grid-cols-7 @4xl:gap-2">
+              {days.map((d) => (
+                <li
+                  key={d.date}
+                  aria-current={d.isToday ? "date" : undefined}
+                  className={cx(
+                    "flex min-w-0 gap-2.5 rounded-xl border p-2 @4xl:flex-col @4xl:gap-2",
+                    d.isToday
+                      ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-ring)]"
+                      : "bg-[color:var(--inset)] border-[color:var(--line-soft)]"
                   )}
-                </div>
-              )}
-            </div>
-          );
-        })}
+                >
+                  <div className="w-12 shrink-0 self-center @4xl:flex @4xl:w-auto @4xl:items-baseline @4xl:justify-between @4xl:gap-1 @4xl:self-auto">
+                    <span className={cx("block text-[12.5px] font-bold", d.isToday ? "text-[color:var(--brand-fg)]" : "text-[color:var(--ink)]")}>
+                      {dayName(d.date)}
+                    </span>
+                    <span className="block text-[11px] text-[color:var(--muted)] tabular-nums">{fmtShort(d.date)}</span>
+                  </div>
+
+                  {d.active.length === 0 ? (
+                    <p className="self-center text-[11.5px] text-[color:var(--faint)] @4xl:self-auto">No classes</p>
+                  ) : (
+                    <ul className="grid min-w-0 flex-1 grid-cols-2 content-start gap-1.5 @sm:grid-cols-3 @xl:grid-cols-4 @3xl:grid-cols-6 @4xl:flex-none @4xl:grid-cols-1">
+                      {d.active.map((c) => (
+                        <li
+                          key={c.id}
+                          title={c.name}
+                          className="min-w-0 rounded-lg border border-[color:var(--line-soft)] bg-[color:var(--surface)] px-2 py-1"
+                        >
+                          <p className="truncate text-[11.5px] font-bold text-[color:var(--ink)]">{c.code || c.name}</p>
+                          <p className="text-[10.5px] text-[color:var(--muted)] tabular-nums">{c.start}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
       </div>
     </Card>
   );
 }
-
 export function EventsCard({ events = [], today, demo }) {
   const upcoming = events
     .filter((e) => (e.endDate || e.startDate) >= today)

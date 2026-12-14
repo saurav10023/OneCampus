@@ -15,6 +15,10 @@ const NEW_SETUP_PATH = "/onboarding/setup";
 const FOCUS =
   "focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface)]";
 
+const BTN = "inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-colors active:scale-[0.98]";
+const PRIMARY = cx("ac-btn", BTN, FOCUS);
+const SECONDARY = cx(BTN, "border border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--ink)] hover:bg-[color:var(--inset)]", FOCUS);
+
 const scopeOf = (s) => [s.branch, s.section && `Section ${s.section}`, s.semesterLabel, s.academicYear].filter(Boolean).join(" · ");
 
 const STEPS = [
@@ -22,6 +26,13 @@ const STEPS = [
   { icon: Link2, title: "Join your class schedule", text: "Follow your CR's official timetable, or add subjects yourself." },
   { icon: ClipboardCheck, title: "Mark attendance", text: "Tap present or absent each day and watch your percentage." },
 ];
+
+const Dates = ({ setup }) => (
+  <p className="flex items-center gap-1.5 text-[12px] text-[color:var(--muted)] tabular-nums">
+    <CalendarDays className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+    {fmtDate(setup.startDate)} → {fmtDate(setup.endDate)}
+  </p>
+);
 
 const Setups = () => {
   const { user, refreshUser } = useAuth();
@@ -86,99 +97,84 @@ const Setups = () => {
   };
 
   return (
-    <div className="max-w-6xl xl:max-w-7xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 py-6 sm:py-10">
+    <div className="max-w-5xl mx-auto px-3 sm:px-6 pt-4 pb-24 sm:py-8">
       <PageHeader
         title="Your setups"
-        subtitle="One setup is one semester. Keep the current one up to date and archive the old ones."
+        subtitle="One setup is one semester."
         action={
-          <Link to={NEW_SETUP_PATH}>
-            <Button>
-              <Plus className="w-4 h-4" />New setup
-            </Button>
+          <Link to={NEW_SETUP_PATH} className={PRIMARY}>
+            <Plus className="w-4 h-4" aria-hidden="true" />New setup
           </Link>
         }
       />
 
-      <div className="space-y-3 sm:space-y-4">
+      <div className="space-y-3">
         <Alert type="error">{error}</Alert>
         <Flash message={flashMsg} />
 
         {loading ? (
-          <SkeletonCards count={4} />
+          <SkeletonCards count={3} />
         ) : all.length === 0 ? (
           /* ---------- first-time journey ---------- */
           <FadeIn>
-            <Card className="p-4 min-[380px]:p-5 sm:p-8">
-              <div className="max-w-2xl">
-                <h2 className="text-[22px] font-semibold tracking-tight text-[color:var(--ink)]">Let&apos;s get your semester started</h2>
-                <p className="text-[14.5px] text-[color:var(--muted)] mt-1.5">Three quick steps and your timetable is ready.</p>
-              </div>
-              <ol className="grid md:grid-cols-3 gap-2.5 sm:gap-4 mt-6">
+            <Card className="p-4 sm:p-5">
+              <h2 className="text-[18px] font-semibold tracking-tight text-[color:var(--ink)]">Let&apos;s get your semester started</h2>
+              <ol className="grid md:grid-cols-3 gap-2 mt-3">
                 {STEPS.map(({ icon: Icon, title, text }, i) => (
-                  <li key={title} className="relative rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] p-4 sm:p-5">
-                    <span className="absolute top-4 right-5 text-[28px] font-semibold text-[color:var(--line-strong)] leading-none tabular-nums" aria-hidden="true">{i + 1}</span>
-                    <span className="tn tn-brand tn-soft w-11 h-11 rounded-xl flex items-center justify-center">
-                      <Icon className="w-5 h-5" aria-hidden="true" />
+                  <li key={title} className="flex gap-3 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] p-3">
+                    <span className="tn tn-brand tn-soft w-9 h-9 shrink-0 rounded-lg flex items-center justify-center">
+                      <Icon className="w-4 h-4" aria-hidden="true" />
                     </span>
-                    <h3 className="text-[15px] font-semibold text-[color:var(--ink)] mt-4">{title}</h3>
-                    <p className="text-[13.5px] text-[color:var(--muted)] mt-1">{text}</p>
+                    <div className="min-w-0">
+                      <h3 className="text-[13.5px] font-semibold text-[color:var(--ink)]">{i + 1}. {title}</h3>
+                      <p className="text-[12.5px] leading-snug text-[color:var(--muted)] mt-0.5">{text}</p>
+                    </div>
                   </li>
                 ))}
               </ol>
-              <Link to={NEW_SETUP_PATH} className="inline-block mt-6">
-                <Button>
-                  <Plus className="w-4 h-4" />Create my first setup
-                </Button>
+              <Link to={NEW_SETUP_PATH} className={cx(PRIMARY, "mt-3 w-full sm:w-auto")}>
+                <Plus className="w-4 h-4" aria-hidden="true" />Create my first setup
               </Link>
             </Card>
           </FadeIn>
         ) : (
           <>
-            {/* ---------- official CR prompt & current setup hero ---------- */}
             {current && <OfficialConnectPrompt setup={current} onJoined={load} />}
+
+            {/* ---------- current setup ---------- */}
             {showHero && (
               <FadeIn>
-                <Card className="relative overflow-hidden p-4 min-[380px]:p-5 sm:p-6">
+                <Card className="relative overflow-hidden p-3.5 sm:p-4">
                   <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-[3px] ac-bg" />
 
-                  <div className="flex flex-wrap items-start justify-between gap-5">
+                  <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <span className="tn tn-brand tn-soft inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium">
-                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />Current setup
+                      <span className="tn tn-brand tn-soft inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold">
+                        <CheckCircle2 className="w-3 h-3" aria-hidden="true" />Current
                       </span>
-                      <h2 className="text-[24px] sm:text-[26px] font-semibold tracking-tight leading-tight text-[color:var(--ink)] mt-3 break-words">{current.name}</h2>
-                      <p className="text-[14px] text-[color:var(--muted)] mt-1">{scopeOf(current)}</p>
+                      <h2 className="text-[19px] font-semibold tracking-tight leading-snug text-[color:var(--ink)] mt-1.5 break-words">{current.name}</h2>
+                      <p className="text-[12.5px] text-[color:var(--muted)]">{scopeOf(current)}</p>
                     </div>
-                    <div className="flex flex-wrap gap-2 w-full sm:w-auto">
-                      <Link
-                        to="/dashboard"
-                        className={cx("ac-btn inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl text-[14px] font-medium transition-colors active:scale-[0.98] flex-1 sm:flex-none", FOCUS)}
-                      >
-                        Today&apos;s classes <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                      </Link>
-                      <Link
-                        to={`/setups/${current._id}`}
-                        className={cx(
-                          "inline-flex items-center justify-center h-11 px-5 rounded-xl bg-[color:var(--surface)] border border-[color:var(--line)] text-[14px] font-medium text-[color:var(--ink)] hover:bg-[color:var(--inset)] hover:border-[color:var(--line-strong)] transition-colors flex-1 sm:flex-none",
-                          FOCUS
-                        )}
-                      >
-                        Manage
-                      </Link>
-                    </div>
+                    <Button size="sm" variant="ghost" aria-label={`Archive ${current.name}`} title="Archive current setup" onClick={() => setToArchive(current)}>
+                      <Archive className="w-4 h-4" aria-hidden="true" />
+                    </Button>
                   </div>
 
-                  <div className="mt-5 grid sm:grid-cols-[1fr_auto] gap-3 sm:gap-4 items-end">
-                    <div className="max-w-md">
-                      <SemesterBar start={current.startDate} end={current.endDate} />
-                    </div>
-                    <p className="text-[12.5px] text-[color:var(--muted)] tabular-nums">{fmtDate(current.startDate)} → {fmtDate(current.endDate)}</p>
+                  <div className="mt-2.5 space-y-1">
+                    <SemesterBar start={current.startDate} end={current.endDate} />
+                    <Dates setup={current} />
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:flex">
+                    <Link to="/dashboard" className={PRIMARY}>
+                      Today&apos;s classes <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    </Link>
+                    <Link to={`/setups/${current._id}`} className={SECONDARY}>Manage</Link>
                   </div>
                 </Card>
               </FadeIn>
             )}
 
-            {/* ---------- filters ---------- */}
             <Tabs
               size="sm"
               value={filter}
@@ -192,76 +188,55 @@ const Setups = () => {
 
             {/* ---------- the rest ---------- */}
             {visible.length === 0 ? (
-              <FadeIn>
-                <Card className="p-6 sm:p-8 text-center">
-                  <span className="tn tn-brand tn-soft mx-auto w-12 h-12 rounded-xl flex items-center justify-center">
-                    <CalendarDays className="w-6 h-6" aria-hidden="true" />
-                  </span>
-                  <p className="text-[15.5px] font-semibold text-[color:var(--ink)] mt-3">
-                    {filter === "archived" ? "No archived setups" : showHero ? "That's your only active setup" : "Nothing here"}
-                  </p>
-                  <p className="text-[13.5px] text-[color:var(--muted)] mt-1">
-                    {filter === "archived" ? "Old semesters will appear here when you archive them." : "Create another one whenever a new semester begins."}
-                  </p>
-                </Card>
-              </FadeIn>
+              <p className="rounded-xl border border-dashed border-[color:var(--line-strong)] px-4 py-5 text-center text-[13px] text-[color:var(--muted)]">
+                {filter === "archived"
+                  ? "No archived setups yet. Old semesters appear here when you archive them."
+                  : showHero
+                    ? "That's your only active setup."
+                    : "Nothing here."}
+              </p>
             ) : (
-              <div className="grid md:grid-cols-2 gap-2.5 sm:gap-4">
+              <div className="grid md:grid-cols-2 gap-2.5">
                 {visible.map((s, i) => {
                   const archived = s.status === "archived";
                   const busy = busyId === s._id;
                   return (
-                    <FadeIn key={s._id} delay={i * 50} className="h-full">
-                      <Card className="overflow-hidden p-0 h-full flex flex-col">
-                        <div className={cx("h-1", archived ? "bg-[color:var(--line-strong)]" : "ac-bg")} aria-hidden="true" />
-                        <div className="p-4 sm:p-5 flex flex-col flex-1">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <h3 className="text-[18px] font-semibold text-[color:var(--ink)] truncate">{s.name}</h3>
-                              <p className="text-[13.5px] text-[color:var(--muted)] mt-0.5">{scopeOf(s)}</p>
-                            </div>
-                            {archived ? <Badge tone="amber">Archived</Badge> : s.officialScheduleId ? <Badge tone="green">Official</Badge> : null}
+                    <FadeIn key={s._id} delay={i * 40} className="h-full">
+                      <Card className="p-3.5 h-full flex flex-col gap-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="text-[15px] font-semibold text-[color:var(--ink)] truncate">{s.name}</h3>
+                            <p className="text-[12px] text-[color:var(--muted)] truncate">{scopeOf(s)}</p>
                           </div>
+                          {archived ? <Badge tone="amber">Archived</Badge> : s.officialScheduleId ? <Badge tone="green">Official</Badge> : null}
+                        </div>
 
-                          <div className="mt-4">
-                            {archived ? (
-                              <p className="text-[13px] text-[color:var(--muted)] tabular-nums">{fmtDate(s.startDate)} → {fmtDate(s.endDate)}</p>
-                            ) : (
-                              <>
-                                <SemesterBar start={s.startDate} end={s.endDate} />
-                                <p className="text-[12.5px] text-[color:var(--muted)] mt-0.5 tabular-nums">{fmtDate(s.startDate)} → {fmtDate(s.endDate)}</p>
-                              </>
-                            )}
-                          </div>
+                        <div className="space-y-1">
+                          {!archived && <SemesterBar start={s.startDate} end={s.endDate} />}
+                          <Dates setup={s} />
+                        </div>
 
-                          <div className="flex flex-wrap items-center gap-2 mt-auto pt-5">
-                            <Link to={`/setups/${s._id}`}>
-                              <Button size="sm">Open<ChevronRight className="w-4 h-4" /></Button>
-                            </Link>
-                            {!archived && (
+                        <div className="flex items-center gap-1.5 mt-auto">
+                          <Link to={`/setups/${s._id}`} className={SECONDARY}>
+                            Open<ChevronRight className="w-4 h-4" aria-hidden="true" />
+                          </Link>
+                          {!archived && (
+                            <>
                               <Button size="sm" variant="glass" loading={busy} onClick={() => act(s._id, setupsApi.activate, "Could not activate", `"${s.name}" is now your current setup`)}>
-                                <CheckCircle2 className="w-4 h-4" />Make current
+                                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />Make current
                               </Button>
-                            )}
-                            {!archived && (
-                              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setToArchive(s)}>
-                                <Archive className="w-4 h-4" />Archive
-                              </Button>
-                            )}
-                          </div>
+                              <span className="ml-auto">
+                                <Button size="sm" variant="ghost" disabled={busy} aria-label={`Archive ${s.name}`} title="Archive" onClick={() => setToArchive(s)}>
+                                  <Archive className="w-4 h-4" aria-hidden="true" />
+                                </Button>
+                              </span>
+                            </>
+                          )}
                         </div>
                       </Card>
                     </FadeIn>
                   );
                 })}
-              </div>
-            )}
-
-            {showHero && (
-              <div className="flex justify-end">
-                <Button size="sm" variant="ghost" onClick={() => setToArchive(current)}>
-                  <Archive className="w-4 h-4" />Archive current setup
-                </Button>
               </div>
             )}
           </>

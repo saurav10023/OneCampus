@@ -6,21 +6,23 @@ export const projectAttendance = (advice, c) => {
   if (!advice) return null;
   const { dAtt: pAtt, dHeld: pHeld } = statusDelta(c.status, "present", c.attendanceUnits || 1);
   const { dAtt: aAtt, dHeld: aHeld } = statusDelta(c.status, "absent", c.attendanceUnits || 1);
+  const { dAtt: eAtt, dHeld: eHeld } = statusDelta(c.status, "excluded", c.attendanceUnits || 1);
   const curA = advice.attended ?? 0;
   const curH = advice.held ?? 0;
   return {
     presentPct: afterAttend(curA + pAtt, curH + pHeld, 0),
     absentPct: afterSkip(curA + aAtt, curH + aHeld, 0),
+    excludedPct: afterAttend(curA + eAtt, curH + eHeld, 0),
   };
 };
 
 const TAB_BASE =
-  "min-w-0 flex flex-col items-center justify-center rounded-lg border font-semibold leading-tight " +
+  "min-w-0 flex flex-col items-center justify-center gap-0.5 rounded-lg border font-semibold leading-none " +
   "transition-all active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed " +
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand-ring)] " +
   "@md:flex-row @md:gap-1.5";
 
-const TAB_IDLE = "border-transparent text-[color:var(--body)]";
+const TAB_IDLE = "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--body)]";
 
 export const MarkButtons = ({
   status,
@@ -29,6 +31,7 @@ export const MarkButtons = ({
   onMark,
   presentPct,
   absentPct,
+  excludedPct,
   onHelpPress,
   compact = false,
 }) => {
@@ -45,6 +48,7 @@ export const MarkButtons = ({
     {
       key: "present",
       Icon: Check,
+      iconTone: "text-[color:var(--ok-solid)]",
       label: "Present",
       activeLabel: "Marked Present",
       pct: presentPct,
@@ -54,6 +58,7 @@ export const MarkButtons = ({
     {
       key: "absent",
       Icon: X,
+      iconTone: "text-[color:var(--bad-solid)]",
       label: "Absent",
       activeLabel: "Marked Absent",
       pct: absentPct,
@@ -65,9 +70,10 @@ export const MarkButtons = ({
       Icon: Minus,
       label: "Don't count",
       activeLabel: "Excluded",
-      pct: null,
+      pct: excludedPct,
+      iconOnly: true,
       on: "bg-[color:var(--ink)] border-[color:var(--ink)] text-[color:var(--page)] shadow-sm",
-      off: "border-transparent text-[color:var(--muted)] hover:text-[color:var(--ink)] hover:border-[color:var(--line-strong)]",
+      off: cx(TAB_IDLE, "text-[color:var(--muted)] hover:text-[color:var(--ink)] hover:border-[color:var(--line-strong)]"),
     },
   ];
 
@@ -77,12 +83,12 @@ export const MarkButtons = ({
         <div
           role="group"
           aria-label="Mark attendance"
-          className="grid flex-1 grid-cols-3 gap-1 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-1 @md:flex @md:flex-none"
+          className="grid flex-1 grid-cols-3 gap-1 rounded-xl bg-[color:var(--inset)] p-1 @md:max-w-sm"
         >
-          {tabs.map(({ key, Icon, label, activeLabel, pct, on, off }) => {
+          {tabs.map(({ key, Icon, iconTone, iconOnly, label, activeLabel, pct, on, off }) => {
             const selected = status === key;
-            // "Excluded" is short enough to swap in on narrow screens; "Marked ..." is not.
-            const shortLabel = selected && key === "excluded" ? activeLabel : label;
+            const name = selected ? activeLabel : label;
+            const hint = pct != null ? `${name} (${Math.round(pct)}%)` : name;
 
             return (
               <button
@@ -91,15 +97,20 @@ export const MarkButtons = ({
                 disabled={Boolean(busy || locked)}
                 onClick={(e) => { e.stopPropagation(); act(key); }}
                 aria-pressed={selected}
+                aria-label={hint}
+                title={hint}
                 className={cx(TAB_BASE, size, selected ? on : off)}
               >
-                <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                  <Icon className="w-3.5 h-3.5 shrink-0 max-[359px]:hidden" aria-hidden="true" />
-                  <span className="@md:hidden">{shortLabel}</span>
-                  <span className="hidden @md:inline">{selected ? activeLabel : label}</span>
+                <span className="inline-flex h-3.5 items-center gap-1 whitespace-nowrap">
+                  <Icon
+                    className={cx("shrink-0", iconOnly ? "w-4 h-4" : "w-3.5 h-3.5", !selected && iconTone)}
+                    strokeWidth={2.75}
+                    aria-hidden="true"
+                  />
+                  {!iconOnly && <span>{label}</span>}
                 </span>
                 {pct != null && (
-                  <span className="text-[10.5px] font-medium tabular-nums opacity-75 @md:text-[12px]">
+                  <span className="text-[11px] font-medium tabular-nums opacity-80 @md:text-[12px]">
                     {Math.round(pct)}%
                   </span>
                 )}
@@ -257,6 +268,16 @@ export const AttendanceClassRow = ({
               {busy && (
                 <span role="status" className="text-[11px] text-[color:var(--muted)]">Saving…</span>
               )}
+              {onHelpPress && (
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); onHelpPress(); }}
+                  aria-label="What do the attendance buttons do?"
+                  className="-my-1.5 -ml-1 p-1.5 rounded-lg text-[color:var(--faint)] hover:text-[color:var(--ink)] transition-colors"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             <h4 className={cx("text-[14.5px] sm:text-[15.5px] font-bold text-[color:var(--ink)] mt-0.5 leading-snug line-clamp-2", cancelled && "line-through opacity-75")}>
@@ -289,7 +310,7 @@ export const AttendanceClassRow = ({
           onMark={(nextStatus) => onMark?.(c, nextStatus)}
           presentPct={proj?.presentPct}
           absentPct={proj?.absentPct}
-          onHelpPress={onHelpPress}
+          excludedPct={proj?.excludedPct}
         />
       </div>
     </div>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Archive, ArrowLeft, BookOpen, CalendarClock, CalendarRange, History, ImagePlus, Layers, Pencil, Rocket, Undo2 } from "lucide-react";
+import { Archive, ArrowLeft, BookOpen, CalendarClock, CalendarRange, History, ImagePlus, Layers, Pencil, RefreshCw, Rocket, Undo2 } from "lucide-react";
 import { officialSchedulesApi, scheduleRolesApi, errMsg, toDateInput } from "../api/endpoints";
 import { useAuth } from "../context/AuthContext";
 import { fromApiGroups, cleanGroups } from "../lib/groups";
@@ -49,6 +49,8 @@ const LIFECYCLE = {
 
 const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)] focus-visible:ring-offset-1";
 const PANEL = "oc-card";
+// Phones: four equal tiles, icon over label, so actions never wrap unevenly. From sm: a normal button row.
+const ACTION = "relative w-full !h-12 flex-col !gap-0.5 !px-1 !text-[11px] leading-tight sm:w-auto sm:!h-10 sm:flex-row sm:!gap-2 sm:!px-3.5 sm:!text-[13px]";
 
 // Inset block: grey, no border.
 const Fact = ({ icon: Icon, label, children }) => (
@@ -83,7 +85,7 @@ const SectionTabs = ({ value, onChange }) => {
       role="tablist"
       aria-label="Schedule sections"
       onKeyDown={onKeyDown}
-      className="grid grid-cols-4 sm:flex gap-1 p-1 mb-3 sm:mb-4 rounded-2xl sm:rounded-full bg-[color:var(--inset)] border border-[color:var(--line)] sm:w-fit max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="grid grid-cols-4 sm:flex gap-1 p-1 mb-3 rounded-2xl sm:rounded-full bg-[color:var(--inset)] border border-[color:var(--line)] sm:w-fit max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {TABS.map(({ key, label, short, icon: Icon }) => {
         const on = value === key;
@@ -100,13 +102,13 @@ const SectionTabs = ({ value, onChange }) => {
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(key)}
             className={cx(
-              "flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 h-14 sm:h-10 px-1 sm:px-4 shrink-0 rounded-xl sm:rounded-full text-[11.5px] sm:text-[13.5px] font-medium transition-colors motion-reduce:transition-none whitespace-nowrap",
+              "flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 h-12 sm:h-10 min-w-0 px-1 sm:px-4 sm:shrink-0 rounded-xl sm:rounded-full text-[11.5px] sm:text-[13.5px] font-medium transition-colors motion-reduce:transition-none whitespace-nowrap",
               FOCUS,
               on ? "bg-[#4F46E5] text-white" : "text-[color:var(--body)] hover:bg-[color:var(--surface)]"
             )}
           >
             <Icon className="w-[18px] h-[18px] sm:w-4 sm:h-4" aria-hidden="true" />
-            <span className="lg:hidden">{short}</span>
+            <span className="max-w-full truncate lg:hidden">{short}</span>
             <span className="hidden lg:inline">{label}</span>
           </button>
         );
@@ -266,6 +268,10 @@ const CRSchedule = () => {
     return (
       <div className="max-w-xl mx-auto px-3 sm:px-6 py-14 space-y-4">
         <Alert type="error">{error || "We couldn't find this schedule."}</Alert>
+        <Button variant="glass" size="sm" onClick={() => { setLoading(true); load(); }}>
+          <RefreshCw className="w-4 h-4" />
+          Try again
+        </Button>
         <Link to="/cr-studio" className={cx("inline-flex items-center gap-1.5 text-[#4F46E5] text-[14px] font-medium hover:underline rounded", FOCUS)}>
           <ArrowLeft className="w-4 h-4" />
           Back to CR Studio
@@ -281,72 +287,72 @@ const CRSchedule = () => {
   const semesterText = [schedule.semesterLabel, schedule.academicYear].filter(Boolean).join(" · ");
 
   return (
-    <div className="max-w-6xl xl:max-w-7xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 py-4 sm:py-6">
-      <Link to="/cr-studio" className={cx("inline-flex items-center gap-1.5 min-h-11 sm:min-h-9 text-[13.5px] text-[color:var(--muted)] hover:text-[color:var(--ink)] rounded-lg", FOCUS)}>
+    // Extra bottom space below lg keeps the last row clear of the bottom navbar.
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-2 pb-24 sm:pt-4 lg:pb-8">
+      <Link to="/cr-studio" className={cx("inline-flex items-center gap-1.5 min-h-10 text-[13px] text-[color:var(--muted)] hover:text-[color:var(--ink)] rounded-lg", FOCUS)}>
         <ArrowLeft className="w-4 h-4" aria-hidden="true" />
         CR Studio
       </Link>
 
-      {/* compact header: title and actions on one row, one line of details, one thin meter */}
-      <section className={cx(PANEL, "p-3.5 min-[380px]:p-4 sm:p-5 mb-3 sm:mb-4")}>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
-            <h1 className="text-[22px] sm:text-[26px] font-semibold tracking-tight text-[color:var(--ink)] leading-tight break-words min-w-0">
-              {[schedule.branch, schedule.section && `Section ${schedule.section}`].filter(Boolean).join(" ") || "Schedule"}
-            </h1>
-            <Badge tone={tone[schedule.status] || "neutral"}>{statusText[schedule.status] || schedule.status}</Badge>
+      <section className={cx(PANEL, "p-3.5 sm:p-4 mb-3")}>
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-2 lg:justify-start">
+              <h1 className="min-w-0 text-[19px] sm:text-[23px] font-semibold tracking-tight leading-snug text-[color:var(--ink)] break-words">
+                {[schedule.branch, schedule.section && `Section ${schedule.section}`].filter(Boolean).join(" ") || "Schedule"}
+              </h1>
+              <span className="shrink-0 pt-0.5">
+                <Badge tone={tone[schedule.status] || "neutral"}>{statusText[schedule.status] || schedule.status}</Badge>
+              </span>
+            </div>
+
+            {schedule.college && <p className="mt-0.5 text-[12.5px] text-[color:var(--body)] break-words">{schedule.college}</p>}
+            {/* gaps instead of dot separators, so nothing is left dangling when the line wraps */}
+            <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-[color:var(--muted)]">
+              {semesterText && <span>{semesterText}</span>}
+              <span className="tabular-nums">{fmtDate(schedule.semesterStart)} to {fmtDate(schedule.semesterEnd)}</span>
+              {schedule.createdByName && <span>by {schedule.mine ? "you" : schedule.createdByName}</span>}
+            </p>
+            {groupList.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {groupList.map((g, i) => (
+                  <Badge key={g.key || i} tone="brand">{g.label || g.key}</Badge>
+                ))}
+              </div>
+            )}
           </div>
 
           {!archived && (
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2 lg:shrink-0">
               {published ? (
-                <Button variant="glass" size="sm" className="!h-10" onClick={() => openLife("unpublish")}>
-                  <Undo2 className="w-4 h-4" />
-                  Move to draft
+                <Button variant="glass" size="sm" className={ACTION} onClick={() => openLife("unpublish")}>
+                  <Undo2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  Unpublish
                 </Button>
               ) : (
-                <Button size="sm" className="!h-10" onClick={() => openLife("publish")}>
-                  <Rocket className="w-4 h-4" />
+                <Button size="sm" className={ACTION} onClick={() => openLife("publish")}>
+                  <Rocket className="w-4 h-4 shrink-0" aria-hidden="true" />
                   Publish
                 </Button>
               )}
-              <Button variant="glass" size="sm" className="!h-10" onClick={openEdit}>
-                <Pencil className="w-4 h-4" />
+              <Button variant="glass" size="sm" className={ACTION} onClick={openEdit}>
+                <Pencil className="w-4 h-4 shrink-0" aria-hidden="true" />
                 Edit
               </Button>
-              <Button variant="glass" size="sm" className="!h-10" onClick={() => setImportBetaOpen(true)}>
-                <ImagePlus className="w-4 h-4" />
+              <Button variant="glass" size="sm" className={ACTION} onClick={() => setImportBetaOpen(true)}>
+                <ImagePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
                 Import
-                <BetaBadge className="ml-0.5" />
+                <span className="absolute -top-1.5 right-0 sm:static">
+                  <BetaBadge />
+                </span>
               </Button>
-              <Button variant="ghost" size="sm" className="!h-10" onClick={() => openLife("archive")}>
-                <Archive className="w-4 h-4" />
+              <Button variant="ghost" size="sm" className={ACTION} onClick={() => openLife("archive")}>
+                <Archive className="w-4 h-4 shrink-0" aria-hidden="true" />
                 Archive
               </Button>
             </div>
           )}
         </div>
-
-        {/* one line of details instead of three info tiles */}
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[color:var(--muted)] mt-2 min-w-0">
-          {schedule.college && <span className="break-words">{schedule.college}</span>}
-          {semesterText && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{semesterText}</span>
-            </>
-          )}
-          <span aria-hidden="true">·</span>
-          <span className="tabular-nums">{fmtDate(schedule.semesterStart)} to {fmtDate(schedule.semesterEnd)}</span>
-          {schedule.createdByName && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>by {schedule.mine ? "you" : schedule.createdByName}</span>
-            </>
-          )}
-          {groupList.length > 0 &&
-            groupList.map((g, i) => <Badge key={g.key || i} tone="brand">{g.label || g.key}</Badge>)}
-        </p>
 
         <SemesterMeter start={schedule.semesterStart} end={schedule.semesterEnd} className="mt-3" />
 

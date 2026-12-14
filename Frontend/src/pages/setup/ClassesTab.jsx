@@ -714,7 +714,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
       {noSubjects && !readOnly && <Alert type="warning">Add a subject in the Subjects tab first. Classes are attached to subjects.</Alert>}
 
       {/* summary */}
-      {active.length > 0 && (
+      {/* {active.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
           <Stat icon={CalendarClock} label="Weekly classes" value={active.length} sub={`${stats.used} subject${stats.used === 1 ? "" : "s"}`} />
           <Stat icon={Clock} label="Hours a week" value={fmtDur(stats.minutes)} sub="Across all classes" />
@@ -726,7 +726,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
           />
           <Stat icon={Layers} label="Extra classes" value={stats.extraTotal} sub={extras.length ? `${extras.length} subject${extras.length === 1 ? "" : "s"}` : "None added"} />
         </div>
-      )}
+      )} */}
 
       {stats.missing.length > 0 && active.length > 0 && !readOnly && (
         <Alert type="info">

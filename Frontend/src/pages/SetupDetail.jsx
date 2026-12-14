@@ -60,18 +60,13 @@ const semesterNote = (setup) => {
   return `${toEnd} day${toEnd === 1 ? "" : "s"} left`;
 };
 
-// Inset tile with a small tinted icon.
-const Fact = ({ icon: Icon, label, note, children }) => (
-  <div className="flex items-start gap-3 rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] px-3.5 py-3 min-w-0">
-    <span className="tn tn-brand tn-soft mt-0.5 w-8 h-8 shrink-0 rounded-lg flex items-center justify-center" aria-hidden="true">
-      <Icon className="w-4 h-4" />
-    </span>
-    <div className="min-w-0">
-      <p className="text-[12px] text-[color:var(--muted)]">{label}</p>
-      <p className="text-[14px] font-medium text-[color:var(--ink)] mt-0.5 break-words tabular-nums">{children}</p>
-      {note && <p className="text-[12.5px] text-[color:var(--muted)] mt-0.5">{note}</p>}
-    </div>
-  </div>
+// Small inline fact: tinted icon + text.
+const Fact = ({ icon: Icon, label, children }) => (
+  <li className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-[color:var(--line-soft)] bg-[color:var(--inset)] px-2 py-1">
+    <Icon className="ac-tx h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+    <span className="sr-only">{label}: </span>
+    <span className="min-w-0 text-[12px] font-medium tabular-nums text-[color:var(--body)]">{children}</span>
+  </li>
 );
 
 /* Equal-width icon tabs on phones, a pill row from sm up.
@@ -93,19 +88,21 @@ const SectionTabs = ({ value, onChange }) => {
   };
 
   return (
-    <div className="mb-4 sm:mb-5 sm:overflow-x-auto sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden">
+    <div className="mb-3 sm:overflow-x-auto sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden">
       <div
         role="tablist"
         aria-label="Setup sections"
         onKeyDown={onKeyDown}
-        className="grid grid-cols-5 sm:inline-flex gap-1 p-1 rounded-2xl sm:rounded-full bg-[color:var(--inset)] border border-[color:var(--line)] max-w-full"
+        className="grid grid-cols-5 gap-0.5 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-0.5 sm:inline-flex sm:max-w-full"
       >
         {TABS.map(({ key, label, short, icon: Icon }) => {
           const on = value === key;
           return (
             <button
               key={key}
-              ref={(el) => (refs.current[key] = el)}
+              ref={(el) => {
+                refs.current[key] = el;
+              }}
               id={`setup-tab-${key}`}
               type="button"
               role="tab"
@@ -114,12 +111,12 @@ const SectionTabs = ({ value, onChange }) => {
               tabIndex={on ? 0 : -1}
               onClick={() => onChange(key)}
               className={cx(
-                "flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 h-14 sm:h-10 px-0.5 sm:px-4 rounded-xl sm:rounded-full text-[10.5px] min-[400px]:text-[11.5px] sm:text-[13.5px] font-medium transition-colors whitespace-nowrap",
+                "flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-[10px] px-0.5 text-[10.5px] font-semibold transition-colors sm:h-8 sm:flex-row sm:gap-1.5 sm:px-3 sm:text-[13px]",
                 FOCUS,
                 on ? "ac-bg text-white shadow-sm" : "text-[color:var(--body)] hover:bg-[color:var(--surface)]"
               )}
             >
-              <Icon className="w-[18px] h-[18px] sm:w-4 sm:h-4" aria-hidden="true" />
+              <Icon className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
               <span className="sm:hidden">{short}</span>
               <span className="hidden sm:inline">{label}</span>
             </button>
@@ -132,7 +129,7 @@ const SectionTabs = ({ value, onChange }) => {
 
 // Soft tag. Brand for neutral facts, warn for the archived notice.
 const Chip = ({ children, tone = "brand" }) => (
-  <span className={cx("tn tn-soft inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium", tone === "amber" ? "tn-warn" : "tn-brand")}>
+  <span className={cx("tn tn-soft inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold", tone === "amber" ? "tn-warn" : "tn-brand")}>
     {children}
   </span>
 );
@@ -187,10 +184,10 @@ const SetupDetail = () => {
 
   if (loading) {
     return (
-      <div className="max-w-5xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 py-6 sm:py-10 space-y-2.5 sm:space-y-4" aria-busy="true" aria-label="Loading setup">
-        <Skeleton className="h-9 w-28 rounded-xl" />
-        <Skeleton className="h-60 sm:h-52 rounded-2xl" />
-        <Skeleton className="h-16 sm:h-12 w-full sm:w-[34rem] rounded-2xl" />
+      <div className="max-w-5xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 py-3 sm:py-6 space-y-3" aria-busy="true" aria-label="Loading setup">
+        <Skeleton className="h-8 w-24 rounded-lg" />
+        <Skeleton className="h-44 md:h-32 rounded-2xl" />
+        <Skeleton className="h-12 sm:h-9 w-full sm:w-[30rem] rounded-xl" />
         <Skeleton className="h-40 rounded-2xl" />
       </div>
     );
@@ -213,90 +210,90 @@ const SetupDetail = () => {
   const isCurrent = setup._id === user?.activeSetupId && !readOnly;
   const scope = [setup.branch, setup.section && `Section ${setup.section}`, setup.semesterLabel, setup.academicYear].filter(Boolean).join(" · ");
   const note = semesterNote(setup);
+  const facts = (
+    <>
+      <Fact icon={Timer} label="Semester">
+        {fmtDate(setup.startDate)} → {fmtDate(setup.endDate)}
+        {note && <span className="text-[color:var(--muted)]"> · {note}</span>}
+      </Fact>
+      <Fact icon={Target} label="Attendance target">
+        {setup.targetPercentage != null ? `${setup.targetPercentage}% target` : "No target"}
+      </Fact>
+      <Fact icon={setup.officialScheduleId ? Link2 : UserPen} label="Source">
+        {setup.officialScheduleId ? "CR's schedule" : "Added by you"}
+      </Fact>
+    </>
+  );
 
   return (
-    <div className="max-w-5xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 py-6 sm:py-10">
+    <div className="max-w-5xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 py-3 sm:py-6">
       <Link
         to="/setups"
-        className={cx("inline-flex items-center gap-1.5 h-9 text-[13.5px] text-[color:var(--muted)] hover:text-[color:var(--ink)] mb-3 rounded-lg transition-colors", FOCUS)}
+        className={cx("inline-flex items-center gap-1 h-8 mb-1.5 text-[12.5px] font-medium text-[color:var(--muted)] hover:text-[color:var(--ink)] rounded-lg transition-colors", FOCUS)}
       >
-        <ArrowLeft className="w-4 h-4" aria-hidden="true" />All setups
+        <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />All setups
       </Link>
 
       <FadeIn>
-        <Card className="relative overflow-hidden p-3.5 min-[380px]:p-4 sm:p-6 mb-4 sm:mb-5">
+        <Card className="relative overflow-hidden p-3 sm:p-4 mb-3">
           {/* 3px bar: indigo for the current setup, grey otherwise */}
           <span aria-hidden="true" className={cx("absolute left-0 top-0 bottom-0 w-[3px]", isCurrent ? "ac-bg" : "bg-[color:var(--line-strong)]")} />
 
-          <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-5">
+          <div className="flex flex-col gap-2.5 md:flex-row md:items-start md:justify-between md:gap-4">
             <div className="min-w-0">
-              {(isCurrent || readOnly || setup.officialScheduleId) && (
-                <div className="flex flex-wrap gap-2 mb-3">
-                  {isCurrent && (
-                    <Chip>
-                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />Current setup
-                    </Chip>
-                  )}
-                  {readOnly && <Chip tone="amber">Archived</Chip>}
-                  {setup.officialScheduleId && (
-                    <Chip>
-                      <Link2 className="w-3.5 h-3.5" aria-hidden="true" />Official schedule
-                    </Chip>
-                  )}
-                </div>
-              )}
-              <h1 className="text-[26px] sm:text-[32px] font-semibold tracking-tight leading-tight text-[color:var(--ink)] break-words">{setup.name}</h1>
-              {scope && <p className="text-[13.5px] sm:text-[14px] text-[color:var(--muted)] mt-1 break-words">{scope}</p>}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <h1 className="min-w-0 text-[19px] sm:text-[22px] font-semibold tracking-tight leading-tight text-[color:var(--ink)] break-words">{setup.name}</h1>
+                {isCurrent && (
+                  <Chip>
+                    <CheckCircle2 className="w-3 h-3" aria-hidden="true" />Current
+                  </Chip>
+                )}
+                {readOnly && <Chip tone="amber">Archived</Chip>}
+              </div>
+              {scope && <p className="text-[12.5px] text-[color:var(--muted)] mt-0.5 break-words">{scope}</p>}
             </div>
 
-            {/* actions: full-width stacked on phones, inline from sm up */}
-            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full lg:w-auto lg:justify-end shrink-0">
+            {/* actions: one equal-width row on phones, top right from md up */}
+            <div className="order-last flex gap-2 md:order-none md:shrink-0">
               {!readOnly && (
-                <Button variant="glass" className="w-full sm:w-auto" onClick={() => setImportBetaOpen(true)}>
+                <Button size="sm" variant="glass" className="flex-1 md:flex-none" onClick={() => setImportBetaOpen(true)}>
                   <ImagePlus className="w-4 h-4" />
-                  Import images
+                  <span>Import<span className="hidden sm:inline"> images</span></span>
                   <BetaBadge className="ml-0.5" />
                 </Button>
               )}
               {isCurrent ? (
                 <Link
                   to="/dashboard"
-                  className={cx("ac-btn inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl text-[14px] font-medium transition-colors active:scale-[0.98]", FOCUS)}
+                  className={cx("ac-btn inline-flex flex-1 md:flex-none items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl text-[13px] font-medium whitespace-nowrap transition-colors active:scale-[0.98]", FOCUS)}
                 >
-                  Today&apos;s classes <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  Today&apos;s classes <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </Link>
               ) : (
                 !readOnly && (
-                  <Button variant="glass" className="w-full sm:w-auto" loading={activating} onClick={makeCurrent}>
+                  <Button size="sm" variant="glass" className="flex-1 md:flex-none" loading={activating} onClick={makeCurrent}>
                     <CheckCircle2 className="w-4 h-4" />Make current
                   </Button>
                 )
               )}
             </div>
+
+            {/* on phones the facts sit above the action row */}
+            <ul className="flex flex-wrap gap-1.5 md:hidden">{facts}</ul>
           </div>
 
+          <ul className="mt-2.5 hidden flex-wrap gap-1.5 md:flex">{facts}</ul>
+
           {!readOnly && (
-            <div className="mt-5 max-w-md">
+            <div className="mt-2.5">
               <SemesterBar start={setup.startDate} end={setup.endDate} />
             </div>
           )}
-
-          <div className="grid sm:grid-cols-3 gap-2.5 sm:gap-3 mt-5">
-            <Fact icon={Timer} label="Semester" note={note}>
-              {fmtDate(setup.startDate)} → {fmtDate(setup.endDate)}
-            </Fact>
-            <Fact icon={Target} label="Attendance target">
-              {setup.targetPercentage != null ? `${setup.targetPercentage}%` : "Not set"}
-            </Fact>
-            <Fact icon={setup.officialScheduleId ? Link2 : UserPen} label="Source">
-              {setup.officialScheduleId ? "Follows your CR's schedule" : "Added by you"}
-            </Fact>
-          </div>
         </Card>
       </FadeIn>
 
       {(error || flashMsg || readOnly) && (
-        <div className="space-y-2.5 sm:space-y-4 mb-4 sm:mb-5" aria-live="polite">
+        <div className="space-y-2.5 mb-3" aria-live="polite">
           <Alert type="error">{error}</Alert>
           <Flash message={flashMsg} />
           {readOnly && <Alert type="warning">This setup is archived and read-only. You can look around, but changes are turned off.</Alert>}
@@ -305,7 +302,7 @@ const SetupDetail = () => {
 
       <OfficialConnectPrompt
         setup={setup}
-        className="mb-4 sm:mb-5"
+        className="mb-3"
         onJoined={() => {
           setImportKey((k) => k + 1);
           setupsApi.get(setupId).then(setSetup).catch(() => {});

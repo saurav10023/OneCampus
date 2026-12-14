@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, CalendarRange, CheckCircle2, Check, Link2, Unlink } from "lucide-react";
+import { ArrowRight, CalendarRange, CheckCircle2, Check, ChevronDown, Link2, Unlink } from "lucide-react";
 import { officialApi, errMsg } from "../api/endpoints";
 import { Alert, Button, Card, EmptyState, Modal, PageSpinner, Summary, cx, Warnings } from "./Ui";
 
@@ -17,28 +17,19 @@ const fmt = (s) => {
 };
 const rangeText = (a, b) => (a && b ? `${fmt(a)} to ${fmt(b)}` : a ? `From ${fmt(a)}` : b ? `Until ${fmt(b)}` : "");
 
-const STEPS = ["Select schedule", "Preview changes", "Confirm and join"];
+const STEPS = ["Select", "Preview", "Join"];
 
-// A real sequence, so numbers are correct here.
+// A real sequence: three bars with short labels, on one row at any width.
 const StepIndicator = ({ current }) => (
-  <ol className="flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Progress">
-    {STEPS.map((label, i) => {
-      const done = i < current;
-      const active = i === current;
-      return (
-        <li key={label} className="flex items-center gap-2 min-w-0" aria-current={active ? "step" : undefined}>
-          <span
-            className={cx(
-              "w-6 h-6 shrink-0 rounded-full text-[12px] font-semibold tabular-nums flex items-center justify-center",
-              done || active ? "bg-[#4F46E5] text-white" : "bg-[color:var(--track)] text-[color:var(--muted)]"
-            )}
-          >
-            {done ? <Check className="w-3.5 h-3.5" aria-hidden="true" /> : i + 1}
-          </span>
-          <span className={cx("text-[13px]", active ? "font-semibold text-[color:var(--ink)]" : "text-[color:var(--muted)]")}>{label}</span>
-        </li>
-      );
-    })}
+  <ol className="grid grid-cols-3 gap-1.5" aria-label="Progress">
+    {STEPS.map((label, i) => (
+      <li key={label} className="min-w-0" aria-current={i === current ? "step" : undefined}>
+        <span aria-hidden="true" className={cx("block h-1 rounded-full", i <= current ? "bg-[#4F46E5]" : "bg-[color:var(--track)]")} />
+        <span className={cx("mt-1 block truncate text-[11.5px]", i === current ? "font-semibold text-[color:var(--ink)]" : "text-[color:var(--muted)]")}>
+          {i + 1}. {label}
+        </span>
+      </li>
+    ))}
   </ol>
 );
 
@@ -69,7 +60,7 @@ const DatesPanel = ({ change, schedule }) => {
   }
 
   return (
-    <div className="rounded-xl bg-indigo-50/60 border border-indigo-200 p-4 min-w-0">
+    <div className="rounded-xl bg-indigo-500/10 border border-indigo-500/30 p-3 min-w-0">
       <div className="flex items-center gap-2 mb-3">
         <CalendarRange className="w-5 h-5 text-indigo-600 shrink-0" aria-hidden="true" />
         <p className="text-[14px] font-semibold text-[color:var(--ink)]">Your semester dates will change</p>
@@ -87,7 +78,7 @@ const DatesPanel = ({ change, schedule }) => {
         This follows the official schedule and happens only now, when you join. Your own classes are adjusted to fit.
       </p>
       {change.classesLeftOut > 0 && (
-        <p className="text-[13px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-3">
+        <p className="text-[13px] text-[color:var(--ink)] bg-amber-500/10 border border-amber-500/40 rounded-xl px-3 py-2 mt-3">
           {change.classesLeftOut} of your classes
           {change.markedClassesLeftOut > 0 ? ` (${change.markedClassesLeftOut} with attendance marked)` : ""} fall outside the new dates. They stop
           counting toward your attendance. Nothing is deleted, and the marks come back if the dates are widened again.
@@ -116,6 +107,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [showDetails, setShowDetails] = useState(false); // preview details start folded
 
   const load = useCallback(async () => {
     setError("");
@@ -175,6 +167,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
     setConfirmed(false);
     try {
       setPreview(await officialApi.previewJoin(setupId, body()));
+      setShowDetails(false);
     } catch (e) {
       setError(errMsg(e, "We couldn't load the preview. Please try again."));
     } finally {
@@ -223,17 +216,28 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
     }
   };
 
+  // With only one schedule there is nothing to choose, so it starts selected.
+  useEffect(() => {
+    if (!linked && !selected && schedules.length === 1) setSelected(schedules[0]);
+  }, [linked, selected, schedules]);
+
   if (loading) return <PageSpinner />;
 
   const step = !selected ? 0 : !preview ? 1 : 2;
-  const joinHint = !preview
-    ? "Tap Preview first to see what will change."
-    : !confirmed
-      ? "Tick the box above to enable Join."
-      : "";
+  // What the folded preview header says, so the important part is visible without opening it.
+  const leftOut = dateChange?.classesLeftOut || 0;
+  const warningCount = Array.isArray(p?.warnings) ? p.warnings.length : 0;
+  const notice = [
+    dateChange ? "Dates change" : "Dates stay the same",
+    leftOut > 0 && `${leftOut} classes left out`,
+    warningCount > 0 && `${warningCount} warning${warningCount === 1 ? "" : "s"}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const needsLook = Boolean(dateChange || leftOut || warningCount);
 
   return (
-    <div className="@container space-y-4 sm:space-y-5 min-w-0">
+    <div className="@container space-y-3 min-w-0">
       <Alert type="error">{error}</Alert>
       {readOnly && <Alert type="info">You are in view-only mode, so joining or leaving a schedule is turned off.</Alert>}
 
@@ -304,15 +308,12 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
 
       {!linked && schedules.length > 0 && (
         <>
-          <div className="space-y-3">
-            <p className="text-[14px] text-[color:var(--muted)] max-w-2xl">
-              Your CR has published a schedule for your class. Join it to get all your subjects and classes added at once, and your semester dates set to
-              the official ones. Later updates from your CR sync into your setup automatically.
-            </p>
-            <StepIndicator current={step} />
-          </div>
+          <StepIndicator current={step} />
+          <p className="text-[12.5px] text-[color:var(--muted)]">
+            Join to add all your subjects and classes at once. Your CR&apos;s later updates sync automatically.
+          </p>
 
-          <div className="grid grid-cols-1 @xl:grid-cols-2 gap-3 sm:gap-4" role="group" aria-label="Available schedules">
+          <div className="grid grid-cols-1 @xl:grid-cols-2 gap-2" role="group" aria-label="Available schedules">
             {schedules.map((s) => {
               const on = idOf(s) === idOf(selected);
               const dates = rangeText(s.semesterStart, s.semesterEnd);
@@ -321,49 +322,45 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
                   key={idOf(s)}
                   type="button"
                   aria-pressed={on}
-                  onClick={() => choose(s)}
+                  disabled={Boolean(busy)}
+                  onClick={() => !on && choose(s)}
                   className={cx(
-                    "text-left rounded-2xl p-4 sm:p-5 border min-w-0 transition-colors motion-reduce:transition-none",
+                    "flex min-w-0 items-start gap-2.5 rounded-xl border p-3 text-left transition-colors motion-reduce:transition-none",
                     FOCUS,
-                    on ? "bg-indigo-50/60 border-indigo-200" : "bg-[color:var(--surface)] border-[color:var(--line)] hover:border-[color:var(--line-strong)]"
+                    on ? "bg-[color:var(--surface)] border-[#4F46E5] ring-1 ring-[#4F46E5]" : "bg-[color:var(--surface)] border-[color:var(--line)] hover:border-[color:var(--line-strong)]"
                   )}
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-[15.5px] font-semibold text-[color:var(--ink)]">{titleOf(s)}</p>
-                      {s.college && <p className="text-[13px] text-[color:var(--muted)] mt-0.5">{s.college}</p>}
-                      <p className="flex items-start gap-1.5 text-[12.5px] text-[color:var(--muted)] mt-2 tabular-nums">
-                        <CalendarRange className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
-                        <span className="min-w-0">{dates ? `Semester ${dates}` : "No semester dates set. Yours stay as they are."}</span>
-                      </p>
-                    </div>
-                    {on && (
-                      <span className="w-6 h-6 shrink-0 rounded-full bg-[#4F46E5] text-white flex items-center justify-center">
-                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                      </span>
-                    )}
-                  </div>
+                  <span
+                    aria-hidden="true"
+                    className={cx("mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full", on ? "bg-[#4F46E5] text-white" : "border-2 border-[color:var(--line-strong)]")}
+                  >
+                    {on && <Check className="h-3 w-3" />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[14px] font-semibold leading-snug text-[color:var(--ink)]">{titleOf(s)}</span>
+                    {s.college && <span className="block truncate text-[12px] text-[color:var(--muted)]">{s.college}</span>}
+                    <span className="block text-[12px] text-[color:var(--muted)] tabular-nums">{dates || "No semester dates set"}</span>
+                  </span>
                 </button>
               );
             })}
           </div>
 
           {selected && (
-            <Card className="p-4 sm:p-5 space-y-5">
+            <Card className="p-3 sm:p-4 space-y-3">
               {Array.isArray(selected.groups) && selected.groups.length > 0 && (
                 <div>
-                  <SectionLabel hint="Select every batch or group you belong to. You can skip this if none apply.">
-                    Your lab batch or elective group
-                  </SectionLabel>
-                  <div className="flex flex-wrap gap-2">
+                  <SectionLabel hint="Pick all that apply, or skip.">Your lab batch or elective group</SectionLabel>
+                  <div className="flex flex-wrap gap-1.5">
                     {selected.groups.map((g, i) => (
                       <button
                         key={g.key || i}
                         type="button"
                         aria-pressed={groups.includes(g.key)}
+                        disabled={Boolean(busy)}
                         onClick={() => toggleGroup(g.key)}
                         className={cx(
-                          "min-h-11 @md:min-h-9 px-4 py-1.5 rounded-full text-[13px] font-medium border transition-colors motion-reduce:transition-none active:scale-[0.98]",
+                          "min-h-10 @md:min-h-9 px-3.5 rounded-full text-[13px] font-medium border transition-colors motion-reduce:transition-none active:scale-[0.98]",
                           FOCUS,
                           groups.includes(g.key)
                             ? "bg-[#4F46E5] border-[#4F46E5] text-white"
@@ -378,38 +375,58 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
               )}
 
               {preview && (
-                <div className="space-y-3">
-                  <SectionLabel hint="This is what joining will change in your setup.">Preview</SectionLabel>
-                  <DatesPanel change={dateChange} schedule={p?.schedule ?? selected} />
-                  <Warnings data={preview} />
-                  <Summary data={preview} />
-                </div>
+                <>
+                  <div className={cx("rounded-xl border", needsLook ? "border-amber-500/60" : "border-[color:var(--line)]")}>
+                    <button
+                      type="button"
+                      aria-expanded={showDetails}
+                      aria-controls="join-preview"
+                      onClick={() => setShowDetails((v) => !v)}
+                      className={cx("flex w-full min-h-12 items-center gap-2.5 rounded-xl px-3 py-2 text-left", FOCUS)}
+                    >
+                      <CalendarRange className="w-4 h-4 shrink-0 text-indigo-600" aria-hidden="true" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13.5px] font-semibold text-[color:var(--ink)]">What will change</span>
+                        <span className="block text-[12px] text-[color:var(--muted)]">{notice}</span>
+                      </span>
+                      <span className="shrink-0 text-[12px] font-semibold text-indigo-600">{showDetails ? "Hide" : "View"}</span>
+                      <ChevronDown className={cx("w-4 h-4 shrink-0 text-[color:var(--muted)] transition-transform motion-reduce:transition-none", showDetails && "rotate-180")} aria-hidden="true" />
+                    </button>
+                    {showDetails && (
+                      <div id="join-preview" className="space-y-3 border-t border-[color:var(--line-soft)] p-3">
+                        <DatesPanel change={dateChange} schedule={p?.schedule ?? selected} />
+                        <Warnings data={preview} />
+                        <Summary data={preview} />
+                      </div>
+                    )}
+                  </div>
+
+                  <label className="flex items-start gap-2.5 rounded-xl bg-amber-500/10 border border-amber-500/40 p-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={confirmed}
+                      disabled={readOnly || busy === "join"}
+                      onChange={(e) => setConfirmed(e.target.checked)}
+                      className="mt-0.5 w-5 h-5 shrink-0 accent-indigo-600"
+                    />
+                    <span className="min-w-0 text-[12.5px] leading-snug text-[color:var(--ink)]">
+                      I understand that joining will cancel and lock the classes this schedule cancels (holidays, mass bunks and single-class cancellations)
+                      {dateChange ? ", and will change my semester dates to the official ones" : ""}.
+                    </span>
+                  </label>
+                </>
               )}
 
-              {preview && (
-                <label className="flex items-start gap-3 rounded-xl bg-amber-50 border border-amber-200 p-4 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={confirmed}
-                    onChange={(e) => setConfirmed(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 shrink-0 accent-indigo-600"
-                  />
-                  <span className="text-[13.5px] text-amber-900 min-w-0">
-                    I understand that joining will cancel and lock the classes this schedule cancels, such as holidays, mass bunks and single-class cancellations
-                    {dateChange ? ", and will change my semester dates to the official ones" : ""}.
-                  </span>
-                </label>
+              {/* one button that always does the next step */}
+              {!preview ? (
+                <Button loading={busy === "preview"} onClick={doPreview} disabled={readOnly} className="w-full">
+                  Preview changes
+                </Button>
+              ) : (
+                <Button loading={busy === "join"} onClick={doJoin} disabled={readOnly || !confirmed} className="w-full">
+                  {confirmed ? "Join this schedule" : "Tick the box to join"}
+                </Button>
               )}
-
-              <div className="flex flex-col @sm:flex-row @sm:flex-wrap @sm:items-center gap-3">
-                <Button variant="glass" loading={busy === "preview"} onClick={doPreview} disabled={readOnly || busy === "join"} className="w-full @sm:w-auto">
-                  {preview ? "Refresh preview" : "Preview"}
-                </Button>
-                <Button loading={busy === "join"} onClick={doJoin} disabled={readOnly || !preview || !confirmed} className="w-full @sm:w-auto">
-                  Join this schedule
-                </Button>
-                {joinHint && <span className="text-[12.5px] text-[color:var(--muted)] min-w-0">{joinHint}</span>}
-              </div>
             </Card>
           )}
         </>

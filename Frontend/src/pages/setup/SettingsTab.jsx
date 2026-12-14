@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, ChevronDown, Lock, SlidersHorizontal } from "lucide-react";
+import { AlertTriangle, ChevronDown, Lock, Pencil, SlidersHorizontal, Trash2 } from "lucide-react";
 import { setupsApi, errMsg, pick, toDateInput } from "../../api/endpoints";
 import { useAuth } from "../../context/AuthContext";
-import { Alert, Button, Card, Field, Warnings, cx } from "../../components/Ui";
+import { Alert, Button, Card, Modal, Warnings, cx } from "../../components/Ui";
 import SetupForm from "../../components/SetupForm";
 import { FadeIn, Skeleton } from "../../components/Ux";
+
+const DELETE_DELAY = 5; // seconds the user has to stop a confirmed delete
 
 const pretty = (k) => k.replace(/([A-Z])/g, " $1").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
@@ -30,7 +32,7 @@ const diff = (setup, body) => {
 };
 
 const SectionTitle = ({ icon: Icon, title, text, tone = "indigo" }) => (
-  <div className="flex items-start gap-3.5 mb-5">
+  <div className="flex items-start gap-3 mb-4">
     <span
       className={cx(
         "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
@@ -57,12 +59,14 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
 
   const [impact, setImpact] = useState(null);
   const [impactError, setImpactError] = useState("");
-  const [confirmName, setConfirmName] = useState("");
   const [alsoUnpublish, setAlsoUnpublish] = useState(null); // true | false | null (not chosen)
-  const [deleting, setDeleting] = useState(false);
-  const [countdown, setCountdown] = useState(0);
+  const [step, setStep] = useState(null); // null | "confirm" | "counting" | "deleting"
+  const [countdown, setCountdown] = useState(DELETE_DELAY);
   const [deleteError, setDeleteError] = useState("");
   const [dangerOpen, setDangerOpen] = useState(false);
+
+  const detailsRef = useRef(null);
+  const dangerRef = useRef(null);
 
   const published = Boolean(setup.publishedAs);
 
@@ -116,167 +120,232 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
     await send(changes, false);
   };
 
-  useEffect(() => {
-    if (countdown <= 0) return undefined;
-    const t = setTimeout(() => {
-      if (countdown === 1) {
-        setCountdown(0);
-        remove();
-      } else {
-        setCountdown((c) => c - 1);
-      }
-    }, 1000);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [countdown]);
+  const askDelete = () => {
+    setDeleteError("");
+    setAlsoUnpublish(null);
+    setStep("confirm");
+  };
+
+  const startCountdown = () => {
+    setDeleteError("");
+    setCountdown(DELETE_DELAY);
+    setStep("counting");
+  };
+
+  // Closing the dialog stops the timer. Once the request is sent it cannot be stopped.
+  const cancelDelete = () => setStep((s) => (s === "deleting" ? s : null));
 
   const remove = async () => {
-    setDeleting(true);
-    setDeleteError("");
+    setStep("deleting");
     try {
-      await setupsApi.remove(setup._id, confirmName, published ? alsoUnpublish : undefined);
+      await setupsApi.remove(setup._id, setup.name, published ? alsoUnpublish : undefined);
       await refreshUser();
       navigate("/setups", { replace: true });
     } catch (e) {
       setDeleteError(errMsg(e, "Could not delete the setup"));
-      setDeleting(false);
+      setStep("confirm");
     }
+  };
+
+  // Leaving this tab unmounts the component, which also stops the timer.
+  useEffect(() => {
+    if (step !== "counting") return undefined;
+    const t = setTimeout(() => {
+      if (countdown <= 1) remove();
+      else setCountdown(countdown - 1);
+    }, 1000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, countdown]);
+
+  const scrollTo = (ref) => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Wait a frame so a just-opened section has its height.
+    requestAnimationFrame(() => {
+      ref.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+      ref.current?.focus({ preventScroll: true });
+    });
+  };
+
+  const goToDanger = () => {
+    setDangerOpen(true);
+    scrollTo(dangerRef);
   };
 
   const impactRows = impact ? Object.entries(impact).filter(([, v]) => ["number", "boolean"].includes(typeof v)) : [];
 
   return (
-    <div className="space-y-4 sm:space-y-6">
-      {/* ---------- details ---------- */}
-      <Card className="p-5 sm:p-7">
-        <SectionTitle
-          icon={SlidersHorizontal}
-          title="Setup details"
-          text="Changing the start or end date re-counts your classes. You will see exactly what changed."
-        />
-
-        <div className="space-y-4">
-          {setup.officialScheduleId && !readOnly && (
-            <div className="flex items-start gap-3 rounded-xl bg-indigo-50 border border-indigo-100 px-4 py-3 text-[13.5px] text-indigo-900">
-              <Lock className="w-4 h-4 mt-0.5 shrink-0 text-indigo-600" aria-hidden="true" />
-              <p>
-                This setup follows your CR&apos;s official schedule, so branch, section, semester and year are locked. You can still rename it or change dates,
-                timezone and your target. Changing the locked ones means leaving the schedule first.
-              </p>
-            </div>
-          )}
-
-          <Alert type="error">{error}</Alert>
-          {saved && (
-            <div role="status" className="oc-fade-up rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 px-4 py-3 text-[13.5px]">
-              Changes saved.
-            </div>
-          )}
-          <Warnings data={saved} />
-
-          {pendingLeave && (
-            <Alert type="warning" className="space-y-3">
-              <p>
-                To change {Object.keys(pendingLeave).filter((k) => SCOPE.includes(k)).map(pretty).join(", ").toLowerCase()}, you must leave the official schedule first.
-                Your subjects and classes are kept, but updates from your CR will stop.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="danger" loading={saving} onClick={() => send(pendingLeave, true)}>
-                  Leave the official schedule and save
-                </Button>
-                <Button size="sm" variant="glass" disabled={saving} onClick={() => setPendingLeave(null)}>Cancel</Button>
-              </div>
-            </Alert>
-          )}
-
-          <SetupForm initial={setup} submitLabel="Save changes" loading={saving} disabled={readOnly} onSubmit={save} />
-        </div>
-      </Card>
-
-      {/* ---------- danger zone (collapsed by default) ---------- */}
-      <Card className="p-0 overflow-hidden !border-rose-200">
+    <div className="space-y-3 sm:space-y-4">
+      {/* ---------- jump buttons ---------- */}
+      <nav aria-label="Settings sections" className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
         <button
           type="button"
-          onClick={() => setDangerOpen((v) => !v)}
-          aria-expanded={dangerOpen}
-          aria-controls="danger-zone"
-          className="w-full flex items-center justify-between gap-3 px-5 sm:px-7 py-4 sm:py-5 text-left hover:bg-rose-50/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-inset"
+          onClick={() => scrollTo(detailsRef)}
+          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[color:var(--line)] bg-[color:var(--surface)] px-3 text-[12.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--inset)] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
         >
-          <span className="flex items-center gap-3.5">
-            <span className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-5 h-5" aria-hidden="true" />
-            </span>
-            <span>
-              <span className="block text-[16px] sm:text-[17px] font-semibold text-[color:var(--ink)]">Danger zone</span>
-              <span className="block text-[13.5px] text-[color:var(--muted)]">Delete this setup permanently</span>
-            </span>
-          </span>
-          <ChevronDown className={cx("w-5 h-5 shrink-0 text-[color:var(--muted)] transition-transform duration-300 motion-reduce:transition-none", dangerOpen && "rotate-180")} aria-hidden="true" />
+          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+          {readOnly ? "View details" : "Edit details"}
         </button>
+        <button
+          type="button"
+          onClick={goToDanger}
+          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-[color:var(--surface)] px-3 text-[12.5px] font-semibold text-rose-600 hover:bg-rose-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+        >
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />Delete setup
+        </button>
+      </nav>
 
-        {dangerOpen && (
-          <FadeIn>
-            <div id="danger-zone" className="px-5 sm:px-7 pb-6 sm:pb-7 pt-1 border-t border-rose-100">
-              <p className="text-[13.5px] text-[color:var(--muted)] mt-4 mb-4">
-                This removes the setup and everything inside it. It cannot be undone. If you only want it out of the way, archive it from the Setups page instead.
-              </p>
+      {/* ---------- details ---------- */}
+      <div ref={detailsRef} tabIndex={-1} className="scroll-mt-20 focus:outline-none">
+        <Card className="p-4 sm:p-6">
+          <SectionTitle
+            icon={SlidersHorizontal}
+            title="Setup details"
+            text="Changing the start or end date re-counts your classes. You will see exactly what changed."
+          />
 
-              <Alert type="error" className="mb-3">{impactError}</Alert>
-
-              {!impact && !impactError && <Skeleton className="h-16 mb-5" />}
-
-              {impactRows.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-5">
-                  {impactRows.map(([k, v]) => (
-                    <div key={k} className="rounded-xl bg-[color:var(--inset)] px-3.5 py-2.5">
-                      <p className="text-[18px] font-semibold text-[color:var(--ink)] leading-none tabular-nums">{typeof v === "boolean" ? (v ? "Yes" : "No") : v}</p>
-                      <p className="text-[11.5px] text-[color:var(--muted)] mt-1">{pretty(k)}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="space-y-4 max-w-md">
-                {published && (
-                  <fieldset className="space-y-2.5 rounded-xl bg-amber-50 border border-amber-200 p-4">
-                    <legend className="px-1 text-[13px] font-semibold text-[color:var(--ink)]">This setup is published for classmates. What should happen to the listing?</legend>
-                    <label className="flex items-start gap-2.5 text-[13.5px] text-[color:var(--ink)] cursor-pointer">
-                      <input type="radio" name="alsoUnpublish" checked={alsoUnpublish === true} onChange={() => setAlsoUnpublish(true)} className="mt-0.5 accent-indigo-600" />
-                      <span>Take the listing down (copies people already made keep working)</span>
-                    </label>
-                    <label className="flex items-start gap-2.5 text-[13.5px] text-[color:var(--ink)] cursor-pointer">
-                      <input type="radio" name="alsoUnpublish" checked={alsoUnpublish === false} onChange={() => setAlsoUnpublish(false)} className="mt-0.5 accent-indigo-600" />
-                      <span>Keep it listed (it can no longer be refreshed)</span>
-                    </label>
-                  </fieldset>
-                )}
-
-                <Field label="Type the setup name to confirm" value={confirmName} onChange={(e) => setConfirmName(e.target.value)} placeholder={setup.name} />
-                <Alert type="error">{deleteError}</Alert>
-                {countdown > 0 ? (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Button variant="glass" onClick={() => setCountdown(0)}>
-                      Undo delete ({countdown}s)
-                    </Button>
-                    <Button variant="danger" loading={deleting} onClick={() => { setCountdown(0); remove(); }}>
-                      Delete immediately
-                    </Button>
-                  </div>
-                ) : (
-                  <Button
-                    variant="danger"
-                    loading={deleting}
-                    disabled={confirmName !== setup.name || (published && alsoUnpublish === null)}
-                    onClick={() => setCountdown(5)}
-                  >
-                    Delete setup permanently
-                  </Button>
-                )}
+          <div className="space-y-4">
+            {setup.officialScheduleId && !readOnly && (
+              <div className="flex items-start gap-3 rounded-xl bg-indigo-50 border border-indigo-100 px-4 py-3 text-[13.5px] text-indigo-900">
+                <Lock className="w-4 h-4 mt-0.5 shrink-0 text-indigo-600" aria-hidden="true" />
+                <p>
+                  This setup follows your CR&apos;s official schedule, so branch, section, semester and year are locked. You can still rename it or change dates,
+                  timezone and your target. Changing the locked ones means leaving the schedule first.
+                </p>
               </div>
+            )}
+
+            <Alert type="error">{error}</Alert>
+            {saved && (
+              <div role="status" className="oc-fade-up rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 px-4 py-3 text-[13.5px]">
+                Changes saved.
+              </div>
+            )}
+            <Warnings data={saved} />
+
+            {pendingLeave && (
+              <Alert type="warning" className="space-y-3">
+                <p>
+                  To change {Object.keys(pendingLeave).filter((k) => SCOPE.includes(k)).map(pretty).join(", ").toLowerCase()}, you must leave the official schedule first.
+                  Your subjects and classes are kept, but updates from your CR will stop.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="danger" loading={saving} onClick={() => send(pendingLeave, true)}>
+                    Leave the official schedule and save
+                  </Button>
+                  <Button size="sm" variant="glass" disabled={saving} onClick={() => setPendingLeave(null)}>Cancel</Button>
+                </div>
+              </Alert>
+            )}
+
+            <SetupForm initial={setup} submitLabel="Save changes" loading={saving} disabled={readOnly} onSubmit={save} />
+          </div>
+        </Card>
+      </div>
+
+      {/* ---------- danger zone (collapsed by default) ---------- */}
+      <div ref={dangerRef} tabIndex={-1} className="scroll-mt-20 focus:outline-none">
+        <Card className="p-0 overflow-hidden !border-rose-200">
+          <button
+            type="button"
+            onClick={() => setDangerOpen((v) => !v)}
+            aria-expanded={dangerOpen}
+            aria-controls="danger-zone"
+            className="w-full flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 text-left hover:bg-rose-50/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-inset"
+          >
+            <span className="flex items-center gap-3.5">
+              <span className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+              </span>
+              <span>
+                <span className="block text-[16px] sm:text-[17px] font-semibold text-[color:var(--ink)]">Danger zone</span>
+                <span className="block text-[13.5px] text-[color:var(--muted)]">Delete this setup permanently</span>
+              </span>
+            </span>
+            <ChevronDown className={cx("w-5 h-5 shrink-0 text-[color:var(--muted)] transition-transform duration-300 motion-reduce:transition-none", dangerOpen && "rotate-180")} aria-hidden="true" />
+          </button>
+
+          {dangerOpen && (
+            <FadeIn>
+              <div id="danger-zone" className="px-4 sm:px-6 pb-4 sm:pb-6 pt-1 border-t border-rose-100">
+                <p className="text-[13.5px] text-[color:var(--muted)] mt-4 mb-4">
+                  This removes the setup and everything inside it. It cannot be undone. If you only want it out of the way, archive it from the Setups page instead.
+                </p>
+
+                <Alert type="error" className="mb-3">{impactError}</Alert>
+
+                {!impact && !impactError && <Skeleton className="h-16 mb-5" />}
+
+                {impactRows.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-5">
+                    {impactRows.map(([k, v]) => (
+                      <div key={k} className="rounded-xl bg-[color:var(--inset)] px-3.5 py-2.5">
+                        <p className="text-[18px] font-semibold text-[color:var(--ink)] leading-none tabular-nums">{typeof v === "boolean" ? (v ? "Yes" : "No") : v}</p>
+                        <p className="text-[11.5px] text-[color:var(--muted)] mt-1">{pretty(k)}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <Button variant="danger" className="w-full sm:w-auto" onClick={askDelete}>
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />Delete setup permanently
+                </Button>
+              </div>
+            </FadeIn>
+          )}
+        </Card>
+      </div>
+
+      {/* ---------- confirm, then count down ---------- */}
+      <Modal open={step !== null} onClose={cancelDelete} title={step === "confirm" ? "Delete this setup?" : "Deleting setup"}>
+        {step === "confirm" ? (
+          <div className="space-y-4">
+            <p className="text-[13.5px] text-[color:var(--body)] break-words">
+              <span className="font-semibold text-[color:var(--ink)]">{setup.name}</span> and everything inside it will be permanently deleted. This cannot be undone.
+            </p>
+
+            {published && (
+              <fieldset className="space-y-2.5 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-3">
+                <legend className="px-1 text-[12.5px] font-semibold text-[color:var(--ink)]">This setup is published. What should happen to the listing?</legend>
+                {[
+                  [true, "Take the listing down (copies people already made keep working)"],
+                  [false, "Keep it listed (it can no longer be refreshed)"],
+                ].map(([value, label]) => (
+                  <label key={String(value)} className="flex items-start gap-2.5 text-[13px] text-[color:var(--ink)] cursor-pointer">
+                    <input type="radio" name="alsoUnpublish" checked={alsoUnpublish === value} onChange={() => setAlsoUnpublish(value)} className="mt-0.5 accent-indigo-600" />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+
+            <Alert type="error">{deleteError}</Alert>
+
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="glass" className="w-full sm:w-auto" onClick={cancelDelete}>Cancel</Button>
+              <Button variant="danger" className="w-full sm:w-auto" disabled={published && alsoUnpublish === null} onClick={startCountdown}>
+                Yes, delete
+              </Button>
             </div>
-          </FadeIn>
+          </div>
+        ) : (
+          <div className="space-y-4 text-center">
+            <div
+              role="timer"
+              aria-label={step === "counting" ? `${countdown} seconds left` : "Deleting"}
+              className="mx-auto flex h-20 w-20 items-center justify-center rounded-full border-4 border-rose-500 text-[30px] font-bold tabular-nums text-rose-600"
+            >
+              {step === "counting" ? countdown : "…"}
+            </div>
+            <p aria-live="polite" className="text-[13.5px] text-[color:var(--body)]">
+              {step === "counting" ? `Deletes in ${DELETE_DELAY} seconds unless you stop it.` : "Deleting now. Please wait."}
+            </p>
+            {step === "counting" && (
+              <Button variant="glass" className="w-full" onClick={cancelDelete} autoFocus>Stop, keep my setup</Button>
+            )}
+          </div>
         )}
-      </Card>
+      </Modal>
     </div>
   );
 };

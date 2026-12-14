@@ -3,10 +3,43 @@ import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { setupsApi, errMsg, pick } from "../api/endpoints";
-import { Alert, Button, Card } from "../components/Ui";
-import OnboardingHeader from "../components/OnboardingHeader";
+import { Alert, Button, cx } from "../components/Ui";
 import SetupForm from "../components/SetupForm";
 import OfficialJoin from "../components/OfficialJoin";
+
+const STEPS = [
+  { title: "Create your setup", hint: "Start by choosing your semester." },
+  { title: "Join your class", hint: "Use your CR's timetable, or skip for now." },
+];
+
+// One slim row (back, title, step count) over a two-part progress line.
+const TopBar = ({ step, showBack }) => (
+  <header className="mb-3">
+    <div className="flex items-center gap-2">
+      {showBack && (
+        <Link
+          to="/setups"
+          aria-label="Back to setups"
+          className="-ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[color:var(--muted)] hover:bg-[color:var(--inset)] hover:text-[color:var(--ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+        >
+          <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+        </Link>
+      )}
+      <div className="min-w-0 flex-1">
+        <h1 className="truncate text-[18px] sm:text-[20px] font-semibold tracking-tight leading-tight text-[color:var(--ink)]">{STEPS[step].title}</h1>
+        <p className="truncate text-[12.5px] text-[color:var(--muted)]">{STEPS[step].hint}</p>
+      </div>
+      <span className="shrink-0 text-[12px] font-semibold tabular-nums text-[color:var(--muted)]">
+        Step {step + 1} of {STEPS.length}
+      </span>
+    </div>
+    <div className="mt-2 grid grid-cols-2 gap-1.5" aria-hidden="true">
+      {STEPS.map((s, i) => (
+        <span key={s.title} className={cx("h-1 rounded-full", i <= step ? "bg-[#4F46E5]" : "bg-[color:var(--line)]")} />
+      ))}
+    </div>
+  </header>
+);
 
 const Onboarding = () => {
   const { user, refreshUser } = useAuth();
@@ -20,10 +53,10 @@ const Onboarding = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  // Start each step at the top, which matters on phones where the form is long.
+  // Start each step at the top, and bring a server error into view.
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "auto" });
-  }, [step]);
+  }, [step, error]);
 
   const create = async (body) => {
     setSaving(true);
@@ -32,7 +65,7 @@ const Onboarding = () => {
       const data = await setupsApi.create(body);
       const created = pick(data, "setup");
       await setupsApi.activate(created._id).catch(() => {}); // already active is fine
-      await refreshUser();
+      await refreshUser().catch(() => {}); // the setup exists, so don't send them back to create it again
       setSetupId(created._id);
       setStep(1);
     } catch (e) {
@@ -49,21 +82,12 @@ const Onboarding = () => {
   const finish = () => navigate("/dashboard", { replace: true });
 
   return (
-    <div className="max-w-3xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 py-6 sm:py-10">
-      {returning && step === 0 && (
-        <Link
-          to="/setups"
-          className="inline-flex items-center gap-1.5 h-9 mb-3 text-[13.5px] font-medium text-[color:var(--muted)] hover:text-[color:var(--ink)] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 rounded-lg"
-        >
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />Back to setups
-        </Link>
-      )}
-
-      <OnboardingHeader user={user} step={step + 1} />
+    <div className="max-w-xl mx-auto px-3 sm:px-6 pt-3 pb-24 sm:pt-6 lg:pb-8">
+      <TopBar step={step} showBack={returning && step === 0} />
 
       {step === 0 && (
-        <Card className="p-3.5 min-[380px]:p-4 sm:p-6">
-          <Alert type="error" className="mb-4">{error}</Alert>
+        <>
+          <Alert type="error" className="mb-3">{error}</Alert>
           <SetupForm
             initial={{ branch: user?.branch, section: user?.section }}
             submitLabel="Create setup and continue"
@@ -71,18 +95,18 @@ const Onboarding = () => {
             allowArchivePrevious
             onSubmit={create}
           />
-        </Card>
+        </>
       )}
 
       {step === 1 && (
-        <div className="space-y-3 sm:space-y-4">
-          <Alert type="success">Your setup is ready. Connect your CR&apos;s official timetable or skip to add classes yourself.</Alert>
+        <div className="space-y-3">
+          <Alert type="success">Your setup is ready.</Alert>
           <OfficialJoin setupId={setupId} onJoined={finish} autoContinue />
-          <div className="border-t border-[color:var(--line)] pt-4 sm:pt-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <p className="text-[13px] text-[color:var(--muted)]">No schedule for your class? You can add subjects and classes yourself.</p>
-            <Button variant="glass" className="w-full sm:w-auto" onClick={finish}>
+          <div className="border-t border-[color:var(--line)] pt-3">
+            <Button variant="glass" className="w-full" onClick={finish}>
               Skip for now
             </Button>
+            <p className="mt-1.5 text-center text-[12px] text-[color:var(--muted)]">You can add subjects and classes yourself later.</p>
           </div>
         </div>
       )}

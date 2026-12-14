@@ -2,18 +2,27 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Ban, CalendarRange, Check, ChevronDown, ClipboardCheck, Coffee, GraduationCap, Info, Pencil, Plus, Sparkles, Sun, Trash2 } from "lucide-react";
 import { eventsApi, errMsg, toDateInput } from "../../api/endpoints";
 import { Alert, Badge, Button, Card, EmptyState, Field, Modal, Warnings, cx, fmtDate } from "../../components/Ui";
-import { ConfirmDialog, FadeIn, Flash, SkeletonList, Tabs, useFlash } from "../../components/Ux";
+import { ConfirmDialog, Flash, SkeletonList, useFlash } from "../../components/Ux";
 import { daysBetween, dayNum, isoOf, monthKey, monthLabel, monthShort, todayISO } from "../../lib/dateui";
 
-// Each type gets one soft tinted tile (pale background, darker icon and text). No gradients.
+// One colour and icon per type. Exams and quizzes come first: they get priority on screen.
 const TYPES = [
-  { key: "holiday", label: "Holiday", tone: "red", icon: Sun, tile: "bg-rose-50 text-rose-600", date: "bg-rose-50 text-rose-700" },
-  { key: "break", label: "Break", tone: "amber", icon: Coffee, tile: "bg-amber-50 text-amber-600", date: "bg-amber-50 text-amber-700" },
-  { key: "exam", label: "Exam", tone: "brand", icon: GraduationCap, tile: "bg-indigo-50 text-indigo-600", date: "bg-indigo-50 text-indigo-700" },
-  { key: "quiz", label: "Quiz", tone: "brand", icon: ClipboardCheck, tile: "bg-violet-50 text-violet-600", date: "bg-violet-50 text-violet-700" },
-  { key: "event", label: "Event", tone: "green", icon: Sparkles, tile: "bg-emerald-50 text-emerald-600", date: "bg-emerald-50 text-emerald-700" },
+  { key: "exam", label: "Exam", plural: "exams", color: "#4f46e5", icon: GraduationCap },
+  { key: "quiz", label: "Quiz", plural: "quizzes", color: "#c026d3", icon: ClipboardCheck },
+  { key: "holiday", label: "Holiday", plural: "holidays", color: "#e11d48", icon: Sun },
+  { key: "break", label: "Break", plural: "breaks", color: "#d97706", icon: Coffee },
+  { key: "event", label: "Event", plural: "events", color: "#059669", icon: Sparkles },
 ];
-const typeInfo = (k) => TYPES.find((t) => t.key === k) || { label: k, tone: "neutral", icon: CalendarRange, tile: "bg-[color:var(--inset)] text-[color:var(--muted)]", date: "bg-[color:var(--inset)] text-[color:var(--body)]" };
+const typeInfo = (k) => TYPES.find((t) => t.key === k) || { label: k, plural: "events", color: "#64748b", icon: CalendarRange };
+
+const ASSESSMENTS = ["exam", "quiz"];
+
+// Mixed with theme variables so the tints work in light and dark mode.
+const soft = (c, pct = 12) => ({
+  backgroundColor: `color-mix(in srgb, ${c} ${pct}%, var(--surface))`,
+  color: `color-mix(in srgb, ${c} 68%, var(--ink))`,
+});
+const edge = (c, pct = 30) => `color-mix(in srgb, ${c} ${pct}%, var(--line))`;
 
 // Only these types may carry start and end times.
 const TIMED = ["quiz", "event"];
@@ -25,68 +34,125 @@ const byStart = (a, b) => isoOf(a.startDate).localeCompare(isoOf(b.startDate)) |
 
 const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400";
 
-/* ---------- one event row ---------- */
-
-const EventRow = ({ ev, readOnly, past, onEdit, onRemove, onConfirm }) => {
-  const info = typeInfo(ev.type);
-  const official = ev.source === "official";
-  const draft = !ev.confirmedAt && ev.confirmed !== true;
+const utc = (d) => new Date(`${isoOf(d)}T00:00:00Z`);
+const weekday = (d) => utc(d).toLocaleDateString("en-IN", { weekday: "short", timeZone: "UTC" });
+const isDraft = (ev) => !ev.confirmedAt && ev.confirmed !== true;
+const shortDate = (d) => `${dayNum(d)} ${monthShort(d)}`;
+// The date tile already shows the start, so the row only adds what it cannot.
+const rowWhen = (ev, past) => {
   const multi = isoOf(ev.startDate) !== endOf(ev);
+  const when = multi ? `to ${shortDate(endOf(ev))} · ${daysBetween(ev.startDate, endOf(ev))} days` : weekday(ev.startDate);
+  const time = ev.startTime ? ` · ${ev.startTime}–${ev.endTime}` : "";
+  return `${when}${time}${past ? ` · ${isoOf(ev.startDate).slice(0, 4)}` : ""}`;
+};
+
+const countdown = (ev, today) => {
+  const n = Math.round((utc(ev.startDate) - utc(today)) / 86400000);
+  if (n < 0) return { text: "Ongoing", urgent: true };
+  if (n === 0) return { text: "Today", urgent: true };
+  if (n === 1) return { text: "Tomorrow", urgent: true };
+  return { text: `${n} days`, urgent: n <= 3 };
+};
+
+/* ---------- compact row: tap to see details and actions ---------- */
+
+const ACTION = "inline-flex h-7 items-center gap-1 rounded-md border border-[color:var(--line)] bg-[color:var(--surface)] px-2 text-[12px] font-semibold hover:bg-[color:var(--inset)]";
+
+const EventRow = ({ ev, today, past, readOnly, onEdit, onRemove, onConfirm }) => {
+  const [open, setOpen] = useState(false);
+  const info = typeInfo(ev.type);
+  const Icon = info.icon;
+  const needsConfirm = isDraft(ev) && ev.source !== "official";
+  const left = !past && ASSESSMENTS.includes(ev.type) ? countdown(ev, today) : null;
 
   return (
-    <Card className={cx("p-3.5 sm:p-4 flex items-center gap-3.5 sm:gap-4", past && "opacity-70")}>
-      <div className={cx("w-14 shrink-0 rounded-xl text-center py-2", info.date)} aria-hidden="true">
-        <p className="text-[11px] font-medium opacity-80">{monthShort(ev.startDate)}</p>
-        <p className="text-[21px] font-semibold leading-none mt-0.5 tabular-nums">{dayNum(ev.startDate)}</p>
-      </div>
+    <li className={cx("relative", past && "opacity-70")} style={left?.urgent ? { backgroundColor: `color-mix(in srgb, ${info.color} 7%, transparent)` } : undefined}>
+      <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full" style={{ backgroundColor: info.color }} />
 
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="text-[15px] font-semibold text-[color:var(--ink)]">{ev.title}</p>
-          <Badge tone={info.tone}>{info.label}</Badge>
-          {draft && <Badge tone="amber">Draft</Badge>}
-          {official && <Badge tone="green">Official</Badge>}
-          {ev.lastAutoUpdate && <Badge tone="brand">Updated automatically</Badge>}
-        </div>
+      <div className="flex items-center gap-2 py-1.5 pl-3 pr-2">
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={cx("flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left", FOCUS)}>
+          <span className="w-9 shrink-0 rounded-md py-0.5 text-center" style={soft(info.color)}>
+            <span className="block text-[9.5px] font-semibold leading-tight">{monthShort(ev.startDate)}</span>
+            <span className="block text-[14px] font-bold leading-tight tabular-nums">{dayNum(ev.startDate)}</span>
+          </span>
 
-        <p className="text-[13px] text-[color:var(--muted)] mt-1">
-          {multi ? `${fmtDate(ev.startDate)} to ${fmtDate(endOf(ev))} · ${daysBetween(ev.startDate, endOf(ev))} days` : fmtDate(ev.startDate)}
-          {ev.startTime && ` · ${ev.startTime}–${ev.endTime}`}
-        </p>
+          <span className="min-w-0 flex-1">
+            <span className={cx("block text-[13.5px] font-semibold leading-tight text-[color:var(--ink)]", open ? "break-words" : "truncate")}>{ev.title}</span>
+            <span className="mt-0.5 flex items-center gap-1 text-[11.5px] leading-tight text-[color:var(--muted)]">
+              <Icon className="h-3 w-3 shrink-0" style={{ color: info.color }} aria-hidden="true" />
+              <span className="shrink-0 font-bold" style={{ color: soft(info.color).color }}>{info.label}</span>
+              <span className="truncate tabular-nums">· {rowWhen(ev, past)}</span>
+              {ev.affectsClasses && <Ban className="h-3 w-3 shrink-0 text-rose-500" aria-label="Cancels classes" />}
+              {isDraft(ev) && <span className="shrink-0 font-bold" style={{ color: soft("#d97706").color }}>· Draft</span>}
+            </span>
+          </span>
 
-        {ev.affectsClasses && (
-          <p className="inline-flex items-center gap-1.5 text-[12.5px] text-rose-600 mt-1.5">
-            <Ban className="w-3.5 h-3.5" aria-hidden="true" />Cancels classes on these days
-          </p>
-        )}
-        {draft && !official && (
-          <p className="inline-flex items-center gap-1.5 text-[12.5px] text-amber-700 mt-1.5">
-            <Info className="w-3.5 h-3.5" aria-hidden="true" />Not active yet. Confirm it to apply.
-          </p>
-        )}
-      </div>
-
-      {!readOnly && (
-        <div className="flex items-center gap-1 shrink-0">
-          {draft && !official && (
-            <Button size="sm" variant="glass" onClick={() => onConfirm(ev)}>
-              <Check className="w-4 h-4" aria-hidden="true" /><span className="hidden sm:inline">Confirm</span>
-            </Button>
+          {left && (
+            <span className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums" style={soft(info.color, left.urgent ? 24 : 12)}>
+              {left.text}
+            </span>
           )}
-          <button type="button" onClick={() => onEdit(ev)} aria-label={`Edit ${ev.title}`} className={cx("w-9 h-9 rounded-xl flex items-center justify-center text-[color:var(--muted)] hover:bg-[color:var(--inset)] hover:text-[color:var(--ink)] transition-colors", FOCUS)}><Pencil className="w-4 h-4" aria-hidden="true" /></button>
-          <button type="button" onClick={() => onRemove(ev)} aria-label={`Delete ${ev.title}`} className={cx("w-9 h-9 rounded-xl flex items-center justify-center text-rose-600 hover:bg-rose-50 transition-colors", FOCUS)}><Trash2 className="w-4 h-4" aria-hidden="true" /></button>
+        </button>
+
+        {needsConfirm && !readOnly && (
+          <button type="button" onClick={() => onConfirm(ev)} aria-label={`Confirm ${ev.title}`} title="Confirm" className={cx(ACTION, "w-7 shrink-0 justify-center px-0", FOCUS)}>
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <div className="space-y-1.5 pb-2 pl-[3.6rem] pr-2 text-[12px] text-[color:var(--body)]">
+          <p className="tabular-nums">
+            {fmtDate(ev.startDate)}
+            {isoOf(ev.startDate) !== endOf(ev) && ` to ${fmtDate(endOf(ev))}`}
+            {ev.startTime && ` · ${ev.startTime}–${ev.endTime}`}
+          </p>
+          {ev.note && <p className="break-words text-[color:var(--muted)]">{ev.note}</p>}
+          {ev.affectsClasses && <p>Cancels classes on these days.</p>}
+          {needsConfirm && <p>Not active until confirmed.</p>}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {ev.source === "official" && <Badge tone="green">Official</Badge>}
+            {ev.lastAutoUpdate && <Badge tone="brand">Updated automatically</Badge>}
+            {!readOnly && (
+              <>
+                <button type="button" onClick={() => onEdit(ev)} className={cx(ACTION, FOCUS)}>
+                  <Pencil className="h-3 w-3" aria-hidden="true" />Edit
+                </button>
+                <button type="button" onClick={() => onRemove(ev)} className={cx(ACTION, "text-rose-500", FOCUS)}>
+                  <Trash2 className="h-3 w-3" aria-hidden="true" />{ev.source === "official" ? "Hide" : "Delete"}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
-    </Card>
+    </li>
   );
 };
+
+/* ---------- collapsible group ---------- */
+
+const Group = ({ title, count, hint, open, onToggle, children }) => (
+  <Card className="overflow-hidden">
+    <h3>
+      <button type="button" onClick={onToggle} aria-expanded={open} className={cx("flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-[color:var(--inset)]", FOCUS)}>
+        <ChevronDown className={cx("h-4 w-4 shrink-0 text-[color:var(--muted)] transition-transform", !open && "-rotate-90")} aria-hidden="true" />
+        <span className="min-w-0 truncate text-[13.5px] font-bold text-[color:var(--ink)]">{title}</span>
+        <span className="shrink-0 rounded-full bg-[color:var(--inset)] px-1.5 text-[11px] font-semibold tabular-nums text-[color:var(--muted)]">{count}</span>
+        {hint && <span className="ml-auto shrink-0 text-[11.5px] font-semibold text-[color:var(--muted)]">{hint}</span>}
+      </button>
+    </h3>
+    {open && <ul className="divide-y divide-[color:var(--line-soft)] border-t border-[color:var(--line-soft)]">{children}</ul>}
+  </Card>
+);
 
 /* ---------- tab ---------- */
 
 const CalendarTab = ({ setupId, readOnly }) => {
   const [events, setEvents] = useState([]);
   const [filter, setFilter] = useState("");
-  const [showPast, setShowPast] = useState(false);
+  const [toggled, setToggled] = useState({}); // group key -> open, once the user has tapped it
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
@@ -226,9 +292,11 @@ const CalendarTab = ({ setupId, readOnly }) => {
   const upcoming = useMemo(() => filtered.filter((e) => endOf(e) >= today).sort(byStart), [filtered, today]);
   const past = useMemo(() => filtered.filter((e) => endOf(e) < today).sort((a, b) => byStart(b, a)), [filtered, today]);
 
+  const assessments = upcoming.filter((e) => ASSESSMENTS.includes(e.type));
+
   const groups = useMemo(() => {
     const out = [];
-    upcoming.forEach((ev) => {
+    upcoming.filter((e) => !ASSESSMENTS.includes(e.type)).forEach((ev) => {
       const key = monthKey(ev.startDate);
       const last = out[out.length - 1];
       if (last && last.key === key) last.items.push(ev);
@@ -237,18 +305,50 @@ const CalendarTab = ({ setupId, readOnly }) => {
     return out;
   }, [upcoming]);
 
+  // Exams and quizzes and the nearest month start open; everything else starts closed.
+  const sections = [
+    assessments.length > 0 && {
+      key: "assessments",
+      title: filter ? `Upcoming ${typeInfo(filter).plural}` : "Exams & quizzes",
+      items: assessments,
+      hint: `Next: ${countdown(assessments[0], today).text}`,
+      defaultOpen: true,
+    },
+    ...groups.map((g, i) => ({ key: g.key, title: g.label, items: g.items, defaultOpen: i === 0 })),
+    past.length > 0 && { key: "past", title: "Past events", items: past, defaultOpen: false },
+  ].filter(Boolean);
+
   const draftCount = events.filter((e) => !e.confirmedAt && e.confirmed !== true && e.source !== "official").length;
 
+  const actions = { today, readOnly, onEdit: openForm, onRemove: setToRemove, onConfirm: confirm };
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs
-          size="sm"
-          value={filter}
-          onChange={setFilter}
-          items={[{ key: "", label: "All", count: counts[""] }, ...TYPES.map((t) => ({ key: t.key, label: t.label, count: counts[t.key] || undefined }))]}
-        />
-        {!readOnly && <Button size="sm" onClick={() => openForm(null)}><Plus className="w-4 h-4" aria-hidden="true" />Add event</Button>}
+    <div className="space-y-3 sm:space-y-4">
+      <div className="flex items-center gap-2">
+        <div role="group" aria-label="Filter by type" className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto py-0.5 px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {[{ key: "", label: "All", color: "#64748b" }, ...TYPES].map((t) => {
+            const on = filter === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setFilter(t.key)}
+                className={cx("inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-semibold transition-colors", FOCUS, !on && "border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--body)] hover:bg-[color:var(--inset)]")}
+                style={on ? { ...soft(t.color, 16), borderColor: t.color } : undefined}
+              >
+                {t.key && <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: t.color }} />}
+                {t.label}
+                {counts[t.key] > 0 && <span className="text-[11px] tabular-nums opacity-70">{counts[t.key]}</span>}
+              </button>
+            );
+          })}
+        </div>
+        {!readOnly && (
+          <Button size="sm" onClick={() => openForm(null)} aria-label="Add event" className="shrink-0">
+            <Plus className="w-4 h-4" aria-hidden="true" /><span className="hidden sm:inline">Add event</span>
+          </Button>
+        )}
       </div>
 
       <Alert type="error">{error}</Alert>
@@ -265,54 +365,26 @@ const CalendarTab = ({ setupId, readOnly }) => {
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={CalendarRange}
-          title={filter ? `No ${typeInfo(filter).label.toLowerCase()}s yet` : "No calendar events"}
+          title={filter ? `No ${typeInfo(filter).plural} yet` : "No calendar events"}
           text="Add holidays, breaks, exams and quizzes. Confirmed holidays and breaks cancel the classes they cover."
           action={!readOnly && <Button onClick={() => openForm(null)}><Plus className="w-4 h-4" aria-hidden="true" />Add event</Button>}
         />
       ) : (
-        <div className="space-y-6">
-          {groups.length === 0 && (
-            <Card className="p-6 text-center text-[14px] text-[color:var(--muted)]">Nothing coming up. Past events are below.</Card>
+        <div className="space-y-2">
+          {upcoming.length === 0 && (
+            <Card className="p-4 text-center text-[13px] text-[color:var(--muted)]">Nothing coming up. Past events are below.</Card>
           )}
 
-          {groups.map((g) => (
-            <section key={g.key} aria-label={g.label}>
-              <h3 className="flex items-center gap-3 text-[13.5px] font-semibold text-[color:var(--ink)] mb-2.5 px-1">
-                {g.label}
-                <span aria-hidden="true" className="flex-1 h-px bg-[color:var(--line)]" />
-              </h3>
-              <div className="space-y-2.5">
-                {g.items.map((ev, i) => (
-                  <FadeIn key={ev._id} delay={Math.min(i, 6) * 40}>
-                    <EventRow ev={ev} readOnly={readOnly} onEdit={openForm} onRemove={setToRemove} onConfirm={confirm} />
-                  </FadeIn>
+          {sections.map((g) => {
+            const open = toggled[g.key] ?? g.defaultOpen;
+            return (
+              <Group key={g.key} title={g.title} count={g.items.length} hint={g.hint} open={open} onToggle={() => setToggled((t) => ({ ...t, [g.key]: !open }))}>
+                {g.items.map((ev) => (
+                  <EventRow key={ev._id} ev={ev} past={g.key === "past"} {...actions} />
                 ))}
-              </div>
-            </section>
-          ))}
-
-          {past.length > 0 && (
-            <section>
-              <button
-                type="button"
-                onClick={() => setShowPast((v) => !v)}
-                aria-expanded={showPast}
-                className={cx("flex items-center gap-2 text-[13px] font-medium text-[color:var(--muted)] hover:text-[color:var(--ink)] transition-colors px-1 rounded", FOCUS)}
-              >
-                <ChevronDown className={cx("w-4 h-4 transition-transform", showPast && "rotate-180")} aria-hidden="true" />
-                {showPast ? "Hide" : "Show"} past events ({past.length})
-              </button>
-              {showPast && (
-                <div className="space-y-2.5 mt-3">
-                  {past.map((ev) => (
-                    <FadeIn key={ev._id}>
-                      <EventRow ev={ev} past readOnly={readOnly} onEdit={openForm} onRemove={setToRemove} onConfirm={confirm} />
-                    </FadeIn>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
+              </Group>
+            );
+          })}
         </div>
       )}
 
@@ -331,15 +403,16 @@ const CalendarTab = ({ setupId, readOnly }) => {
                   <button
                     key={t.key}
                     type="button"
+                    style={on ? { ...soft(t.color), borderColor: t.color } : undefined}
                     onClick={() => applyType(t.key)}
                     aria-pressed={on}
                     className={cx(
                       "flex flex-col items-center gap-1.5 rounded-xl border px-1 py-3 text-[11.5px] sm:text-[12px] font-medium transition-colors",
                       FOCUS,
-                      on ? "bg-indigo-50 border-indigo-300 text-indigo-700" : "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--body)] hover:bg-[color:var(--inset)]"
+                      !on && "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--body)] hover:bg-[color:var(--inset)]"
                     )}
                   >
-                    <span className={cx("w-8 h-8 rounded-lg flex items-center justify-center", t.tile)}>
+                    <span className="w-8 h-8 rounded-lg flex items-center justify-center" style={soft(t.color)}>
                       <Icon className="w-4 h-4" aria-hidden="true" />
                     </span>
                     {t.label}

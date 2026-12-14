@@ -18,30 +18,22 @@ const COLUMNS = [
       { to: "/timetable", label: "Timetable", auth: true },
       { to: "/attendance", label: "Attendance", auth: true },
       { to: "/setups", label: "Setups", auth: true },
-      { to: "/register", label: "Get started", guest: true },
-    ],
-  },
-  {
-    title: "For class reps",
-    links: [
-      { to: "/cr-studio", label: "CR Studio", auth: true },
-      { to: "/support", label: "Support & FAQs" },
-      { to: "/login", label: "Log in to publish", guest: true },
     ],
   },
   {
     title: "Account",
     links: [
       { to: "/profile", label: "Your profile", auth: true },
+      { to: "/cr-studio", label: "CR Studio", auth: true },
       { to: "/login", label: "Log in", guest: true },
       { to: "/register", label: "Create account", guest: true },
     ],
   },
 ];
 
+// WhatsApp chat has its own button next to the logo, so it isn't repeated here.
 const supportLinks = [
   { to: "/support", label: "Help & FAQs" },
-  { href: waLink("Hi BitAttend, I need some help."), label: "Chat on WhatsApp", external: true },
   {
     href: waLink("Hi BitAttend, I want to report a problem.\n\nWhat happened:\nPage / screen:\nDevice and browser:"),
     label: "Report a problem",
@@ -58,7 +50,7 @@ const WhatsAppIcon = ({ className = "w-4 h-4" }) => (
 );
 
 const linkCls =
-  "group relative inline-flex w-fit items-center gap-1 text-[14px] text-[color:var(--muted)] hover:text-[color:var(--ink)] transition-colors duration-200 rounded-md " +
+  "group relative inline-flex min-h-8 w-fit items-center gap-1 text-[13px] text-[color:var(--muted)] hover:text-[color:var(--ink)] transition-colors duration-200 rounded-md " +
   FOCUS;
 
 const Underline = () => (
@@ -113,96 +105,72 @@ const Footer = () => {
 
   const showLink = (l) => (!l.auth || user) && (!l.guest || !user);
 
+  const columns = [...COLUMNS, { title: "Support", links: supportLinks, wide: true }];
+
+  const toTop = () => {
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: calm ? "auto" : "smooth" });
+  };
+
   return (
-    <footer ref={ref} className="relative z-10 w-full mt-auto px-3 sm:px-6 lg:px-8 pt-10 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+    // Extra bottom space below lg keeps the last row clear of a bottom navbar.
+    <footer ref={ref} className="relative z-10 w-full mt-auto px-3 sm:px-6 lg:px-8 pt-6 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-5">
       <div
-        className={`oc-card mx-auto max-w-6xl transition-all duration-700 ease-out motion-reduce:transition-none ${
-          shown ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"
+        className={`oc-card mx-auto max-w-6xl transition-all duration-500 ease-out motion-reduce:transition-none ${
+          shown ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
         }`}
       >
-        <div className="px-6 sm:px-10 pt-10 pb-8">
-          <div className="grid gap-10 lg:grid-cols-12">
-            <div className="lg:col-span-4 space-y-5">
-              <Link to="/" className={`inline-flex items-center gap-2.5 rounded-xl ${FOCUS}`}>
-                <BrandLogo className="w-9 h-9 rounded-xl" />
-                <span className="text-[17px] font-bold tracking-tight text-[color:var(--ink)]">BitAttend</span>
-              </Link>
-
-              <p className="text-[14px] leading-relaxed text-[color:var(--muted)] max-w-xs">
-                Built for college schedules and the college attendance rules students actually live with.
-              </p>
-
-              <div className="space-y-2.5 pt-1">
+        <div className="p-4 sm:p-6">
+          <div className="grid gap-4 lg:grid-cols-12 lg:gap-8">
+            <div className="lg:col-span-5">
+              <div className="flex items-center justify-between gap-3 lg:justify-start">
+                <Link to="/" className={`inline-flex items-center gap-2 rounded-xl ${FOCUS}`}>
+                  <BrandLogo className="w-8 h-8 rounded-lg" />
+                  <span className="text-[16px] font-bold tracking-tight text-[color:var(--ink)]">BitAttend</span>
+                </Link>
                 <a
                   href={waLink("Hi BitAttend, I need help.")}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--ok-bg)] border border-[color:var(--ok-line)] text-[13.5px] font-semibold text-[color:var(--ok-fg)] hover:brightness-95 transition active:scale-[0.98] ${FOCUS}`}
+                  title={`Chat on WhatsApp ${WHATSAPP_DISPLAY}`}
+                  aria-label={`Chat on WhatsApp ${WHATSAPP_DISPLAY}`}
+                  className={`inline-flex shrink-0 items-center gap-1.5 h-9 px-3 rounded-xl bg-[color:var(--ok-bg)] border border-[color:var(--ok-line)] text-[12.5px] font-semibold text-[color:var(--ok-fg)] hover:brightness-95 transition active:scale-[0.98] ${FOCUS}`}
                 >
                   <WhatsAppIcon className="w-4 h-4 shrink-0" />
-                  Chat on WhatsApp
-                  <span className="text-[color:var(--ok-fg)]/75 font-normal text-[12.5px] hidden sm:inline">· {WHATSAPP_DISPLAY}</span>
+                  WhatsApp
                 </a>
-                <p className="flex items-center gap-2 text-[12px] text-[color:var(--muted)] pl-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[color:var(--ok-solid)]" aria-hidden="true" />
-                  Support replies on WhatsApp
-                </p>
               </div>
+              <p className="mt-2 max-w-sm text-[12.5px] leading-relaxed text-[color:var(--muted)]">
+                Built for college schedules and the college attendance rules students actually live with.
+              </p>
             </div>
 
-            <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-8">
-              {COLUMNS.map((col, idx) => {
-                const items = col.links.filter(showLink);
-                return (
-                  <div
-                    key={col.title}
-                    style={{ transitionDelay: shown ? `${100 + idx * 55}ms` : "0ms" }}
-                    className={`transition-all duration-700 ease-out motion-reduce:transition-none ${
-                      shown ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3"
-                    }`}
-                  >
-                    <p className="text-[11.5px] font-bold uppercase tracking-wider text-[color:var(--muted)] mb-3.5">{col.title}</p>
-                    <ul className="flex flex-col gap-2.5">
-                      {items.map((l) => (
-                        <li key={l.label}>
-                          <NavItem item={l} />
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })}
-
-              <div
-                style={{ transitionDelay: shown ? `${100 + COLUMNS.length * 55}ms` : "0ms" }}
-                className={`transition-all duration-700 ease-out motion-reduce:transition-none ${
-                  shown ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3"
-                }`}
-              >
-                <p className="text-[11.5px] font-bold uppercase tracking-wider text-[color:var(--muted)] mb-3.5">Support</p>
-                <ul className="flex flex-col gap-2.5">
-                  {supportLinks.map((l) => (
-                    <li key={l.label}>
-                      <NavItem item={l} />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
+            <nav aria-label="Footer" className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 border-t border-[color:var(--line-soft)] pt-3 lg:border-0 lg:pt-0">
+              {columns.map((col) => (
+                <div key={col.title} className={col.wide ? "col-span-2 sm:col-span-1" : undefined}>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[color:var(--ink)] mb-1">{col.title}</p>
+                  <ul className={col.wide ? "flex flex-wrap gap-x-5 sm:flex-col sm:gap-x-0" : "flex flex-col"}>
+                    {col.links.filter(showLink).map((l) => (
+                      <li key={l.label}>
+                        <NavItem item={l} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </nav>
           </div>
 
-          <div className="mt-10 pt-5 border-t border-[color:var(--line-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[13px] text-[color:var(--muted)]">
+          <div className="mt-4 pt-3 border-t border-[color:var(--line-soft)] flex items-center justify-between gap-3 text-[12px] text-[color:var(--muted)]">
             <p>© {new Date().getFullYear()} BitAttend</p>
-            <div className="flex items-center gap-4">
-              <button
-                type="button"
-                onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-                className={`group inline-flex items-center gap-1.5 text-[13px] font-medium text-[color:var(--muted)] hover:text-[color:var(--ink)] transition rounded-lg px-2 py-1 hover:bg-[color:var(--inset)] ${FOCUS}`}
-              >
-                Back to top
-                <ArrowUp className="w-3.5 h-3.5 transition-transform duration-300 group-hover:-translate-y-0.5" aria-hidden="true" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={toTop}
+              className={`group inline-flex items-center gap-1.5 h-8 px-2 font-medium hover:text-[color:var(--ink)] hover:bg-[color:var(--inset)] transition rounded-lg ${FOCUS}`}
+            >
+              Back to top
+              <ArrowUp className="w-3.5 h-3.5 transition-transform duration-300 group-hover:-translate-y-0.5" aria-hidden="true" />
+            </button>
           </div>
         </div>
       </div>

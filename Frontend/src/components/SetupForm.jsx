@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { CalendarDays, Check, ChevronDown, RotateCcw } from "lucide-react";
+import { Check, ChevronDown, RotateCcw } from "lucide-react";
 import { Alert, Button, Field, cx } from "./Ui";
 import { toDateInput } from "../api/endpoints";
 import { BRANCHES, SECTIONS, SEMESTERS, academicYearOptions, pickOption, withCurrent } from "../lib/academic";
@@ -73,9 +73,7 @@ const build = (initial) => ({
    Small pieces
 ------------------------------------------------------------------------------------------ */
 
-const labelCls = "text-[13px] font-medium text-[color:var(--body)]";
-
-const chipBase = "h-11 px-4 rounded-xl border text-[14px] font-semibold transition-colors motion-reduce:transition-none active:scale-[0.98] disabled:opacity-60";
+const chipBase = "h-10 px-2 rounded-xl border text-[13.5px] font-semibold transition-colors motion-reduce:transition-none active:scale-[0.98] disabled:opacity-60";
 const chipOn = "bg-[#4F46E5] border-[#4F46E5] text-white";
 const chipOff = "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--body)] hover:bg-[color:var(--inset)]";
 
@@ -92,27 +90,57 @@ const Choice = ({ label, value, options, onChange, disabled, hint }) => (
 );
 
 // One tap per option. Used for short lists such as the semester.
-const Chips = ({ id, label, value, options, onChange, disabled }) => (
-  <div className="min-w-0">
-    <span id={id} className={cx(labelCls, "block mb-1.5 px-1")}>{label}</span>
-    <div role="radiogroup" aria-labelledby={id} className="flex flex-wrap gap-2">
-      {options.map((o) => {
-        const on = value === o;
-        return (
-          <button
-            key={o}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            disabled={disabled}
-            onClick={() => onChange(o)}
-            className={cx("min-w-[3rem]", chipBase, FOCUS, on ? chipOn : chipOff)}
-          >
-            {o}
-          </button>
-        );
-      })}
-    </div>
+const Chips = ({ label, value, options, onChange, disabled }) => (
+  <div role="radiogroup" aria-label={label} className="grid grid-cols-4 gap-1.5">
+    {options.map((o) => {
+      const on = value === o;
+      return (
+        <button
+          key={o}
+          type="button"
+          role="radio"
+          aria-checked={on}
+          disabled={disabled}
+          onClick={() => onChange(o)}
+          className={cx("min-w-0", chipBase, FOCUS, on ? chipOn : chipOff)}
+        >
+          {o}
+        </button>
+      );
+    })}
+  </div>
+);
+
+// Collapsible row: the header always shows the current value, so nothing has to be opened just to check it.
+// Closed content is not rendered, so hidden required inputs can never block the submit.
+const Section = ({ id, title, summary, done, needs, open, onToggle, children }) => (
+  <div className={cx("rounded-xl border bg-[color:var(--surface)]", needs ? "border-amber-500/70" : "border-[color:var(--line)]")}>
+    <button
+      type="button"
+      id={`${id}-head`}
+      aria-expanded={open}
+      aria-controls={`${id}-body`}
+      onClick={() => onToggle(open ? "" : id)}
+      className={cx("flex w-full min-h-12 items-center gap-2.5 rounded-xl px-3 py-2 text-left", FOCUS)}
+    >
+      <span
+        aria-hidden="true"
+        className={cx(
+          "flex h-5 w-5 shrink-0 items-center justify-center rounded-full",
+          done ? "bg-[#4F46E5] text-white" : "border-2 border-[color:var(--line-strong)]"
+        )}
+      >
+        {done && <Check className="h-3 w-3" />}
+      </span>
+      <span className="shrink-0 text-[13.5px] font-semibold text-[color:var(--ink)]">{title}</span>
+      <span className={cx("min-w-0 flex-1 truncate text-right text-[12.5px]", needs ? "font-semibold text-amber-600" : "text-[color:var(--muted)]")}>{summary}</span>
+      <ChevronDown className={cx("h-4 w-4 shrink-0 text-[color:var(--muted)] transition-transform motion-reduce:transition-none", open && "rotate-180")} aria-hidden="true" />
+    </button>
+    {open && (
+      <div id={`${id}-body`} role="region" aria-labelledby={`${id}-head`} className="space-y-3 border-t border-[color:var(--line-soft)] p-3">
+        {children}
+      </div>
+    )}
   </div>
 );
 
@@ -135,9 +163,7 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = "Save", loading
   const [nameTouched, setNameTouched] = useState(() => Boolean(initial?.name));
   const [datesTouched, setDatesTouched] = useState(() => Boolean(initial?.startDate || initial?.endDate));
 
-  const classPrefilled = Boolean(build(initial).branch && build(initial).section);
-  const [editClass, setEditClass] = useState(false);
-  const [showMore, setShowMore] = useState(false);
+  const [open, setOpen] = useState("sem"); // only the semester starts open
 
   // A value saved earlier that is not in the list is kept, so editing an old setup never blanks it.
   const years = useMemo(() => withCurrent(academicYearOptions(), form.academicYear), [form.academicYear]);
@@ -159,6 +185,12 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = "Save", loading
       }
       return next;
     });
+
+  const pickSemester = (v) => {
+    setError("");
+    update({ semesterLabel: v });
+    if (!form.branch || !form.section) setOpen("class");
+  };
 
   const set = (k) => (e) => update({ [k]: e.target.value });
 
@@ -192,23 +224,23 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = "Save", loading
   const submit = (e) => {
     e.preventDefault();
     setError("");
-    if (!form.academicYear || !form.semesterLabel || !form.branch || !form.section) {
-      setError("Choose the academic year, semester, branch and section.");
-      return;
-    }
+    const fail = (section, message) => {
+      setOpen(section);
+      setError(message);
+    };
+    if (!form.semesterLabel) return fail("sem", "Select your semester.");
+    if (!form.branch || !form.section) return fail("class", "Choose your branch and section.");
+    if (!form.academicYear) return fail("dates", "Choose the academic year.");
     if (!form.startDate || !form.endDate || form.endDate < form.startDate) {
-      setError("End date must be on or after the start date.");
-      return;
+      return fail("dates", "Pick a start date and an end date on or after it.");
     }
     const target = Number(form.targetPercentage);
     if (form.targetPercentage === "" || !(target >= 0 && target <= 100)) {
-      setError("Target attendance must be between 0 and 100.");
-      return;
+      return fail("target", "Target attendance must be between 0 and 100.");
     }
     const name = form.name.trim() || suggested;
     if (!name) {
-      setError("Give your setup a name.");
-      return;
+      return fail("name", "Give your setup a name.");
     }
     onSubmit({
       name,
@@ -224,61 +256,45 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = "Save", loading
     });
   };
 
+  const hasSem = Boolean(form.semesterLabel);
+  const hasClass = Boolean(form.branch && form.section);
+  const hasDates = Boolean(form.academicYear && days);
+  const shortDate = (d) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  const section = (id) => ({ id, open: open === id, onToggle: setOpen });
+
   // The @container wrapper makes every layout switch follow the width of the card or dialog
   // this form sits in, so fields never overlap in a narrow popup.
   return (
-    <form onSubmit={submit} className="@container space-y-6 min-w-0">
-      <Alert type="error">{error}</Alert>
+    <form onSubmit={submit} noValidate className="@container space-y-2 min-w-0">
+      <Section {...section("sem")} title="Semester" summary={form.semesterLabel || "Select to continue"} done={hasSem} needs={!hasSem}>
+        <Chips label="Semester" value={form.semesterLabel} options={semesters} onChange={pickSemester} disabled={disabled} />
+      </Section>
 
-      {/* Class: taken from the account when we already know it */}
-      {classPrefilled && !editClass ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl bg-[color:var(--inset)] px-4 py-3 min-w-0">
-          <div className="min-w-0">
-            <p className="text-[12px] text-[color:var(--muted)]">Your class</p>
-            <p className="text-[15px] font-semibold text-[color:var(--ink)] truncate">
-              {form.branch} Section {form.section}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setEditClass(true)}
-            disabled={disabled}
-            className={cx("h-11 px-3 shrink-0 text-[13.5px] font-semibold text-indigo-600 hover:underline rounded-lg", FOCUS)}
-          >
-            Change
-          </button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 @md:grid-cols-2 gap-4 min-w-0">
+      <Section
+        {...section("class")}
+        title="Class"
+        summary={hasClass ? `${form.branch} · Section ${form.section}` : "Choose branch and section"}
+        done={hasClass}
+        needs={hasSem && !hasClass}
+      >
+        <div className="grid grid-cols-1 @xs:grid-cols-2 gap-3 min-w-0">
           <Choice label="Branch" value={form.branch} options={branches} onChange={set("branch")} disabled={disabled} />
           <Choice label="Section" value={form.section} options={sections} onChange={set("section")} disabled={disabled} />
         </div>
-      )}
+        <p className="text-[12px] text-[color:var(--muted)]">Pick the same class, semester and year as your CR to join the official schedule.</p>
+      </Section>
 
-      {/* Term */}
-      <div className="space-y-4 min-w-0">
-        <Chips id="semester-label" label="Semester" value={form.semesterLabel} options={semesters} onChange={(v) => update({ semesterLabel: v })} disabled={disabled} />
-        <div className="@md:max-w-[16rem]">
-          <Choice label="Academic year" value={form.academicYear} options={years} onChange={set("academicYear")} disabled={disabled} />
-        </div>
-      </div>
-
-      {/* Dates */}
-      <fieldset className="rounded-xl bg-[color:var(--inset)] p-4 min-w-0" disabled={disabled}>
-        <legend className="sr-only">Semester dates</legend>
-
-        <div className="flex items-center gap-3 mb-3 min-w-0">
-          <span className="w-8 h-8 shrink-0 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-            <CalendarDays className="w-4 h-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-[14px] font-semibold text-[color:var(--ink)] leading-tight">Semester dates</p>
-            <p className="text-[12.5px] text-[color:var(--muted)]">Classes are counted only between these two days.</p>
-          </div>
-        </div>
+      <Section
+        {...section("dates")}
+        title="Dates"
+        summary={hasDates ? `${shortDate(start)} – ${shortDate(end)} · ${weeks} wks` : hasSem ? "Check your dates" : "Filled in from semester"}
+        done={hasSem && hasDates}
+        needs={hasSem && !hasDates}
+      >
+        <Choice label="Academic year" value={form.academicYear} options={years} onChange={set("academicYear")} disabled={disabled} />
 
         {presets.length > 0 && (
-          <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Typical dates">
+          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Typical dates">
             {presets.map((p) => {
               const on = form.startDate === p.startDate && form.endDate === p.endDate;
               return (
@@ -287,47 +303,37 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = "Save", loading
                   type="button"
                   onClick={() => applyPreset(p)}
                   aria-pressed={on}
-                  className={cx(
-                    "inline-flex items-center gap-1.5 h-11 @md:h-9 px-3.5 rounded-full border text-[13px] font-medium transition-colors motion-reduce:transition-none active:scale-[0.98]",
-                    FOCUS,
-                    on ? chipOn : chipOff
-                  )}
+                  disabled={disabled}
+                  className={cx("min-w-0", chipBase, FOCUS, on ? chipOn : chipOff)}
                 >
-                  {on && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
-                  {p.label}
-                  <span className={cx("font-normal", on ? "text-white/80" : "text-[color:var(--muted)]")}>{p.sub}</span>
+                  {p.sub}
                 </button>
               );
             })}
           </div>
         )}
 
-        <div className="grid grid-cols-1 @sm:grid-cols-2 gap-3 @sm:gap-4 min-w-0">
+        <div className="grid grid-cols-1 @xs:grid-cols-2 gap-3 min-w-0">
           <Field label="Starts" type="date" value={form.startDate} onChange={setDate("startDate")} max={form.endDate || undefined} required disabled={disabled} />
           <Field label="Ends" type="date" value={form.endDate} onChange={setDate("endDate")} min={form.startDate || undefined} required disabled={disabled} />
         </div>
 
-        <div className="mt-3 min-h-[1.25rem] text-[13px]" aria-live="polite">
-          {dateOrderBad ? (
-            <p className="text-[#A32A42]">The end date is before the start date. Swap them or pick a later end date.</p>
-          ) : days ? (
-            <p className="text-[color:var(--body)] tabular-nums">
-              {fmtDate(form.startDate)} to {fmtDate(form.endDate)}, about <strong className="font-semibold text-[color:var(--ink)]">{weeks} weeks</strong>.
-            </p>
-          ) : (
-            <p className="text-[color:var(--muted)]">Pick the first and last day of your semester.</p>
-          )}
-        </div>
+        <p className={cx("text-[12px]", dateOrderBad ? "text-[#A32A42]" : "text-[color:var(--muted)]")} aria-live="polite">
+          {dateOrderBad
+            ? "The end date is before the start date."
+            : days
+              ? `${fmtDate(form.startDate)} to ${fmtDate(form.endDate)}.${datesTouched ? "" : " These are typical dates, so check your college calendar."}`
+              : "Pick the first and last day of your semester."}
+        </p>
+      </Section>
 
-        {!datesTouched && form.startDate && (
-          <p className="text-[12.5px] text-[color:var(--muted)] mt-1">These are typical dates for this term. Change them to match your college calendar.</p>
-        )}
-      </fieldset>
-
-      {/* Target */}
-      <div className="min-w-0">
-        <span id="target-label" className={cx(labelCls, "block mb-1.5 px-1")}>Attendance target</span>
-        <div role="radiogroup" aria-labelledby="target-label" className="flex flex-wrap items-center gap-2">
+      <Section
+        {...section("target")}
+        title="Target"
+        summary={form.targetPercentage === "" ? "Not set" : `${form.targetPercentage}% attendance`}
+        done={form.targetPercentage !== ""}
+      >
+        <div role="radiogroup" aria-label="Attendance target" className="grid grid-cols-4 gap-1.5">
           {TARGETS.map((t) => {
             const on = Number(form.targetPercentage) === t && form.targetPercentage !== "";
             return (
@@ -338,71 +344,44 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = "Save", loading
                 aria-checked={on}
                 disabled={disabled}
                 onClick={() => setForm((f) => ({ ...f, targetPercentage: String(t) }))}
-                className={cx("tabular-nums", chipBase, FOCUS, on ? chipOn : chipOff)}
+                className={cx("tabular-nums min-w-0", chipBase, FOCUS, on ? chipOn : chipOff)}
               >
                 {t}%
               </button>
             );
           })}
         </div>
-        <p className="text-[12.5px] text-[color:var(--muted)] mt-2 px-1">Most colleges ask for 75%. Use More options for another value.</p>
-      </div>
+        <div className="grid grid-cols-1 @xs:grid-cols-2 gap-3 min-w-0">
+          <Field label="Custom target %" type="number" min="0" max="100" value={form.targetPercentage} onChange={set("targetPercentage")} disabled={disabled} />
+          <Field label="Timezone" value={form.timezone} onChange={set("timezone")} disabled={disabled} />
+        </div>
+      </Section>
 
-      {/* Name */}
-      <div className="min-w-0">
-        <Field
-          label="Setup name"
-          value={form.name}
-          onChange={onName}
-          placeholder={suggested || "e.g. Sem 5 Autumn"}
-          hint={nameTouched ? undefined : suggested ? "Made from your details. It updates when you change the semester, and you can rename it." : "Choose your class and semester and we will suggest a name."}
-          required
-          disabled={disabled}
-        />
+      <Section {...section("name")} title="Name" summary={form.name || "Made from your details"} done={hasSem && Boolean(form.name.trim() || suggested)}>
+        <Field label="Setup name" value={form.name} onChange={onName} placeholder={suggested || "e.g. Sem 5 Autumn"} disabled={disabled} />
         {nameTouched && suggested && form.name.trim() !== suggested && (
           <button
             type="button"
             onClick={useSuggestedName}
-            className={cx("mt-1.5 px-1 min-h-11 text-left inline-flex items-center gap-1.5 text-[12.5px] font-medium text-indigo-600 hover:underline rounded-lg", FOCUS)}
+            className={cx("min-h-9 text-left inline-flex items-center gap-1.5 text-[12.5px] font-medium text-indigo-600 hover:underline rounded-lg", FOCUS)}
           >
             <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span className="min-w-0 break-words">Use "{suggested}"</span>
           </button>
         )}
-      </div>
-
-      <p className="text-[12.5px] text-[color:var(--muted)] px-1 -mt-2">
-        Academic year, semester, branch and section decide which official schedule you can join, so pick the same ones your CR used.
-      </p>
-
-      {/* Rarely changed */}
-      <div className="min-w-0">
-        <button
-          type="button"
-          onClick={() => setShowMore((s) => !s)}
-          aria-expanded={showMore}
-          className={cx("inline-flex items-center gap-1.5 min-h-11 text-[13.5px] font-semibold text-[color:var(--body)] hover:text-[color:var(--ink)] rounded-lg", FOCUS)}
-        >
-          More options
-          <ChevronDown className={cx("w-4 h-4 transition-transform motion-reduce:transition-none", showMore && "rotate-180")} aria-hidden="true" />
-        </button>
-        {showMore && (
-          <div className="grid grid-cols-1 @md:grid-cols-2 gap-4 mt-2 min-w-0">
-            <Field label="Target attendance %" type="number" min="0" max="100" value={form.targetPercentage} onChange={set("targetPercentage")} disabled={disabled} />
-            <Field label="Timezone" value={form.timezone} onChange={set("timezone")} hint="e.g. Asia/Kolkata" disabled={disabled} />
-          </div>
-        )}
-      </div>
+      </Section>
 
       {allowArchivePrevious && (
-        <label className="flex items-start gap-2.5 text-[13.5px] text-[color:var(--ink)]">
-          <input type="checkbox" checked={archivePrevious} onChange={(e) => setArchivePrevious(e.target.checked)} className="mt-0.5 w-4 h-4 shrink-0 accent-indigo-600" />
+        <label className="flex items-center gap-2.5 px-1 py-1 text-[12.5px] text-[color:var(--body)]">
+          <input type="checkbox" checked={archivePrevious} onChange={(e) => setArchivePrevious(e.target.checked)} className="w-4 h-4 shrink-0 accent-indigo-600" />
           <span className="min-w-0">Archive my previous active setup for this class if one exists.</span>
         </label>
       )}
 
-      <Button type="submit" loading={loading} disabled={disabled} className="w-full @sm:w-auto">
-        {submitLabel}
+      <Alert type="error">{error}</Alert>
+
+      <Button type="submit" loading={loading} disabled={disabled || !hasSem} className="w-full">
+        {hasSem ? submitLabel : "Select a semester to continue"}
       </Button>
     </form>
   );

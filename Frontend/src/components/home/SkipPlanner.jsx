@@ -461,9 +461,9 @@ export default function SkipPlanner({ att, target = 75, remaining, defaultOpen =
               {/* segmented */}
               <div className="grid grid-cols-2 rounded-[14px] bg-[color:var(--surface)] dark:bg-[rgba(255,255,255,0.05)] border border-[color:var(--line-soft)] p-0.5">
                 {[
-                  { k: "skip", l: "I skip", icon: TrendingDown },
-                  { k: "attend", l: "I attend", icon: TrendingUp },
-                ].map(({ k, l, icon: ModeIcon }) => {
+                  { k: "skip", l: "I skip" },
+                  { k: "attend", l: "I attend" },
+                ].map(({ k, l }) => {
                   const on = mode === k;
                   return (
                     <button
@@ -478,7 +478,11 @@ export default function SkipPlanner({ att, target = 75, remaining, defaultOpen =
                           : "border border-transparent text-[color:var(--muted)] hover:text-[color:var(--body)]"
                       )}
                     >
-                      <ModeIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                      {k === "skip" ? (
+                        <TrendingDown className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
                       <span>{l}</span>
                     </button>
                   );
