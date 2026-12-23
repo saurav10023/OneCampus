@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, CalendarRange, CheckCircle2, Check, ChevronDown, Link2, Unlink } from "lucide-react";
 import { officialApi, errMsg } from "../api/endpoints";
+import { partitionScheduleGroups, toggleGroupSelection } from "../lib/groups";
 import { Alert, Button, Card, EmptyState, Modal, PageSpinner, Summary, cx, Warnings } from "./Ui";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1";
@@ -152,11 +153,11 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
     setError("");
   };
 
-  const toggleGroup = (key) => {
+  const toggleGroup = (key, sections = []) => {
     // changing groups changes the outcome, so the preview and confirmation are reset
     setPreview(null);
     setConfirmed(false);
-    setGroups((g) => (g.includes(key) ? g.filter((x) => x !== key) : [...g, key]));
+    setGroups((g) => toggleGroupSelection(g, key, sections));
   };
 
   const body = () => ({ scheduleId: idOf(selected), groups });
@@ -348,31 +349,110 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
 
           {selected && (
             <Card className="p-3 sm:p-4 space-y-3">
-              {Array.isArray(selected.groups) && selected.groups.length > 0 && (
-                <div>
-                  <SectionLabel hint="Pick all that apply, or skip.">Your lab batch or elective group</SectionLabel>
-                  <div className="flex flex-wrap gap-1.5">
-                    {selected.groups.map((g, i) => (
-                      <button
-                        key={g.key || i}
-                        type="button"
-                        aria-pressed={groups.includes(g.key)}
-                        disabled={Boolean(busy)}
-                        onClick={() => toggleGroup(g.key)}
-                        className={cx(
-                          "min-h-10 @md:min-h-9 px-3.5 rounded-full text-[13px] font-medium border transition-colors motion-reduce:transition-none active:scale-[0.98]",
-                          FOCUS,
-                          groups.includes(g.key)
-                            ? "bg-[#4F46E5] border-[#4F46E5] text-white"
-                            : "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--body)] hover:bg-[color:var(--inset)]"
-                        )}
-                      >
-                        {g.label || g.key}
-                      </button>
-                    ))}
+              {Array.isArray(selected.groups) && selected.groups.length > 0 && (() => {
+                const groupSections = partitionScheduleGroups(selected.groups);
+                return (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-semibold text-[color:var(--ink)]">Your batches &amp; electives</p>
+                        <p className="text-[13px] text-[color:var(--muted)] mt-0.5">
+                          Choose the batch and electives you attend — only those classes will be added.
+                        </p>
+                      </div>
+                      {groups.length > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-[#4F46E5] px-2.5 py-0.5 text-[11.5px] font-semibold text-white shrink-0">
+                          {groups.length} selected
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {groupSections.map((sec) => {
+                        const chosenCount = sec.items.filter((it) => groups.includes(it.key)).length;
+                        return (
+                          <div
+                            key={sec.id}
+                            className="rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-2.5 sm:p-3 space-y-2"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-[13px] font-semibold text-[color:var(--ink)] leading-snug">
+                                  {sec.title}
+                                </p>
+                                <p className="text-[11.5px] text-[color:var(--muted)] leading-snug">
+                                  {sec.hint}
+                                </p>
+                              </div>
+                              <span
+                                className={cx(
+                                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold shrink-0",
+                                  chosenCount > 0
+                                    ? "bg-[#4F46E5]/10 border-[#4F46E5]/40 text-[#4F46E5]"
+                                    : "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--muted)]"
+                                )}
+                              >
+                                {chosenCount > 0 && <Check className="w-3 h-3" strokeWidth={2.75} aria-hidden="true" />}
+                                {chosenCount > 0 ? (sec.exclusive ? "Chosen" : `${chosenCount} chosen`) : sec.badge}
+                              </span>
+                            </div>
+
+                            <div className={cx("grid gap-2", sec.items.length > 1 ? "grid-cols-1 @sm:grid-cols-2" : "grid-cols-1")}>
+                              {sec.items.map((item) => {
+                                const on = groups.includes(item.key);
+                                return (
+                                  <button
+                                    key={item.key}
+                                    type="button"
+                                    aria-pressed={on}
+                                    disabled={Boolean(busy)}
+                                    onClick={() => toggleGroup(item.key, groupSections)}
+                                    className={cx(
+                                      "flex items-center justify-between gap-2.5 text-left min-h-11 px-3 py-2 rounded-xl border transition-colors motion-reduce:transition-none active:scale-[0.99]",
+                                      FOCUS,
+                                      on
+                                        ? "bg-[#4F46E5] border-[#4F46E5] text-white"
+                                        : "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--ink)] hover:bg-[color:var(--inset)]"
+                                    )}
+                                  >
+                                    <span className="min-w-0 flex-1">
+                                      <span className="block text-[13px] font-semibold leading-snug break-words">
+                                        {item.primary}
+                                      </span>
+                                      {item.detail && (
+                                        <span
+                                          className={cx(
+                                            "block text-[11.5px] leading-snug mt-0.5 break-words",
+                                            on ? "text-white/85" : "text-[color:var(--muted)]"
+                                          )}
+                                        >
+                                          {item.detail}
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span
+                                      aria-hidden="true"
+                                      className={cx(
+                                        "w-4 h-4 shrink-0 border flex items-center justify-center",
+                                        sec.exclusive ? "rounded-full" : "rounded-[4px]",
+                                        on
+                                          ? "border-white/70 bg-white/20 text-white"
+                                          : "border-[color:var(--line)] bg-[color:var(--inset)]"
+                                      )}
+                                    >
+                                      {on && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {preview && (
                 <>

@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { ArrowRight, Check, CheckCircle2, ChevronDown, ChevronUp, GraduationCap, Link2, RefreshCw, Unlink } from 'lucide-react-native';
 import { officialApi, errMsg } from '@/api/endpoints';
+import { partitionScheduleGroups, toggleGroupSelection } from '@/lib/groups';
 import { Alert, Checkbox, EmptyState, Modal, PageSpinner, Summary, Warnings } from './Ui';
 import { GroupLabel } from './FormKit';
 import { Btn, rgba, surface, tint } from './LiquidKit';
@@ -25,16 +26,42 @@ const fmt = (s) => {
 };
 const rangeText = (a, b) => (a && b ? `${fmt(a)} to ${fmt(b)}` : a ? `From ${fmt(a)}` : b ? `Until ${fmt(b)}` : '');
 
-const Chip = ({ label, selected, disabled, onPress }) => {
+const Chip = ({ label, primary, detail, exclusive, selected, disabled, halfWidth, onPress }) => {
   const { colors, dark } = useThemeTokens();
   const solid = dark ? SOLID : colors.accent;
-  const fg = !selected ? colors.body : dark ? ON_SOLID : '#FFFFFF';
+  const fg = !selected ? colors.ink : dark ? ON_SOLID : '#FFFFFF';
+  const subFg = !selected ? colors.muted : dark ? 'rgba(17,17,19,0.72)' : 'rgba(255,255,255,0.82)';
+  const checkColor = dark ? ON_SOLID : '#FFFFFF';
+  const titleText = primary || label;
+
   return (
-    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="checkbox"
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole={exclusive ? 'radio' : 'checkbox'}
       accessibilityState={{ checked: selected, disabled }}
-      style={({ pressed }) => [styles.chip, surface(colors, dark, pressed),
-        selected && { backgroundColor: solid, borderColor: solid, borderTopColor: solid }, disabled && styles.off]}>
-      <Text style={[styles.title, { color: fg }]}>{label}</Text>
+      accessibilityLabel={detail ? `${titleText}, ${detail}` : titleText}
+      style={({ pressed }) => [
+        styles.chip,
+        halfWidth && styles.chipHalf,
+        surface(colors, dark, pressed),
+        selected && { backgroundColor: solid, borderColor: solid, borderTopColor: solid },
+        disabled && styles.off,
+      ]}
+    >
+      <View style={styles.chipBody}>
+        <Text style={[styles.chipTitle, { color: fg }]}>{titleText}</Text>
+        {detail ? <Text style={[styles.chipSub, { color: subFg }]}>{detail}</Text> : null}
+      </View>
+      <View
+        style={[
+          styles.indicator,
+          { borderRadius: exclusive ? 999 : 6, borderColor: selected ? (dark ? 'rgba(17,17,19,0.35)' : 'rgba(255,255,255,0.55)') : colors.muted },
+          selected && { backgroundColor: dark ? 'rgba(17,17,19,0.14)' : 'rgba(255,255,255,0.2)' },
+        ]}
+      >
+        {selected ? <Check size={11} color={selected && dark ? ON_SOLID : checkColor} /> : null}
+      </View>
     </Pressable>
   );
 };
@@ -125,6 +152,8 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
   const [result, setResult] = useState(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [showChanges, setShowChanges] = useState(false);
+  const { width } = useWindowDimensions();
+  const wideGroups = width >= 560;
 
   const load = useCallback(async () => {
     setError('');
@@ -163,9 +192,9 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
     setResult(null);
     setError('');
   };
-  const toggleGroup = (key) => {
+  const toggleGroup = (key, sections = []) => {
     resetPreview();
-    setGroups((g) => (g.includes(key) ? g.filter((x) => x !== key) : [...g, key]));
+    setGroups((g) => toggleGroupSelection(g, key, sections));
   };
   const body = () => ({ scheduleId: idOf(selected), groups });
 
@@ -226,18 +255,83 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
 
   const details = (s) => (
     <View style={[styles.details, { borderTopColor: dark ? LINE : colors.line }]}>
-      {s.groups?.length > 0 && (
-        <>
-          <GroupLabel>Your lab batch or elective group</GroupLabel>
-          <Text style={[styles.meta, muted]}>Select all that apply, or skip.</Text>
-          <View style={styles.wrap}>
-            {s.groups.map((g, i) => (
-              <Chip key={g.key || i} label={g.label || g.key} selected={groups.includes(g.key)}
-                disabled={Boolean(busy)} onPress={() => toggleGroup(g.key)} />
-            ))}
+      {s.groups?.length > 0 && (() => {
+        const groupSections = partitionScheduleGroups(s.groups);
+        return (
+          <View style={styles.groupSections}>
+            <View style={styles.sectionHeaderTop}>
+              <View style={styles.flex}>
+                <GroupLabel>Your batches &amp; electives</GroupLabel>
+                <Text style={[styles.meta, muted]}>
+                  Choose the batch and electives you attend — only those classes will be added.
+                </Text>
+              </View>
+              {groups.length > 0 && (
+                <View style={[styles.countPill, { backgroundColor: dark ? SOLID : colors.accent }]}>
+                  <Text style={[styles.badgeText, { color: dark ? ON_SOLID : '#FFFFFF' }]}>
+                    {groups.length} selected
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {groupSections.map((sec) => {
+              const chosenCount = sec.items.filter((it) => groups.includes(it.key)).length;
+              const useTwoCols = wideGroups && sec.items.length > 1;
+              return (
+                <View
+                  key={sec.id}
+                  style={[
+                    styles.groupSection,
+                    tint(colors, dark),
+                    { borderColor: dark ? LINE : colors.line },
+                  ]}
+                >
+                  <View style={styles.sectionHead}>
+                    <View style={styles.flex}>
+                      <Text style={[styles.sectionTitle, ink]}>{sec.title}</Text>
+                      <Text style={[styles.sectionHint, muted]}>{sec.hint}</Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.sectionBadge,
+                        {
+                          backgroundColor: chosenCount > 0 ? rgba(dark ? SOLID : colors.accent, 0.14) : 'transparent',
+                          borderColor: chosenCount > 0 ? (dark ? SOLID : colors.accent) : (dark ? LINE : colors.line),
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.badgeText,
+                          { color: chosenCount > 0 ? (dark ? SOLID : colors.accent) : colors.muted },
+                        ]}
+                      >
+                        {chosenCount > 0 ? (sec.exclusive ? 'Chosen' : `${chosenCount} chosen`) : sec.badge}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.wrap}>
+                    {sec.items.map((item) => (
+                      <Chip
+                        key={item.key}
+                        primary={item.primary}
+                        detail={item.detail}
+                        exclusive={sec.exclusive}
+                        halfWidth={useTwoCols}
+                        selected={groups.includes(item.key)}
+                        disabled={Boolean(busy)}
+                        onPress={() => toggleGroup(item.key, groupSections)}
+                      />
+                    ))}
+                  </View>
+                </View>
+              );
+            })}
           </View>
-        </>
-      )}
+        );
+      })()}
 
       {preview ? (
         <>
@@ -368,7 +462,21 @@ const styles = StyleSheet.create({
   strike: { textDecorationLine: 'line-through' },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   details: { borderTopWidth: StyleSheet.hairlineWidth, padding: 14, gap: 10 },
-  chip: { minHeight: 40, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  groupSections: { gap: 10 },
+  sectionHeaderTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
+  countPill: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
+  groupSection: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, padding: 11, gap: 8 },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  sectionTitle: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
+  sectionHint: { fontSize: 11.5, lineHeight: 16 },
+  sectionBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, borderWidth: 1 },
+  badgeText: { fontSize: 11, fontWeight: '700' },
+  chip: { width: '100%', minHeight: 46, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  chipHalf: { width: '48.8%', flexGrow: 1 },
+  chipBody: { flex: 1, minWidth: 0 },
+  chipTitle: { fontSize: 13.5, fontWeight: '700', lineHeight: 18 },
+  chipSub: { fontSize: 11.5, lineHeight: 16, marginTop: 1 },
+  indicator: { width: 18, height: 18, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   primary: { minHeight: 48, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   off: { opacity: 0.45 },
 });
