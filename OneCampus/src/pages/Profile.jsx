@@ -207,7 +207,7 @@ const Req = ({ ok, label }) => {
 };
 
 
-const BRANCHES = ['CSE', 'AIML', 'IT', 'ECE', 'EEE', 'ME', 'CE'];
+const BRANCHES = ['CSE', 'AIML', 'IT', 'ECE', 'EEE', 'ME', 'CE', 'CHE'];
 const SECTIONS = ['A', 'B', 'C', 'D'];
 
 // Text fields only. Branch and section are chip pickers below.

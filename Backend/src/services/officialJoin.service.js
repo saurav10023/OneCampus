@@ -8,6 +8,7 @@ import RecurringRule from '../models/TimeTable/recurringRule.model.js';
 import CalendarEvent from '../models/Calendar/calendarEvent.model.js';
 import Occurrence from '../models/Schedule/occurrence.model.js';
 import OccurrenceStatus from '../models/Attendance/occurrenceStatus.model.js';
+import ExtraClassAdjustment from '../models/Attendance/extraClassAdjustment.model.js';
 import SetupOfficialUpdate from '../models/Official/setupOfficialUpdate.model.js';
 import ApiError from '../utils/ApiError.js';
 import { normalizeScopePart, buildScopeKey } from '../utils/scopeKey.js';
@@ -903,15 +904,19 @@ const buildGroupChangePlan = async ({ setup, input }) => {
     setupEnd: dates.endDate,
   });
 
-  // 3. Subjects left with zero classes after dropping rules (and not needed by added rules) are removed
+  // 3. Subjects left with zero classes after dropping rules (and not needed by added rules) are removed.
+  //    Shared subjects whose prior rules were ALL replaced (e.g. lab_b1 -> lab_b2 for DSPL) keep the
+  //    Subject record, but clear stale ExtraClassAdjustment counters tied only to the dropped group.
   const subjectsToDrop = [];
+  const subjectsToResetAdjustment = [];
   for (const subj of studentSubjects) {
     const subId = String(subj._id);
     const rulesOnSub = studentRules.filter((r) => String(r.subjectId) === subId);
     const droppedHere = rulesOnSub.filter((r) => droppedRuleIdSet.has(String(r._id)));
     const remainingHere = rulesOnSub.filter((r) => !droppedRuleIdSet.has(String(r._id)));
-    if (droppedHere.length > 0 && remainingHere.length === 0 && !neededSubjectKeys.has(subj.officialKey)) {
-      subjectsToDrop.push(subj);
+    if (droppedHere.length > 0 && remainingHere.length === 0) {
+      if (!neededSubjectKeys.has(subj.officialKey)) subjectsToDrop.push(subj);
+      else subjectsToResetAdjustment.push(subj);
     }
   }
 
@@ -934,6 +939,7 @@ const buildGroupChangePlan = async ({ setup, input }) => {
     officialByKey,
     rulesToDrop,
     subjectsToDrop,
+    subjectsToResetAdjustment,
     reusedSubjects,
     mapping,
     rulePlan,
@@ -1025,7 +1031,19 @@ const previewChangeGroups = async ({ setup, input }) => {
 
 const changeGroups = async ({ setup, input }) => {
   const plan = await buildGroupChangePlan({ setup, input });
-  const { schedule, dates, nextGroups, changed, officialByKey, rulesToDrop, subjectsToDrop, mapping, rulePlan } = plan;
+  const {
+    schedule,
+    dates,
+    nextGroups,
+    changed,
+    officialByKey,
+    rulesToDrop,
+    subjectsToDrop,
+    subjectsToResetAdjustment,
+    reusedSubjects,
+    mapping,
+    rulePlan,
+  } = plan;
   const setupId = setup._id;
   const userId = setup.ownerId;
 
@@ -1039,6 +1057,14 @@ const changeGroups = async ({ setup, input }) => {
       summary: { subjectsAdded: 0, subjectsRemoved: 0, classesAdded: 0, classesRemoved: 0, recordedAttendanceDeleted: 0, newClasses: 0, cancellations: 0 },
       matchSubjects: [],
     };
+  }
+
+  // Ensure any reused official subject (e.g. shared DSPL/FOC) is active and attached before adding new rules
+  if (reusedSubjects.length) {
+    await Subject.updateMany(
+      { _id: { $in: reusedSubjects.map((s) => s._id) }, setupId },
+      { $set: { isActive: true, officialDetached: false } }
+    );
   }
 
   // 1. Add / link new group subjects & rules first so shared subjects stay intact
@@ -1065,8 +1091,24 @@ const changeGroups = async ({ setup, input }) => {
   }
 
   // 3. Remove orphaned subjects of dropped groups completely ("as if never selected")
-  for (const subj of subjectsToDrop) {
-    await purgeSubjectData(setupId, subj._id);
+  if (subjectsToDrop.length) {
+    const droppedScheduleSubIds = subjectsToDrop
+      .map((s) => (s.officialKey ? officialByKey.get(s.officialKey)?._id : null))
+      .filter(Boolean);
+    for (const subj of subjectsToDrop) {
+      await purgeSubjectData(setupId, subj._id);
+    }
+    if (droppedScheduleSubIds.length) {
+      await SetupOfficialUpdate.deleteMany({ setupId, targetKind: 'subject', targetId: { $in: droppedScheduleSubIds } });
+    }
+  }
+
+  // Clear stale ExtraClassAdjustment counters on subjects whose prior rules were 100% replaced
+  if (subjectsToResetAdjustment.length) {
+    await ExtraClassAdjustment.deleteMany({
+      setupId,
+      subjectId: { $in: subjectsToResetAdjustment.map((s) => s._id) },
+    });
   }
 
   // 4. Apply official holidays and active group-scoped cancellations to the newly created occurrences
@@ -1090,9 +1132,22 @@ const changeGroups = async ({ setup, input }) => {
     }
   }
 
-  // 5. Persist new group selection last so a failed mid-run can be retried cleanly
+  // 5. Persist new group selection last (and clear stale opt-outs for newly added rules/subjects)
   const fresh = await Setup.findById(setupId);
-  fresh.set({ officialGroups: nextGroups });
+  const reactivatedIds = new Set([
+    ...rulePlan.add.map((a) => String(a.rule._id)),
+    ...rulePlan.link.map((l) => String(l.rule._id)),
+    ...[...mapping.adds, ...mapping.links]
+      .map((x) => officialByKey.get(x.key)?._id)
+      .filter(Boolean)
+      .map((id) => String(id)),
+    ...reusedSubjects
+      .map((s) => (s.officialKey ? officialByKey.get(s.officialKey)?._id : null))
+      .filter(Boolean)
+      .map((id) => String(id)),
+  ]);
+  const nextOptOuts = (fresh.officialOptOuts ?? []).filter((o) => !reactivatedIds.has(String(o.id)));
+  fresh.set({ officialGroups: nextGroups, officialOptOuts: nextOptOuts });
   await fresh.save();
 
   // 6. Build the list of newly touched subjects so the client can prompt Match Attendance inline

@@ -472,6 +472,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
 
   const openChangeGroups = () => {
     setError("");
+    setResult(null);
     setChangeGroups(Array.isArray(status?.groups) ? [...status.groups] : []);
     setChangePreview(null);
     setChangeConfirmed(false);
@@ -603,7 +604,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
               </div>
               {!readOnly && (
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {availableScheduleGroups.length > 0 && !changeOpen && (
+                  {availableScheduleGroups.length > 0 && !changeOpen && !changeResult && (
                     <Button variant="glass" size="sm" onClick={openChangeGroups} disabled={Boolean(busy)}>
                       <SlidersHorizontal className="w-4 h-4" />
                       Change batches / electives
@@ -747,6 +748,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
 
                 {Array.isArray(changeResult.matchSubjects) && changeResult.matchSubjects.length > 0 ? (
                   <MatchSubjectsPanel
+                    key={(changeResult.setup?.officialGroups || []).join(",") || "match"}
                     setupId={setupId}
                     subjects={changeResult.matchSubjects}
                     readOnly={readOnly}

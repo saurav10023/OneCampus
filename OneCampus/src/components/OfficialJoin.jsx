@@ -469,6 +469,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
 
   const openChangeGroups = () => {
     setError('');
+    setResult(null);
     setChangeGroups(Array.isArray(status?.groups) ? [...status.groups] : []);
     setChangePreview(null);
     setChangeConfirmed(false);
@@ -715,6 +716,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
                 />
                 {Array.isArray(changeResult.matchSubjects) && changeResult.matchSubjects.length > 0 ? (
                   <MatchSubjectsPanel
+                    key={(changeResult.setup?.officialGroups || []).join(',') || 'match'}
                     setupId={setupId}
                     subjects={changeResult.matchSubjects}
                     readOnly={readOnly}
@@ -727,7 +729,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
             )}
 
             {result && onJoined && <Primary label="Continue" onPress={() => onJoined(result)} />}
-            {linked && !readOnly && !changeOpen && (
+            {linked && !readOnly && !changeOpen && !changeResult && (
               <View style={styles.actionRow}>
                 {availableScheduleGroups.length > 0 && (
                   <Btn icon={SlidersHorizontal} label="Change groups" onPress={openChangeGroups} disabled={Boolean(busy)} style={styles.actionFlex} />

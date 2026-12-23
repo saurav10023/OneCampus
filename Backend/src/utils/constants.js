@@ -17,7 +17,7 @@ export const DEFAULT_COLLEGE = "BIT Mesra, Ranchi";
 // TEMPORARY. Branch and section lists now live in CollegeAcademicConfig (Spec §4.1),
 // created by scripts/seedCollege.js. Keep these only until Section 3 of the lifecycle is done,
 // then delete them and remove every import of them.
-export const BRANCHES = ["CSE", "AIML", "IT", "ECE", "EEE", "ME", "CE"];
+export const BRANCHES = ["CSE", "AIML", "IT", "ECE", "EEE", "ME", "CE", "CHE"];
 export const SECTIONS = ["A", "B", "C", "D"];
 
 // Soft-deleted accounts can be restored by logging in within this many days.

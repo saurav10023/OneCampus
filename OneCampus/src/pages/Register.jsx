@@ -180,7 +180,7 @@ const strengthOf = (pw) => {
 };
 
 const COLLEGES = ['BIT Mesra, Ranchi'];
-const BRANCHES = ['CSE', 'AIML', 'IT', 'ECE', 'EEE', 'ME', 'CE'];
+const BRANCHES = ['CSE', 'AIML', 'IT', 'ECE', 'EEE', 'ME', 'CE', 'CHE'];
 const SECTIONS = ['A', 'B', 'C', 'D'];
 
 const STEPS = [
