@@ -162,6 +162,12 @@ export const officialApi = {
     invalidateSetupCache(id);
     return res;
   },
+  previewChangeGroups: async (id, body) => pick(unwrap(await API.post(`${O(id)}/change-groups-preview`, body)), "preview"),
+  changeGroups: async (id, body) => {
+    const res = unwrap(await API.post(`${O(id)}/change-groups`, { confirm: true, ...body }));
+    invalidateSetupCache(id);
+    return res;
+  },
   leave: async (id, body = {}) => {
     const res = unwrap(await API.post(`${O(id)}/leave`, { confirm: true, ...body }));
     invalidateSetupCache(id);

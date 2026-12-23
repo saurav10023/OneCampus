@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { validateJoinPreviewBody, validateJoinBody, validateLeaveBody } from '../validators/officialJoin.validator.js';
+import {
+  validateJoinPreviewBody,
+  validateJoinBody,
+  validateLeaveBody,
+  validateChangeGroupsPreviewBody,
+  validateChangeGroupsBody,
+} from '../validators/officialJoin.validator.js';
 
 let n = 0;
 const test = (name, fn) => { fn(); n += 1; console.log('ok', n, name); };
@@ -40,5 +46,18 @@ test('leave: confirm must be exactly true', () => {
   assert.equal(run(validateLeaveBody, {}).status, 400);
   assert.equal(run(validateLeaveBody, { confirm: 1 }).status, 400);
   assert.deepEqual(run(validateLeaveBody, { confirm: true, x: 1 }).out, { confirm: true });
+});
+test('change-groups-preview: requires groups list and normalizes keys', () => {
+  assert.equal(run(validateChangeGroupsPreviewBody, {}).status, 400);
+  assert.equal(run(validateChangeGroupsPreviewBody, { groups: 'b1' }).status, 400);
+  const r = run(validateChangeGroupsPreviewBody, { groups: [' Lab_B1 ', 'lab_b1', 'PE2_IP'], junk: 9 });
+  assert.ok(r.ok);
+  assert.deepEqual(r.out.groups, ['lab_b1', 'pe2_ip']);
+  assert.equal(r.out.junk, undefined);
+});
+test('change-groups: confirm must be exactly true', () => {
+  assert.equal(run(validateChangeGroupsBody, { groups: ['lab_b1'] }).status, 400);
+  assert.equal(run(validateChangeGroupsBody, { groups: ['lab_b1'], confirm: 'true' }).status, 400);
+  assert.ok(run(validateChangeGroupsBody, { groups: ['lab_b1'], confirm: true }).ok);
 });
 console.log(`\nall ${n} passed`);

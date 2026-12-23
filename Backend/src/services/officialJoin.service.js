@@ -6,6 +6,7 @@ import Setup from '../models/TimeTable/setup.model.js';
 import Subject, { toNameKey } from '../models/TimeTable/subject.model.js';
 import RecurringRule from '../models/TimeTable/recurringRule.model.js';
 import CalendarEvent from '../models/Calendar/calendarEvent.model.js';
+import Occurrence from '../models/Schedule/occurrence.model.js';
 import OccurrenceStatus from '../models/Attendance/occurrenceStatus.model.js';
 import SetupOfficialUpdate from '../models/Official/setupOfficialUpdate.model.js';
 import ApiError from '../utils/ApiError.js';
@@ -19,9 +20,13 @@ import {
   planRuleJoin,
   itemAppliesToStudent,
   buildCancelFilter,
+  clampRuleRange,
 } from '../utils/officialJoinRules.js';
 import { generateOccurrences, getOccurrenceIdsInRange, reconcileRangeStatuses } from './occurrence.service.js';
 import { applyCancellation, planCancellation } from './cancellation.service.js';
+import { getRuleDeleteImpact, deleteRuleWithChildren } from './recurringRule.service.js';
+import { purgeSubjectData } from './subject.service.js';
+import { getAttendance } from './attendance.service.js';
 import {
   ATTENDANCE_STATUS,
   CAUSE_TYPE,
@@ -536,32 +541,16 @@ const ensureOfficialEvent = async ({ setup, item }) => {
   }
 };
 
-const executeJoin = async ({ setup, plan }) => {
-  const { schedule, chosenGroups, dates, mapping, rulePlan, officialByKey } = plan;
-  const setupId = setup._id;
-  const userId = setup.ownerId;
-  const changed = datesChange(setup, dates); // setup still holds the OLD dates until step 4
-  const summary = {
-    subjectsLinked: 0,
-    subjectsAdded: 0,
-    classesLinked: 0,
-    classesAdded: 0,
-    newClasses: 0,
-    events: 0,
-    cancellations: 0,
-    datesChanged: changed,
-    classesLeftOut: 0,
-    classesRestored: 0,
-  };
+const materializeSubjectsAndRules = async ({ setupId, dates, officialByKey, mapping, rulePlan, beforeRules = null }) => {
+  const counts = { subjectsLinked: 0, subjectsAdded: 0, classesLinked: 0, classesAdded: 0, newClasses: 0 };
 
-  // 1. Subjects. Adds are upserts on (setup, officialKey), so a retry never duplicates one.
   for (const link of mapping.links) {
     const o = officialByKey.get(link.key);
     await Subject.updateOne(
       { _id: link.studentSubjectId, setupId },
       { $set: { origin: ORIGIN.OFFICIAL, officialKey: o.key, officialRevisionSeen: o.revision, officialDetached: false } }
     );
-    summary.subjectsLinked += 1;
+    counts.subjectsLinked += 1;
   }
   for (const add of mapping.adds) {
     const o = officialByKey.get(add.key);
@@ -581,22 +570,24 @@ const executeJoin = async ({ setup, plan }) => {
       },
       { upsert: true }
     );
-    summary.subjectsAdded += 1;
+    counts.subjectsAdded += 1;
   }
-  const subjectRows = await Subject.find({ setupId, officialKey: { $in: [...officialByKey.keys()] } }).select('officialKey').lean();
+
+  const subjectRows = await Subject.find({ setupId, officialKey: { $in: [...officialByKey.keys()] } })
+    .select('officialKey')
+    .lean();
   const subjectIdByKey = new Map(subjectRows.map((s) => [s.officialKey, String(s._id)]));
 
-  // 1b. Own classes follow the new dates BEFORE official classes are added, so those are never touched by it
-  if (changed) await alignRuleRanges(setupId, setup, dates);
+  if (beforeRules) await beforeRules();
 
-  // 2. Classes: link the ones the student already has, add the rest, then create their classes
   for (const { rule, studentRule } of rulePlan.link) {
     await RecurringRule.updateOne(
       { _id: studentRule._id, setupId },
       { $set: { origin: ORIGIN.OFFICIAL, officialRuleId: rule._id, officialRevisionSeen: rule.revision, detachedFromOfficial: false } }
     );
-    summary.classesLinked += 1;
+    counts.classesLinked += 1;
   }
+
   const created = [];
   for (const { rule, range } of rulePlan.add) {
     const doc = await RecurringRule.findOneAndUpdate(
@@ -624,13 +615,85 @@ const executeJoin = async ({ setup, plan }) => {
       { upsert: true, new: true, setDefaultsOnInsert: true }
     ).lean();
     created.push(doc);
-    summary.classesAdded += 1;
+    counts.classesAdded += 1;
   }
 
-  // Occurrences for the official classes created above, over the dates the setup will have
   if (created.length) {
-    summary.newClasses = await generateOccurrences(setupId, dates.startDate, dates.endDate, { rules: created });
+    counts.newClasses = await generateOccurrences(setupId, dates.startDate, dates.endDate, { rules: created });
   }
+
+  return { ...counts, created, subjectIdByKey };
+};
+
+const applyOfficialCancellations = async ({
+  setup,
+  userId,
+  dates,
+  eventItems,
+  cancelItems,
+  subjectIdByKey,
+  occurrenceIds = null,
+}) => {
+  let events = 0;
+  let cancellations = 0;
+  const setupId = setup._id;
+
+  for (const item of eventItems) {
+    const event = await ensureOfficialEvent({ setup, item });
+    events += 1;
+    if (event.affectsClasses) {
+      const range = clipToSetup(dates, event.startDate, event.endDate);
+      if (range.from <= range.to) {
+        const filter = occurrenceIds ? { ...range, occurrenceIds } : range;
+        const r = await applyCancellation({ setupId, userId, filter, cause: { type: CAUSE_TYPE.CALENDAR_EVENT, id: event._id } });
+        cancellations += r.cancelled;
+      }
+    }
+  }
+  for (const item of cancelItems) {
+    const base = buildCancelFilter(item, subjectIdByKey);
+    if (!base) continue;
+    const filter = occurrenceIds ? { ...base, occurrenceIds } : base;
+    const type = item.kind === 'mass_bunk' ? CAUSE_TYPE.MASS_BUNK : CAUSE_TYPE.CLASS_CANCEL;
+    const r = await applyCancellation({ setupId, userId, filter, cause: { type, id: item._id } });
+    cancellations += r.cancelled;
+  }
+  return { events, cancellations };
+};
+
+const executeJoin = async ({ setup, plan }) => {
+  const { schedule, chosenGroups, dates, mapping, rulePlan, officialByKey } = plan;
+  const setupId = setup._id;
+  const userId = setup.ownerId;
+  const changed = datesChange(setup, dates); // setup still holds the OLD dates until step 4
+  const summary = {
+    subjectsLinked: 0,
+    subjectsAdded: 0,
+    classesLinked: 0,
+    classesAdded: 0,
+    newClasses: 0,
+    events: 0,
+    cancellations: 0,
+    datesChanged: changed,
+    classesLeftOut: 0,
+    classesRestored: 0,
+  };
+
+  // 1-2. Subjects, own-class range alignment, official rules, and occurrences.
+  const materialized = await materializeSubjectsAndRules({
+    setupId,
+    dates,
+    officialByKey,
+    mapping,
+    rulePlan,
+    beforeRules: changed ? () => alignRuleRanges(setupId, setup, dates) : null,
+  });
+  summary.subjectsLinked = materialized.subjectsLinked;
+  summary.subjectsAdded = materialized.subjectsAdded;
+  summary.classesLinked = materialized.classesLinked;
+  summary.classesAdded = materialized.classesAdded;
+  summary.newClasses = materialized.newClasses;
+
   // Dates moved: statuses and new days for the student's other classes
   if (changed) {
     const r = await applyDateChange({ setup, dates });
@@ -640,24 +703,16 @@ const executeJoin = async ({ setup, plan }) => {
   }
 
   // 3. Calendar items. Official cancellations apply to every class, marked or not (no skipMarked).
-  for (const item of plan.eventItems) {
-    const event = await ensureOfficialEvent({ setup, item });
-    summary.events += 1;
-    if (event.affectsClasses) {
-      const range = clipToSetup(dates, event.startDate, event.endDate);
-      if (range.from <= range.to) {
-        const r = await applyCancellation({ setupId, userId, filter: range, cause: { type: CAUSE_TYPE.CALENDAR_EVENT, id: event._id } });
-        summary.cancellations += r.cancelled;
-      }
-    }
-  }
-  for (const item of plan.cancelItems) {
-    const filter = buildCancelFilter(item, subjectIdByKey);
-    if (!filter) continue;
-    const type = item.kind === 'mass_bunk' ? CAUSE_TYPE.MASS_BUNK : CAUSE_TYPE.CLASS_CANCEL;
-    const r = await applyCancellation({ setupId, userId, filter, cause: { type, id: item._id } });
-    summary.cancellations += r.cancelled;
-  }
+  const applied = await applyOfficialCancellations({
+    setup,
+    userId,
+    dates,
+    eventItems: plan.eventItems,
+    cancelItems: plan.cancelItems,
+    subjectIdByKey: materialized.subjectIdByKey,
+  });
+  summary.events = applied.events;
+  summary.cancellations = applied.cancellations;
 
   // 4. The link, last. Scope, dates, link and groups are saved together, in one write.
   const fresh = await Setup.findById(setupId);
@@ -710,6 +765,380 @@ const joinSchedule = async ({ setup, input }) => {
       officialGroups: joined.officialGroups,
     },
     summary,
+  };
+};
+
+// ---------- Change groups (after joining) ----------
+
+const rulesTimeOverlap = (aStart, aEnd, bStart, bEnd) => aStart < bEnd && bStart < aEnd;
+const dateRangesOverlap = (aFrom, aTo, bFrom, bTo) => (!aTo || !bFrom || aFrom <= bTo) && (!bTo || !aFrom || bFrom <= aTo);
+
+const buildGroupChangePlan = async ({ setup, input }) => {
+  assertSetupOpen(setup);
+  if (!setup.officialScheduleId) {
+    throw new ApiError(409, 'This setup is not following an official schedule');
+  }
+  const schedule = await OfficialSchedule.findById(setup.officialScheduleId).lean();
+  if (!schedule || schedule.status !== SCHEDULE_STATUS.PUBLISHED) {
+    throw new ApiError(409, 'The official schedule is no longer active');
+  }
+
+  const nextGroups = input.groups ?? [];
+  const knownGroups = new Set((schedule.groups ?? []).map((g) => g.key));
+  const unknown = nextGroups.filter((g) => !knownGroups.has(g));
+  if (unknown.length) {
+    throw new ApiError(400, 'Some groups are not defined in this schedule', unknown.map((g) => `Unknown group: ${g}`));
+  }
+
+  const oldGroups = setup.officialGroups ?? [];
+  const oldSet = new Set(oldGroups);
+  const nextSet = new Set(nextGroups);
+  const droppedGroups = oldGroups.filter((g) => !nextSet.has(g));
+  const addedGroups = nextGroups.filter((g) => !oldSet.has(g));
+  const changed = droppedGroups.length > 0 || addedGroups.length > 0;
+
+  const dates = { startDate: setup.startDate, endDate: setup.endDate };
+  const active = { scheduleId: schedule._id, status: ITEM_STATUS.ACTIVE };
+  const [officialSubjects, officialRules, officialItems, studentSubjects, studentRules] = await Promise.all([
+    ScheduleSubject.find(active).lean(),
+    ScheduleRule.find(active).lean(),
+    ScheduleItem.find(active).lean(),
+    Subject.find({ setupId: setup._id }).select('name nameKey code origin officialKey isActive').lean(),
+    RecurringRule.find({ setupId: setup._id }).lean(),
+  ]);
+
+  const officialByKey = new Map(officialSubjects.map((s) => [s.key, s]));
+  const officialRulesById = new Map(officialRules.map((r) => [String(r._id), r]));
+
+  // Look up any official rules the student still holds even if the CR later withdrew them
+  const extraOfficialIds = studentRules
+    .filter((sr) => sr.officialRuleId && !officialRulesById.has(String(sr.officialRuleId)))
+    .map((sr) => sr.officialRuleId);
+  if (extraOfficialIds.length) {
+    const extra = await ScheduleRule.find({ _id: { $in: extraOfficialIds } }).select('group subjectKey').lean();
+    for (const r of extra) officialRulesById.set(String(r._id), r);
+  }
+
+  // 1. Rules to remove completely: official, non-detached rules whose group is no longer picked
+  const rulesToDrop = [];
+  const droppedRuleIdSet = new Set();
+  for (const sr of studentRules) {
+    if (sr.origin !== ORIGIN.OFFICIAL || sr.detachedFromOfficial) continue;
+    const offRule = sr.officialRuleId ? officialRulesById.get(String(sr.officialRuleId)) : null;
+    const groupKey = offRule?.group ?? sr.group ?? null;
+    if (groupKey && !nextSet.has(groupKey)) {
+      rulesToDrop.push({ studentRule: sr, groupKey });
+      droppedRuleIdSet.add(String(sr._id));
+    }
+  }
+
+  // 2. Rules to add: active official rules belonging to picked groups that the student does not already have
+  const activeStudentOfficialIds = new Set(
+    studentRules
+      .filter((sr) => !droppedRuleIdSet.has(String(sr._id)) && sr.officialRuleId)
+      .map((sr) => String(sr.officialRuleId))
+  );
+  const candidateAddRules = officialRules.filter(
+    (r) => r.group && nextSet.has(r.group) && !activeStudentOfficialIds.has(String(r._id))
+  );
+  const neededSubjectKeys = new Set(
+    candidateAddRules
+      .filter((r) => officialByKey.has(r.subjectKey) && clampRuleRange(r, dates.startDate, dates.endDate))
+      .map((r) => r.subjectKey)
+  );
+
+  // Reuse already-linked official subjects in this setup; resolve mapping only for missing ones
+  const studentByOfficialKey = new Map(studentSubjects.filter((s) => s.officialKey).map((s) => [s.officialKey, s]));
+  const reusedSubjects = [];
+  const unlinkedOfficialSubjects = [];
+  for (const key of neededSubjectKeys) {
+    const existing = studentByOfficialKey.get(key);
+    if (existing) reusedSubjects.push(existing);
+    else unlinkedOfficialSubjects.push(officialByKey.get(key));
+  }
+
+  const eligible = studentSubjects.filter((s) => !s.officialKey && s.isActive !== false);
+  const mapping = resolveSubjectMapping({
+    officialSubjects: unlinkedOfficialSubjects.map((s) => ({ key: s.key, name: s.name, code: s.code })),
+    eligibleStudent: eligible.map((s) => ({ id: s._id, name: s.name, code: s.code })),
+    allStudent: studentSubjects.map((s) => ({ id: s._id })),
+    explicit: input.subjectMap ?? [],
+  });
+  if (mapping.errors.length) throw new ApiError(400, 'The subject choices are not valid', mapping.errors);
+
+  // Ensure brand-new subjects don't collide with existing names/codes
+  const namesTaken = new Map(studentSubjects.map((s) => [s.nameKey, s]));
+  const codesTaken = new Map(studentSubjects.filter((s) => s.code).map((s) => [s.code, s]));
+  const conflicts = [];
+  for (const add of mapping.adds) {
+    const official = officialByKey.get(add.key);
+    const byName = namesTaken.get(toNameKey(official.name));
+    const byCode = official.code ? codesTaken.get(official.code) : null;
+    if (byName || byCode) {
+      conflicts.push(`"${official.name}" uses the same ${byName ? 'name' : 'code'} as your subject "${(byName ?? byCode).name}".`);
+    }
+  }
+  if (conflicts.length) throw new ApiError(409, 'Some official subjects clash with your own', conflicts);
+
+  const subjectLinks = new Map([
+    ...reusedSubjects.map((s) => [s.officialKey, String(s._id)]),
+    ...mapping.links.map((l) => [l.key, l.studentSubjectId]),
+  ]);
+
+  const remainingRules = studentRules.filter((r) => !droppedRuleIdSet.has(String(r._id)));
+  const studentRulesBySubject = new Map();
+  for (const r of remainingRules) {
+    const key = String(r.subjectId);
+    if (!studentRulesBySubject.has(key)) studentRulesBySubject.set(key, []);
+    studentRulesBySubject.get(key).push(r);
+  }
+
+  const rulePlan = planRuleJoin({
+    officialRules: candidateAddRules,
+    knownSubjectKeys: new Set(officialByKey.keys()),
+    subjectLinks,
+    studentRulesBySubject,
+    chosenGroups: nextGroups,
+    setupStart: dates.startDate,
+    setupEnd: dates.endDate,
+  });
+
+  // 3. Subjects left with zero classes after dropping rules (and not needed by added rules) are removed
+  const subjectsToDrop = [];
+  for (const subj of studentSubjects) {
+    const subId = String(subj._id);
+    const rulesOnSub = studentRules.filter((r) => String(r.subjectId) === subId);
+    const droppedHere = rulesOnSub.filter((r) => droppedRuleIdSet.has(String(r._id)));
+    const remainingHere = rulesOnSub.filter((r) => !droppedRuleIdSet.has(String(r._id)));
+    if (droppedHere.length > 0 && remainingHere.length === 0 && !neededSubjectKeys.has(subj.officialKey)) {
+      subjectsToDrop.push(subj);
+    }
+  }
+
+  const eventItems = [];
+  const cancelItems = [];
+  for (const item of officialItems) {
+    if (!itemAppliesToStudent(item, nextGroups)) continue;
+    if (EVENT_KINDS.has(item.kind)) eventItems.push(item);
+    else if (CANCEL_KINDS.has(item.kind)) cancelItems.push(item);
+  }
+
+  return {
+    schedule,
+    dates,
+    oldGroups,
+    nextGroups,
+    droppedGroups,
+    addedGroups,
+    changed,
+    officialByKey,
+    rulesToDrop,
+    subjectsToDrop,
+    reusedSubjects,
+    mapping,
+    rulePlan,
+    remainingRules,
+    eventItems,
+    cancelItems,
+  };
+};
+
+const previewChangeGroups = async ({ setup, input }) => {
+  const plan = await buildGroupChangePlan({ setup, input });
+  const { schedule, oldGroups, nextGroups, droppedGroups, addedGroups, changed, officialByKey, rulesToDrop, subjectsToDrop, mapping, rulePlan, remainingRules } = plan;
+
+  const impacts = await Promise.all(rulesToDrop.map(({ studentRule }) => getRuleDeleteImpact(studentRule, setup.ownerId)));
+  const removedClasses = impacts.reduce((sum, i) => sum + i.classes, 0);
+  const recordedAttendanceToDelete = impacts.reduce((sum, i) => sum + i.recordedClasses, 0);
+  const newClassesToCreate = rulePlan.add.reduce((sum, a) => sum + countRuleClasses(a.rule.weekday, a.range.start, a.range.end), 0);
+
+  // Check if newly added group rules overlap with any kept or other added rules
+  const overlaps = [];
+  const addedList = rulePlan.add.map((a) => ({
+    name: officialByKey.get(a.rule.subjectKey)?.name ?? a.rule.subjectKey,
+    weekday: a.rule.weekday,
+    startTime: a.rule.startTime,
+    endTime: a.rule.endTime,
+    start: a.range.start,
+    end: a.range.end,
+  }));
+  for (const candidate of addedList) {
+    for (const existing of remainingRules.filter((r) => r.isActive)) {
+      if (
+        existing.weekday === candidate.weekday &&
+        rulesTimeOverlap(candidate.startTime, candidate.endTime, existing.startTime, existing.endTime) &&
+        dateRangesOverlap(candidate.start, candidate.end, existing.effectiveStartDate, existing.effectiveEndDate)
+      ) {
+        overlaps.push(`${candidate.name} (${candidate.startTime}-${candidate.endTime}) overlaps an existing class`);
+      }
+    }
+  }
+
+  const warnings = [];
+  if (recordedAttendanceToDelete > 0) {
+    warnings.push(
+      `Switching drops ${rulesToDrop.length} class rule(s) (${removedClasses} sessions) and deletes ${recordedAttendanceToDelete} recorded attendance mark(s).`
+    );
+  } else if (removedClasses > 0) {
+    warnings.push(`Switching removes ${removedClasses} class session(s) from the dropped group(s).`);
+  }
+  if (subjectsToDrop.length > 0) {
+    warnings.push(
+      `Old subject(s) with no remaining classes will be removed completely: ${subjectsToDrop.map((s) => s.name).join(', ')}.`
+    );
+  }
+  if (overlaps.length > 0) {
+    warnings.push(...overlaps);
+  }
+  if (mapping.suggestions.length) {
+    warnings.push(`${mapping.suggestions.length} new subject(s) look like ones you already have.`);
+  }
+
+  return {
+    schedule: shapeSummary(schedule),
+    changed,
+    groups: {
+      available: shapeSummary(schedule).groups,
+      previous: oldGroups,
+      chosen: nextGroups,
+      added: addedGroups,
+      dropped: droppedGroups,
+    },
+    subjects: {
+      added: mapping.adds.map((a) => ({ key: a.key, name: officialByKey.get(a.key).name, code: officialByKey.get(a.key).code ?? null })),
+      linked: mapping.links.map((l) => ({ key: l.key, name: officialByKey.get(l.key).name, studentSubjectId: l.studentSubjectId, how: l.how })),
+      removed: subjectsToDrop.map((s) => ({ id: s._id, name: s.name, code: s.code ?? null, key: s.officialKey ?? null })),
+      suggestions: mapping.suggestions.map((s) => ({ ...s, name: officialByKey.get(s.key).name })),
+    },
+    classes: {
+      added: rulePlan.add.length,
+      linked: rulePlan.link.length,
+      newClassesToCreate,
+      removedRules: rulesToDrop.length,
+      removedClasses,
+      recordedAttendanceToDelete,
+      overlaps,
+    },
+    warnings,
+  };
+};
+
+const changeGroups = async ({ setup, input }) => {
+  const plan = await buildGroupChangePlan({ setup, input });
+  const { schedule, dates, nextGroups, changed, officialByKey, rulesToDrop, subjectsToDrop, mapping, rulePlan } = plan;
+  const setupId = setup._id;
+  const userId = setup.ownerId;
+
+  if (!changed) {
+    setup.set({ officialGroups: nextGroups });
+    await setup.save();
+    return {
+      changed: false,
+      schedule: shapeSummary(schedule),
+      setup: { id: setupId, officialGroups: setup.officialGroups },
+      summary: { subjectsAdded: 0, subjectsRemoved: 0, classesAdded: 0, classesRemoved: 0, recordedAttendanceDeleted: 0, newClasses: 0, cancellations: 0 },
+      matchSubjects: [],
+    };
+  }
+
+  // 1. Add / link new group subjects & rules first so shared subjects stay intact
+  const materialized = await materializeSubjectsAndRules({
+    setupId,
+    dates,
+    officialByKey,
+    mapping,
+    rulePlan,
+  });
+
+  // 2. Delete dropped group rules and all their occurrences / marks
+  let classesRemoved = 0;
+  let recordedAttendanceDeleted = 0;
+  const droppedOfficialRuleIds = [];
+  for (const { studentRule } of rulesToDrop) {
+    const res = await deleteRuleWithChildren({ setup, rule: studentRule, userId });
+    classesRemoved += res.deletedClasses;
+    recordedAttendanceDeleted += res.deletedStatuses;
+    if (studentRule.officialRuleId) droppedOfficialRuleIds.push(studentRule.officialRuleId);
+  }
+  if (droppedOfficialRuleIds.length) {
+    await SetupOfficialUpdate.deleteMany({ setupId, targetKind: 'rule', targetId: { $in: droppedOfficialRuleIds } });
+  }
+
+  // 3. Remove orphaned subjects of dropped groups completely ("as if never selected")
+  for (const subj of subjectsToDrop) {
+    await purgeSubjectData(setupId, subj._id);
+  }
+
+  // 4. Apply official holidays and active group-scoped cancellations to the newly created occurrences
+  let cancellations = 0;
+  if (materialized.created.length) {
+    const createdRuleIds = materialized.created.map((r) => r._id);
+    const newOccurrenceIds = await Occurrence.distinct('_id', { setupId, recurringRuleId: { $in: createdRuleIds } });
+    if (newOccurrenceIds.length) {
+      const fullSubjects = await Subject.find({ setupId, officialKey: { $ne: null } }).select('officialKey').lean();
+      const fullSubjectIdByKey = new Map(fullSubjects.map((s) => [s.officialKey, String(s._id)]));
+      const applied = await applyOfficialCancellations({
+        setup,
+        userId,
+        dates,
+        eventItems: plan.eventItems,
+        cancelItems: plan.cancelItems,
+        subjectIdByKey: fullSubjectIdByKey,
+        occurrenceIds: newOccurrenceIds,
+      });
+      cancellations = applied.cancellations;
+    }
+  }
+
+  // 5. Persist new group selection last so a failed mid-run can be retried cleanly
+  const fresh = await Setup.findById(setupId);
+  fresh.set({ officialGroups: nextGroups });
+  await fresh.save();
+
+  // 6. Build the list of newly touched subjects so the client can prompt Match Attendance inline
+  const touchedIds = new Set();
+  for (const r of materialized.created) touchedIds.add(String(r.subjectId));
+  for (const { studentRule } of rulePlan.link) touchedIds.add(String(studentRule.subjectId));
+  for (const a of mapping.adds) {
+    const id = materialized.subjectIdByKey.get(a.key);
+    if (id) touchedIds.add(id);
+  }
+
+  let matchSubjects = [];
+  if (touchedIds.size) {
+    const newlyAddedIds = new Set(mapping.adds.map((a) => materialized.subjectIdByKey.get(a.key)).filter(Boolean));
+    const att = await getAttendance({ setup: fresh, userId, includeArchived: false });
+    const byId = new Map((att?.subjects ?? []).map((entry) => [String(entry.subject.id), entry]));
+    matchSubjects = [...touchedIds]
+      .map((id) => {
+        const entry = byId.get(id);
+        if (!entry) return null;
+        return {
+          id,
+          name: entry.subject.name,
+          code: entry.subject.code ?? null,
+          attended: entry.combined?.attendedUnits ?? 0,
+          held: entry.combined?.heldUnits ?? 0,
+          isNew: newlyAddedIds.has(id),
+        };
+      })
+      .filter(Boolean);
+  }
+
+  return {
+    changed: true,
+    schedule: shapeSummary(schedule),
+    setup: { id: fresh._id, officialGroups: fresh.officialGroups },
+    summary: {
+      subjectsAdded: materialized.subjectsAdded + materialized.subjectsLinked,
+      subjectsRemoved: subjectsToDrop.length,
+      classesAdded: materialized.classesAdded + materialized.classesLinked,
+      classesRemoved,
+      recordedAttendanceDeleted,
+      newClasses: materialized.newClasses,
+      cancellations,
+    },
+    matchSubjects,
   };
 };
 
@@ -770,6 +1199,8 @@ export {
   getOfficialStatus,
   previewJoin,
   joinSchedule,
+  previewChangeGroups,
+  changeGroups,
   leaveSchedule,
   ensureOfficialEvent,
   clipToSetup,

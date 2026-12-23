@@ -7,6 +7,8 @@ import {
   getOfficialStatus,
   previewJoin,
   joinSchedule,
+  previewChangeGroups,
+  changeGroups as applyGroupChanges,
   leaveSchedule,
 } from '../services/officialJoin.service.js';
 
@@ -63,9 +65,19 @@ const join = asyncHandler(async (req, res) => {
   return res.status(200).json(new ApiResponse(200, result, 'Joined the official schedule'));
 });
 
+const previewGroups = asyncHandler(async (req, res) => {
+  const result = await previewChangeGroups({ user: req.user, setup: req.setup, input: req.body });
+  return res.status(200).json(new ApiResponse(200, { preview: result }, 'Group change preview fetched successfully'));
+});
+
+const changeGroups = asyncHandler(async (req, res) => {
+  const result = await applyGroupChanges({ user: req.user, setup: req.setup, input: req.body });
+  return res.status(200).json(new ApiResponse(200, result, 'Groups updated successfully'));
+});
+
 const leave = asyncHandler(async (req, res) => {
   const result = await leaveSchedule({ setup: req.setup });
   return res.status(200).json(new ApiResponse(200, result, 'Left the official schedule'));
 });
 
-export { status, schedules, preview, join, leave, filterJoinableForSetup };
+export { status, schedules, preview, join, previewGroups, changeGroups, leave, filterJoinableForSetup };

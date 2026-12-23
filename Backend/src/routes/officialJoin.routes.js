@@ -5,8 +5,10 @@ import {
   validateJoinPreviewBody,
   validateJoinBody,
   validateLeaveBody,
+  validateChangeGroupsPreviewBody,
+  validateChangeGroupsBody,
 } from '../validators/officialJoin.validator.js';
-import { status, schedules, preview, join, leave } from '../controllers/officialJoin.controller.js';
+import { status, schedules, preview, join, previewGroups, changeGroups, leave } from '../controllers/officialJoin.controller.js';
 
 const router = Router({ mergeParams: true }); // so :setupId from the mount path is visible
 
@@ -17,6 +19,8 @@ router.get('/', status);
 router.get('/schedules', schedules);
 router.post('/join-preview', validateJoinPreviewBody, preview);
 router.post('/join', validateJoinBody, join);
+router.post('/change-groups-preview', validateChangeGroupsPreviewBody, previewGroups);
+router.post('/change-groups', validateChangeGroupsBody, changeGroups);
 router.post('/leave', validateLeaveBody, leave);
 
 export default router;

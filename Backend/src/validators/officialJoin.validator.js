@@ -112,4 +112,36 @@ const validateLeaveBody = (req, _res, next) => {
   next();
 };
 
-export { validateJoinPreviewBody, validateJoinBody, validateLeaveBody };
+const readGroupUpdateChoices = (body, clean, errors) => {
+  if (body.groups === undefined) errors.push('groups must be a list of group keys');
+  else clean.groups = readGroups(body.groups, errors);
+  if (body.subjectMap !== undefined) clean.subjectMap = readSubjectMap(body.subjectMap, errors);
+};
+
+// POST /change-groups-preview  { groups, subjectMap? }
+const validateChangeGroupsPreviewBody = (req, _res, next) => {
+  const errors = [];
+  const clean = {};
+  readGroupUpdateChoices(asObject(req.body), clean, errors);
+  finish(req, next, clean, errors);
+};
+
+// POST /change-groups  { groups, subjectMap?, confirm: true }
+const validateChangeGroupsBody = (req, _res, next) => {
+  const body = asObject(req.body);
+  const errors = [];
+  const clean = {};
+  readGroupUpdateChoices(body, clean, errors);
+  if (body.confirm !== true) {
+    errors.push('confirm must be true: switching groups deletes classes and attendance for dropped groups');
+  }
+  finish(req, next, clean, errors);
+};
+
+export {
+  validateJoinPreviewBody,
+  validateJoinBody,
+  validateLeaveBody,
+  validateChangeGroupsPreviewBody,
+  validateChangeGroupsBody,
+};

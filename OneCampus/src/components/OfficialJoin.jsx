@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { ArrowRight, Check, CheckCircle2, ChevronDown, ChevronUp, GraduationCap, Link2, RefreshCw, Unlink } from 'lucide-react-native';
-import { officialApi, errMsg } from '@/api/endpoints';
+import { ArrowRight, Check, CheckCircle2, ChevronDown, ChevronUp, GraduationCap, Link2, RefreshCw, SlidersHorizontal, Unlink } from 'lucide-react-native';
+import { officialApi, extraApi, errMsg } from '@/api/endpoints';
 import { partitionScheduleGroups, toggleGroupSelection } from '@/lib/groups';
-import { Alert, Checkbox, EmptyState, Modal, PageSpinner, Summary, Warnings } from './Ui';
+import { Alert, Checkbox, EmptyState, Field, Modal, PageSpinner, Summary, Warnings } from './Ui';
 import { GroupLabel } from './FormKit';
 import { Btn, rgba, surface, tint } from './LiquidKit';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -138,6 +138,222 @@ const DatesPanel = ({ change, schedule }) => {
   );
 };
 
+const sameSelection = (a = [], b = []) => {
+  if (a.length !== b.length) return false;
+  const sa = [...a].sort();
+  const sb = [...b].sort();
+  return sa.every((v, i) => v === sb[i]);
+};
+
+const GroupSectionsPicker = ({ availableGroups, selectedKeys, disabled, wideGroups, onToggle, title, subtitle }) => {
+  const { colors, dark } = useThemeTokens();
+  const groupSections = partitionScheduleGroups(availableGroups);
+  if (!groupSections.length) return null;
+  const ink = { color: colors.ink };
+  const muted = { color: colors.muted };
+
+  return (
+    <View style={styles.groupSections}>
+      <View style={styles.sectionHeaderTop}>
+        <View style={styles.flex}>
+          <GroupLabel>{title}</GroupLabel>
+          <Text style={[styles.meta, muted]}>{subtitle}</Text>
+        </View>
+        {selectedKeys.length > 0 && (
+          <View style={[styles.countPill, { backgroundColor: dark ? SOLID : colors.accent }]}>
+            <Text style={[styles.badgeText, { color: dark ? ON_SOLID : '#FFFFFF' }]}>{selectedKeys.length} selected</Text>
+          </View>
+        )}
+      </View>
+
+      {groupSections.map((sec) => {
+        const chosenCount = sec.items.filter((it) => selectedKeys.includes(it.key)).length;
+        const useTwoCols = wideGroups && sec.items.length > 1;
+        return (
+          <View
+            key={sec.id}
+            style={[
+              styles.groupSection,
+              tint(colors, dark),
+              { borderColor: dark ? LINE : colors.line },
+            ]}
+          >
+            <View style={styles.sectionHead}>
+              <View style={styles.flex}>
+                <Text style={[styles.sectionTitle, ink]}>{sec.title}</Text>
+                <Text style={[styles.sectionHint, muted]}>{sec.hint}</Text>
+              </View>
+              <View
+                style={[
+                  styles.sectionBadge,
+                  {
+                    backgroundColor: chosenCount > 0 ? rgba(dark ? SOLID : colors.accent, 0.14) : 'transparent',
+                    borderColor: chosenCount > 0 ? (dark ? SOLID : colors.accent) : (dark ? LINE : colors.line),
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.badgeText,
+                    { color: chosenCount > 0 ? (dark ? SOLID : colors.accent) : colors.muted },
+                  ]}
+                >
+                  {chosenCount > 0 ? (sec.exclusive ? 'Chosen' : `${chosenCount} chosen`) : sec.badge}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.wrap}>
+              {sec.items.map((item) => (
+                <Chip
+                  key={item.key}
+                  primary={item.primary}
+                  detail={item.detail}
+                  exclusive={sec.exclusive}
+                  halfWidth={useTwoCols}
+                  selected={selectedKeys.includes(item.key)}
+                  disabled={disabled}
+                  onPress={() => onToggle(item.key, groupSections)}
+                />
+              ))}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+};
+
+const MatchSubjectsPanel = ({ setupId, subjects, readOnly, onDone }) => {
+  const { colors, dark } = useThemeTokens();
+  const [drafts, setDrafts] = useState(() =>
+    Object.fromEntries(
+      subjects.map((s) => [
+        s.id,
+        {
+          attended: s.held > 0 ? String(s.attended) : '',
+          held: s.held > 0 ? String(s.held) : '',
+          saving: false,
+          saved: null,
+          error: '',
+        },
+      ])
+    )
+  );
+
+  const setField = (id, key, val) =>
+    setDrafts((cur) => ({
+      ...cur,
+      [id]: { ...cur[id], [key]: val.replace(/[^\d]/g, ''), error: '', saved: null },
+    }));
+
+  const saveOne = async (sub) => {
+    const d = drafts[sub.id] || {};
+    if (d.attended === '' || d.held === '') {
+      setDrafts((cur) => ({ ...cur, [sub.id]: { ...cur[sub.id], error: 'Enter both attended and held classes.' } }));
+      return;
+    }
+    const collegeAttended = Number.parseInt(d.attended, 10);
+    const collegeHeld = Number.parseInt(d.held, 10);
+    if (!Number.isFinite(collegeAttended) || !Number.isFinite(collegeHeld) || collegeHeld < 0 || collegeAttended < 0) {
+      setDrafts((cur) => ({ ...cur, [sub.id]: { ...cur[sub.id], error: 'Enter valid non-negative numbers.' } }));
+      return;
+    }
+    if (collegeAttended > collegeHeld) {
+      setDrafts((cur) => ({ ...cur, [sub.id]: { ...cur[sub.id], error: 'Attended cannot exceed held.' } }));
+      return;
+    }
+
+    setDrafts((cur) => ({ ...cur, [sub.id]: { ...cur[sub.id], saving: true, error: '' } }));
+    try {
+      const res = await extraApi.matchCollege(setupId, sub.id, {
+        collegeAttended,
+        collegeHeld,
+        note: 'Adjusted after changing groups',
+      });
+      setDrafts((cur) => ({
+        ...cur,
+        [sub.id]: {
+          ...cur[sub.id],
+          saving: false,
+          saved: res?.college || { attended: collegeAttended, held: collegeHeld },
+        },
+      }));
+    } catch (e) {
+      setDrafts((cur) => ({
+        ...cur,
+        [sub.id]: { ...cur[sub.id], saving: false, error: errMsg(e, 'Could not match attendance.') },
+      }));
+    }
+  };
+
+  const anySaved = Object.values(drafts).some((d) => Boolean(d.saved));
+
+  return (
+    <View style={[styles.groupSection, tint(colors, dark), { borderColor: dark ? LINE : colors.line }]}>
+      <Text style={[styles.title, { color: colors.ink }]}>Match attendance till now (optional)</Text>
+      <Text style={[styles.meta, { color: colors.muted }]}>
+        Enter how many classes were held so far and how many you attended for each updated subject to keep your percentage accurate.
+      </Text>
+
+      {subjects.map((sub) => {
+        const d = drafts[sub.id] || { attended: '', held: '', saving: false, saved: null, error: '' };
+        return (
+          <View key={sub.id} style={[styles.box, surface(colors, dark), { gap: 8 }]}>
+            <View style={styles.sectionHead}>
+              <View style={styles.flex}>
+                <Text style={[styles.sectionTitle, { color: colors.ink }]}>{sub.name}</Text>
+                {sub.held > 0 ? (
+                  <Text style={[styles.sectionHint, { color: colors.muted }]}>
+                    Current app total: {sub.attended}/{sub.held}
+                  </Text>
+                ) : null}
+              </View>
+              {d.saved ? (
+                <View style={[styles.sectionBadge, { backgroundColor: rgba(colors.okSolid, 0.14), borderColor: colors.okSolid }]}>
+                  <Text style={[styles.badgeText, { color: colors.okFg }]}>
+                    Matched {d.saved.attended}/{d.saved.held}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            <View style={styles.matchInputs}>
+              <Field
+                label="Attended"
+                keyboardType="number-pad"
+                placeholder="0"
+                value={d.attended}
+                disabled={readOnly || d.saving}
+                onChangeText={(v) => setField(sub.id, 'attended', v)}
+                containerStyle={styles.flex}
+              />
+              <Field
+                label="Held"
+                keyboardType="number-pad"
+                placeholder="0"
+                value={d.held}
+                disabled={readOnly || d.saving}
+                onChangeText={(v) => setField(sub.id, 'held', v)}
+                containerStyle={styles.flex}
+              />
+            </View>
+            {d.error ? <Text style={[styles.sectionHint, { color: colors.badFg }]}>{d.error}</Text> : null}
+            <Btn
+              label={d.saved ? 'Update match' : 'Save match'}
+              loading={d.saving}
+              disabled={readOnly}
+              onPress={() => saveOne(sub)}
+            />
+          </View>
+        );
+      })}
+
+      <Btn label={anySaved ? 'Done' : 'Skip for now'} onPress={onDone} />
+    </View>
+  );
+};
+
 const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => {
   const { colors, dark } = useThemeTokens();
   const [loading, setLoading] = useState(true);
@@ -152,6 +368,11 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
   const [result, setResult] = useState(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [showChanges, setShowChanges] = useState(false);
+  const [changeOpen, setChangeOpen] = useState(false);
+  const [changeGroups, setChangeGroups] = useState([]);
+  const [changePreview, setChangePreview] = useState(null);
+  const [changeConfirmed, setChangeConfirmed] = useState(false);
+  const [changeResult, setChangeResult] = useState(null);
   const { width } = useWindowDimensions();
   const wideGroups = width >= 560;
 
@@ -235,6 +456,8 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
       setGroups([]);
       resetPreview();
       setResult(null);
+      setChangeOpen(false);
+      setChangeResult(null);
       await load();
     } catch (e) {
       setError(errMsg(e, "We couldn't remove you from this schedule. Please try again."));
@@ -242,6 +465,57 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
       setLeaveOpen(false);
       setBusy('');
     }
+  };
+
+  const openChangeGroups = () => {
+    setError('');
+    setChangeGroups(Array.isArray(status?.groups) ? [...status.groups] : []);
+    setChangePreview(null);
+    setChangeConfirmed(false);
+    setChangeResult(null);
+    setChangeOpen(true);
+  };
+
+  const toggleChangeGroup = (key, sections = []) => {
+    setChangePreview(null);
+    setChangeConfirmed(false);
+    setChangeGroups((cur) => toggleGroupSelection(cur, key, sections));
+  };
+
+  const doPreviewChange = async () => {
+    setBusy('change-preview');
+    setError('');
+    setChangeConfirmed(false);
+    try {
+      setChangePreview(await officialApi.previewChangeGroups(setupId, { groups: changeGroups }));
+    } catch (e) {
+      setError(errMsg(e, "We couldn't preview your group changes. Please try again."));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const doApplyChange = async () => {
+    if (!changePreview || !changeConfirmed) return;
+    setBusy('change-apply');
+    setError('');
+    try {
+      const data = await officialApi.changeGroups(setupId, { groups: changeGroups, confirm: true });
+      setChangeOpen(false);
+      setChangePreview(null);
+      setChangeConfirmed(false);
+      setChangeResult(data);
+      await load();
+    } catch (e) {
+      setError(errMsg(e, "We couldn't update your batches & electives. Please try again."));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const finishChangeResult = async () => {
+    setChangeResult(null);
+    await load();
   };
 
   if (loading) return <PageSpinner compact />;
@@ -255,83 +529,15 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
 
   const details = (s) => (
     <View style={[styles.details, { borderTopColor: dark ? LINE : colors.line }]}>
-      {s.groups?.length > 0 && (() => {
-        const groupSections = partitionScheduleGroups(s.groups);
-        return (
-          <View style={styles.groupSections}>
-            <View style={styles.sectionHeaderTop}>
-              <View style={styles.flex}>
-                <GroupLabel>Your batches &amp; electives</GroupLabel>
-                <Text style={[styles.meta, muted]}>
-                  Choose the batch and electives you attend — only those classes will be added.
-                </Text>
-              </View>
-              {groups.length > 0 && (
-                <View style={[styles.countPill, { backgroundColor: dark ? SOLID : colors.accent }]}>
-                  <Text style={[styles.badgeText, { color: dark ? ON_SOLID : '#FFFFFF' }]}>
-                    {groups.length} selected
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            {groupSections.map((sec) => {
-              const chosenCount = sec.items.filter((it) => groups.includes(it.key)).length;
-              const useTwoCols = wideGroups && sec.items.length > 1;
-              return (
-                <View
-                  key={sec.id}
-                  style={[
-                    styles.groupSection,
-                    tint(colors, dark),
-                    { borderColor: dark ? LINE : colors.line },
-                  ]}
-                >
-                  <View style={styles.sectionHead}>
-                    <View style={styles.flex}>
-                      <Text style={[styles.sectionTitle, ink]}>{sec.title}</Text>
-                      <Text style={[styles.sectionHint, muted]}>{sec.hint}</Text>
-                    </View>
-                    <View
-                      style={[
-                        styles.sectionBadge,
-                        {
-                          backgroundColor: chosenCount > 0 ? rgba(dark ? SOLID : colors.accent, 0.14) : 'transparent',
-                          borderColor: chosenCount > 0 ? (dark ? SOLID : colors.accent) : (dark ? LINE : colors.line),
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.badgeText,
-                          { color: chosenCount > 0 ? (dark ? SOLID : colors.accent) : colors.muted },
-                        ]}
-                      >
-                        {chosenCount > 0 ? (sec.exclusive ? 'Chosen' : `${chosenCount} chosen`) : sec.badge}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.wrap}>
-                    {sec.items.map((item) => (
-                      <Chip
-                        key={item.key}
-                        primary={item.primary}
-                        detail={item.detail}
-                        exclusive={sec.exclusive}
-                        halfWidth={useTwoCols}
-                        selected={groups.includes(item.key)}
-                        disabled={Boolean(busy)}
-                        onPress={() => toggleGroup(item.key, groupSections)}
-                      />
-                    ))}
-                  </View>
-                </View>
-              );
-            })}
-          </View>
-        );
-      })()}
+      <GroupSectionsPicker
+        availableGroups={s.groups}
+        selectedKeys={groups}
+        disabled={Boolean(busy)}
+        wideGroups={wideGroups}
+        onToggle={toggleGroup}
+        title="Your batches & electives"
+        subtitle="Choose the batch and electives you attend — only those classes will be added."
+      />
 
       {preview ? (
         <>
@@ -373,28 +579,165 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
       {error ? <Alert type="error">{error}</Alert> : null}
       {readOnly && <Alert type="info">You are in view-only mode, so joining or leaving a schedule is turned off.</Alert>}
 
-      {(result || linked) && (
-        <View style={[styles.card, styles.pad, surface(colors, dark)]}>
-          <Head icon={result ? CheckCircle2 : Link2} color={colors.okSolid}
-            title={result ? 'You joined the official schedule' : 'You are on an official schedule'}
-            text={result ? 'Its subjects and classes were added to your setup.' : 'Changes from your CR appear in your setup automatically.'} />
-          {joinedSetup?.startDate && joinedSetup?.endDate && (
-            <View style={[styles.box, surface(colors, dark)]}>
-              <Text style={[styles.title, ink]}>{joinedSummary?.datesChanged ? 'Semester dates updated' : 'Semester dates'}</Text>
-              <Text style={[styles.meta, { color: colors.body }]}>{rangeText(joinedSetup.startDate, joinedSetup.endDate)}</Text>
-              {joinedSummary?.classesLeftOut > 0 && (
-                <Text style={[styles.meta, muted]}>
-                  {joinedSummary.classesLeftOut} of your classes fall outside these dates and no longer count. Their marks are kept.
-                </Text>
-              )}
-            </View>
-          )}
-          {result ? <Warnings data={result} /> : null}
-          <Summary data={result || status} />
-          {result && onJoined && <Primary label="Continue" onPress={() => onJoined(result)} />}
-          {linked && !readOnly && <Btn icon={Unlink} label="Leave schedule" onPress={() => setLeaveOpen(true)} />}
-        </View>
-      )}
+      {(result || linked) && (() => {
+        const availableScheduleGroups = status?.schedule?.groups || [];
+        const currentGroupKeys = Array.isArray(status?.groups) ? status.groups : [];
+        const activeItems = partitionScheduleGroups(availableScheduleGroups)
+          .flatMap((sec) => sec.items.filter((it) => currentGroupKeys.includes(it.key)));
+        const hasGroupDiff = !sameSelection(changeGroups, currentGroupKeys);
+        const cp = changePreview?.preview ?? changePreview;
+
+        return (
+          <View style={[styles.card, styles.pad, surface(colors, dark)]}>
+            <Head icon={result ? CheckCircle2 : Link2} color={colors.okSolid}
+              title={result ? 'You joined the official schedule' : 'You are on an official schedule'}
+              text={result ? 'Its subjects and classes were added to your setup.' : 'Changes from your CR appear in your setup automatically.'} />
+            {joinedSetup?.startDate && joinedSetup?.endDate && (
+              <View style={[styles.box, surface(colors, dark)]}>
+                <Text style={[styles.title, ink]}>{joinedSummary?.datesChanged ? 'Semester dates updated' : 'Semester dates'}</Text>
+                <Text style={[styles.meta, { color: colors.body }]}>{rangeText(joinedSetup.startDate, joinedSetup.endDate)}</Text>
+                {joinedSummary?.classesLeftOut > 0 && (
+                  <Text style={[styles.meta, muted]}>
+                    {joinedSummary.classesLeftOut} of your classes fall outside these dates and no longer count. Their marks are kept.
+                  </Text>
+                )}
+              </View>
+            )}
+            {result ? <Warnings data={result} /> : null}
+            <Summary data={result || status} />
+
+            {linked && availableScheduleGroups.length > 0 && !changeOpen && !changeResult && (
+              <View style={[styles.box, tint(colors, dark), { gap: 6 }]}>
+                <Text style={[styles.sectionTitle, ink]}>Selected batches &amp; electives</Text>
+                {activeItems.length > 0 ? (
+                  <View style={styles.activeTagWrap}>
+                    {activeItems.map((it) => (
+                      <View key={it.key} style={[styles.activeTag, surface(colors, dark)]}>
+                        <Text style={[styles.sectionHint, ink, { fontWeight: '700' }]}>
+                          {it.primary}{it.detail ? ` · ${it.detail}` : ''}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : (
+                  <Text style={[styles.sectionHint, muted]}>No lab batch or elective selected yet.</Text>
+                )}
+              </View>
+            )}
+
+            {linked && changeOpen && (
+              <View style={[styles.details, { padding: 0, paddingTop: 10, borderTopColor: dark ? LINE : colors.line }]}>
+                <GroupSectionsPicker
+                  availableGroups={availableScheduleGroups}
+                  selectedKeys={changeGroups}
+                  disabled={Boolean(busy)}
+                  wideGroups={wideGroups}
+                  onToggle={toggleChangeGroup}
+                  title="Update your batches & electives"
+                  subtitle="Dropped classes and their recorded attendance will be removed; new classes will be added."
+                />
+
+                {cp && (
+                  <View style={[styles.box, surface(colors, dark), { gap: 8 }]}>
+                    <Text style={[styles.sectionTitle, ink]}>Preview of changes</Text>
+                    <View style={styles.diffGrid}>
+                      <View style={[styles.diffCard, tint(colors, dark)]}>
+                        <Text style={[styles.sectionHint, muted]}>Classes added</Text>
+                        <Text style={[styles.sectionTitle, ink]}>
+                          +{cp.classes?.added ?? 0} ({cp.classes?.newClassesToCreate ?? 0} sessions)
+                        </Text>
+                      </View>
+                      <View style={[styles.diffCard, tint(colors, dark)]}>
+                        <Text style={[styles.sectionHint, muted]}>Classes removed</Text>
+                        <Text style={[styles.sectionTitle, ink]}>
+                          -{cp.classes?.removedRules ?? 0} ({cp.classes?.removedClasses ?? 0} sessions)
+                        </Text>
+                      </View>
+                      <View style={[styles.diffCard, tint(colors, dark)]}>
+                        <Text style={[styles.sectionHint, muted]}>Subjects added</Text>
+                        <Text style={[styles.sectionTitle, ink]}>+{cp.subjects?.added?.length ?? 0}</Text>
+                      </View>
+                      <View style={[styles.diffCard, tint(colors, dark)]}>
+                        <Text style={[styles.sectionHint, muted]}>Subjects removed</Text>
+                        <Text style={[styles.sectionTitle, ink]}>-{cp.subjects?.removed?.length ?? 0}</Text>
+                      </View>
+                    </View>
+                    <Warnings data={changePreview} />
+                    <Checkbox
+                      checked={changeConfirmed}
+                      onChange={setChangeConfirmed}
+                      label="I understand switching removes dropped classes, unused old subjects, and their recorded attendance, and adds the new classes."
+                    />
+                  </View>
+                )}
+
+                <View style={styles.actionRow}>
+                  <Btn
+                    label="Cancel"
+                    disabled={Boolean(busy)}
+                    onPress={() => {
+                      setChangeOpen(false);
+                      setChangePreview(null);
+                      setChangeConfirmed(false);
+                    }}
+                    style={styles.actionFlex}
+                  />
+                  {!cp ? (
+                    <Btn
+                      solid
+                      label={hasGroupDiff ? 'Preview changes' : 'Pick a change'}
+                      loading={busy === 'change-preview'}
+                      disabled={readOnly || !hasGroupDiff || Boolean(busy)}
+                      onPress={doPreviewChange}
+                      style={styles.actionFlex}
+                    />
+                  ) : (
+                    <Btn
+                      solid
+                      label={changeConfirmed ? 'Apply changes' : 'Tick box first'}
+                      loading={busy === 'change-apply'}
+                      disabled={readOnly || !changeConfirmed || Boolean(busy)}
+                      onPress={doApplyChange}
+                      style={styles.actionFlex}
+                    />
+                  )}
+                </View>
+              </View>
+            )}
+
+            {changeResult && (
+              <View style={[styles.details, { padding: 0, paddingTop: 10, borderTopColor: dark ? LINE : colors.line }]}>
+                <Head
+                  icon={CheckCircle2}
+                  color={colors.okSolid}
+                  title="Batches & electives updated"
+                  text={`Added ${changeResult.summary?.classesAdded ?? 0} class(es), removed ${changeResult.summary?.classesRemoved ?? 0} session(s)${changeResult.summary?.subjectsRemoved ? `, removed ${changeResult.summary.subjectsRemoved} old subject(s)` : ''}.`}
+                />
+                {Array.isArray(changeResult.matchSubjects) && changeResult.matchSubjects.length > 0 ? (
+                  <MatchSubjectsPanel
+                    setupId={setupId}
+                    subjects={changeResult.matchSubjects}
+                    readOnly={readOnly}
+                    onDone={finishChangeResult}
+                  />
+                ) : (
+                  <Btn label="Done" onPress={finishChangeResult} />
+                )}
+              </View>
+            )}
+
+            {result && onJoined && <Primary label="Continue" onPress={() => onJoined(result)} />}
+            {linked && !readOnly && !changeOpen && (
+              <View style={styles.actionRow}>
+                {availableScheduleGroups.length > 0 && (
+                  <Btn icon={SlidersHorizontal} label="Change groups" onPress={openChangeGroups} disabled={Boolean(busy)} style={styles.actionFlex} />
+                )}
+                <Btn icon={Unlink} label="Leave schedule" onPress={() => setLeaveOpen(true)} disabled={Boolean(busy)} style={styles.actionFlex} />
+              </View>
+            )}
+          </View>
+        );
+      })()}
 
       {!linked && schedules.length === 0 && !error && (
         <EmptyState title="No official schedule available yet"
@@ -477,6 +820,11 @@ const styles = StyleSheet.create({
   chipTitle: { fontSize: 13.5, fontWeight: '700', lineHeight: 18 },
   chipSub: { fontSize: 11.5, lineHeight: 16, marginTop: 1 },
   indicator: { width: 18, height: 18, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  activeTagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  activeTag: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  diffGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  diffCard: { width: '48%', flexGrow: 1, minWidth: 120, borderRadius: 12, padding: 9, gap: 2 },
+  matchInputs: { flexDirection: 'row', gap: 8 },
   primary: { minHeight: 48, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   off: { opacity: 0.45 },
 });
