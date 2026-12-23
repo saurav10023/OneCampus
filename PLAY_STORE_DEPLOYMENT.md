@@ -25,10 +25,10 @@ Google Play verifies that your **Privacy Policy URL** and **Account Deletion URL
 - **Privacy Policy page:** `Frontend/src/pages/PrivacyPolicy.jsx` -> `/privacy`
 - **Account Deletion page:** `Frontend/src/pages/DeleteAccount.jsx` -> `/delete-account`
 
-Deploy your updated `Frontend/` to Vercel (`https://one-campus.vercel.app`) before submitting the Play Console review so these two URLs are live:
+Deploy your updated `Frontend/` to Vercel (`https://one-campus-snowy.vercel.app`) before submitting the Play Console review so these two URLs are live:
 
-- **Privacy Policy URL:** `https://one-campus.vercel.app/privacy`
-- **Delete Account URL:** `https://one-campus.vercel.app/delete-account`
+- **Privacy Policy URL:** `https://one-campus-snowy.vercel.app/privacy`
+- **Delete Account URL:** `https://one-campus-snowy.vercel.app/delete-account`
 
 ---
 
@@ -64,14 +64,14 @@ KEY FEATURES
 
 - **App Category:** `Education`
 - **Tags:** `Education`, `Productivity`, `College`, `Attendance`
-- **Support Contact:** WhatsApp `+91 98017 33223` / `https://one-campus.vercel.app/support`
+- **Support Contact:** `sauravsonu216@gmail.com` / WhatsApp `+91 98017 33223` / `https://one-campus-snowy.vercel.app/support`
 
 ---
 
 ## 5. Google Play Console — App Content & Data Safety Answers
 
 ### A. Privacy Policy
-- URL: `https://one-campus.vercel.app/privacy`
+- URL: `https://one-campus-snowy.vercel.app/privacy`
 
 ### B. App Access (Login Required)
 Google Play reviewers must be able to test logged-in screens:
@@ -94,7 +94,7 @@ Google Play reviewers must be able to test logged-in screens:
 - **Is all user data collected by your app encrypted in transit?** **Yes** (HTTPS to Render backend; `usesCleartextTraffic` is `false` in release)
 - **Do you provide a way for users to request that their data is deleted?** **Yes**
   - In-app deletion: `Profile -> Delete account`
-  - Web deletion URL: `https://one-campus.vercel.app/delete-account`
+  - Web deletion URL: `https://one-campus-snowy.vercel.app/delete-account`
 - **Data types collected:**
   - **Personal info:** Name (`fullName`), Email address (optional), Phone number (`mobile`), User IDs (`username`, `rollNo`) — *Collected, App functionality, Account management*
   - **Photos and videos:** Optional profile avatar photo (uploaded to Cloudinary) and optional user-selected timetable/holiday image for import — *Collected, App functionality*

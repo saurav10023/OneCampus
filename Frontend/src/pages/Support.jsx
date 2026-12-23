@@ -4,6 +4,7 @@ import { ChevronDown, ExternalLink, HelpCircle, LifeBuoy, Mail, Megaphone, Messa
 import { useAuth } from "../context/AuthContext";
 import { Card, PageHeader, cx } from "../components/Ui";
 
+const SUPPORT_EMAIL = "sauravsonu216@gmail.com";
 const WHATSAPP_NUMBER = "919801733223";
 const WHATSAPP_DISPLAY = "+91 98017 33223";
 
@@ -132,7 +133,12 @@ export default function Support() {
         <div className="pt-2 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[color:var(--muted)]">
           <div className="flex items-center gap-2">
             <Mail className="w-3.5 h-3.5" />
-            <span>Tip: If data ever looks stale, tap Refresh or log out and back in to clear your local cache.</span>
+            <span>
+              Support email:{" "}
+              <a href={`mailto:${SUPPORT_EMAIL}`} className="font-semibold text-[color:var(--ink)] hover:underline">
+                {SUPPORT_EMAIL}
+              </a>
+            </span>
           </div>
           <div className="flex items-center gap-4">
             <Link to="/privacy" className="font-semibold text-[color:var(--accent-soft)] hover:underline">

@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { errMsg, profileApi } from "../api/endpoints";
 import { Alert, Button, Card, Field, PageHeader } from "../components/Ui";
 
+const SUPPORT_EMAIL = "sauravsonu216@gmail.com";
 const WHATSAPP_NUMBER = "919801733223";
 const WHATSAPP_DISPLAY = "+91 98017 33223";
 
@@ -130,6 +131,12 @@ export default function DeleteAccount() {
               <LogIn className="w-4 h-4" />
               Log in to delete account
             </Button>
+            <a
+              href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("BitAttend Account Deletion Request")}&body=${encodeURIComponent("Username or mobile number:")}`}
+              className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[color:var(--ink)] text-[14px] font-semibold hover:bg-[color:var(--hover)] transition-colors"
+            >
+              Email ({SUPPORT_EMAIL})
+            </a>
             <a
               href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
                 "Hi BitAttend, I want to request deletion of my BitAttend account.\n\nUsername or mobile number:"

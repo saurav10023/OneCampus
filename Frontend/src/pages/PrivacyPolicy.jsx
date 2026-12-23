@@ -3,6 +3,7 @@ import { ArrowRight, Database, Lock, ShieldCheck, Smartphone, Trash2 } from "luc
 import { Card, PageHeader } from "../components/Ui";
 
 const LAST_UPDATED = "December 23, 2026";
+const SUPPORT_EMAIL = "sauravsonu216@gmail.com";
 const WHATSAPP_NUMBER = "919801733223";
 const WHATSAPP_DISPLAY = "+91 98017 33223";
 
@@ -48,7 +49,7 @@ const SECTIONS = [
     title: "5. Security & Contact",
     items: [
       "All network communication in release builds uses HTTPS encryption in transit, and account passwords are never stored in plain text on our servers.",
-      `If you have privacy questions or need help with your data, contact BitAttend support on WhatsApp (${WHATSAPP_DISPLAY}) or via the Support page.`,
+      `If you have privacy questions or need help with your data, email ${SUPPORT_EMAIL}, message BitAttend support on WhatsApp (${WHATSAPP_DISPLAY}), or visit the Support page.`,
     ],
   },
 ];
@@ -75,12 +76,18 @@ export default function PrivacyPolicy() {
             Request account deletion <ArrowRight className="w-4 h-4" />
           </Link>
           <a
+            href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("BitAttend Privacy Inquiry")}`}
+            className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[color:var(--muted)] hover:text-[color:var(--ink)]"
+          >
+            {SUPPORT_EMAIL}
+          </a>
+          <a
             href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent("Hi BitAttend, I have a privacy question.")}`}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[color:var(--muted)] hover:text-[color:var(--ink)]"
           >
-            Contact support ({WHATSAPP_DISPLAY})
+            WhatsApp ({WHATSAPP_DISPLAY})
           </a>
         </div>
       </Card>

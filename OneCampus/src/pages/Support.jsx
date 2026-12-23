@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ChevronDown, ChevronRight, ChevronUp, Bug, LifeBuoy, MessageCircle, Megaphone, ShieldCheck, Trash2 } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, Bug, LifeBuoy, Mail, MessageCircle, Megaphone, ShieldCheck, Trash2 } from 'lucide-react-native';
 import { useNavigate } from '@/lib/router';
 import { useAuth } from '@/context/AuthContext';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { ENV } from '@/config/env';
 
+const SUPPORT_EMAIL = 'sauravsonu216@gmail.com';
 const WHATSAPP_NUMBER = ENV.WHATSAPP_NUMBER || '919801733223';
 const WHATSAPP_DISPLAY = ENV.WHATSAPP_DISPLAY || '+91 98017 33223';
 const waLink = (text) => `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
@@ -131,6 +132,12 @@ const Support = () => {
           onPress={() => open(waLink('Hi BitAttend, I need some help.'))}
         />
         <ActionCard
+          icon={Mail}
+          title="Email support"
+          subtitle={SUPPORT_EMAIL}
+          onPress={() => open(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('BitAttend Support')}`)}
+        />
+        <ActionCard
           icon={Bug}
           title="Report a problem"
           subtitle="Opens a pre-filled WhatsApp message"
@@ -156,7 +163,7 @@ const Support = () => {
           icon={Trash2}
           title="Account deletion"
           subtitle={user ? 'Manage or delete your account in Profile' : 'Delete your account online'}
-          onPress={() => (user ? navigate('/profile') : open('https://one-campus.vercel.app/delete-account'))}
+          onPress={() => (user ? navigate('/profile') : open('https://one-campus-snowy.vercel.app/delete-account'))}
         />
       </View>
 

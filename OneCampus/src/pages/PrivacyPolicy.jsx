@@ -7,8 +7,9 @@ import { useThemeTokens } from '@/styles/darkTheme';
 import { ENV } from '@/config/env';
 
 const LAST_UPDATED = 'December 23, 2026';
-const WEB_PRIVACY_URL = 'https://one-campus.vercel.app/privacy';
-const WEB_DELETE_URL = 'https://one-campus.vercel.app/delete-account';
+const SUPPORT_EMAIL = 'sauravsonu216@gmail.com';
+const WEB_PRIVACY_URL = 'https://one-campus-snowy.vercel.app/privacy';
+const WEB_DELETE_URL = 'https://one-campus-snowy.vercel.app/delete-account';
 const WHATSAPP_NUMBER = ENV.WHATSAPP_NUMBER || '919801733223';
 const WHATSAPP_DISPLAY = ENV.WHATSAPP_DISPLAY || '+91 98017 33223';
 
@@ -55,7 +56,7 @@ const SECTIONS = [
     title: '5. Security & contact',
     items: [
       'Release traffic uses HTTPS in transit and hashed credentials on the server.',
-      `Questions? Reach BitAttend support on WhatsApp (${WHATSAPP_DISPLAY}).`,
+      `Questions? Email ${SUPPORT_EMAIL} or reach BitAttend support on WhatsApp (${WHATSAPP_DISPLAY}).`,
     ],
   },
 ];

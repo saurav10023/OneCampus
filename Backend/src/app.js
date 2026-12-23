@@ -27,6 +27,7 @@ try {
 //     origin or a pattern where * matches one hostname part (letters, digits and dashes).
 const BUILT_IN_ORIGINS = [
   'https://one-campus.vercel.app', // production alias
+  'https://one-campus-snowy.vercel.app', // production vercel deployment
   /^https:\/\/one-campus(-[a-z0-9]+)*-sauravsonu216-3147s-projects\.vercel\.app$/i, // previews and team alias
   'http://localhost:5173', // Vite dev server
   'http://localhost:3000',
