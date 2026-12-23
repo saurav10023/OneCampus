@@ -34,6 +34,7 @@ const STACK_PATHS = {
   CRStudio: '/cr-studio',
   AdminUsers: '/admin/users',
   Support: '/support',
+  Privacy: '/privacy',
 };
 
 const DYNAMIC_ROUTES = [

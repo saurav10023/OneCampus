@@ -47,10 +47,8 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-/* ───────── Glass theme (same as Calendar) ───────── */
-const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
-const RIM = 'rgba(255,255,255,0.20)';
+/* ───────── Smoked liquid glass (dark) / Soft clay (light) matching Frontend ───────── */
+const LINE = 'rgba(255,255,255,0.10)';
 const SOLID = '#F4F4F5';
 const ON_SOLID = '#111113';
 const alpha = (c, a, fallback) => {
@@ -60,26 +58,24 @@ const alpha = (c, a, fallback) => {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 };
 const tint = (color, dark) => ({
-  backgroundColor: alpha(color, dark ? 0.16 : 0.1, dark ? LINE : '#F1F5F9'),
-  borderWidth: HAIR,
-  borderColor: alpha(color, dark ? 0.4 : 0.26, dark ? LINE : 'rgba(15,23,42,0.08)'),
+  backgroundColor: alpha(color, dark ? 0.12 : 0.1, dark ? LINE : '#F1F5F9'),
+  borderWidth: 1,
+  borderColor: alpha(color, dark ? 0.30 : 0.26, dark ? LINE : 'rgba(15,23,42,0.08)'),
 });
-const tile = (colors, dark) => ({
-  backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
-  borderWidth: HAIR,
-  borderColor: dark ? LINE : colors.line,
-  ...(dark ? { borderTopColor: RIM } : {}),
+const tile = (colors) => ({
+  backgroundColor: colors.inset,
+  borderWidth: 1,
+  borderColor: colors.lineSoft,
+});
+const cardSurface = (colors, dark) => ({
+  backgroundColor: dark ? (colors.cardSurface || '#0D1017') : colors.surface,
+  borderWidth: 1,
+  borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
 });
 const solidOf = (colors, dark) => (dark ? SOLID : colors.accent);
 const onSolidOf = (dark) => (dark ? ON_SOLID : '#FFFFFF');
-/* The theme accent is too dim for small text on dark glass, so lift it there. */
-const accentText = (colors, dark) => {
-  const m = dark && /^#([0-9a-f]{6})$/i.exec(colors.accent || '');
-  if (!m) return colors.accent;
-  const n = parseInt(m[1], 16);
-  const up = (v) => Math.round(v + (255 - v) * 0.5);
-  return `rgb(${up((n >> 16) & 255)},${up((n >> 8) & 255)},${up(n & 255)})`;
-};
+const accentText = (colors) => colors.accentSoft || colors.accent;
 /* Verdict tones drawn with the calendar's colour wash */
 const washOf = (tone, colors, dark) => {
   const solid = { green: colors.okSolid, amber: colors.warnSolid, red: colors.badSolid }[tone];
@@ -472,7 +468,7 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
   );
 
   return (
-    <View style={[styles.card, tile(colors, dark)]}>
+    <View style={[styles.card, cardSurface(colors, dark)]}>
       <SectionHead
         icon={Calculator}
         title="Attendance planner"
@@ -801,7 +797,7 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
 };
 
 const styles = StyleSheet.create({
-  card: { padding: 10, borderRadius: 14, gap: 8, overflow: 'hidden' },
+  card: { padding: 14, borderRadius: 22, gap: 10, overflow: 'hidden' },
   flex1: { flex: 1, minWidth: 0 },
   smallText: { fontSize: 12 },
   eyebrow: { fontSize: 12, fontWeight: '700', letterSpacing: 0.4 },

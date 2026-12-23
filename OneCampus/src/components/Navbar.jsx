@@ -7,7 +7,7 @@ import {
 } from 'lucide-react-native';
 import { Link, useLocation, useNavigate } from '@/lib/router';
 import { useAuth } from '@/context/AuthContext';
-import { useThemeTokens, RADII } from '@/styles/darkTheme';
+import { useThemeTokens } from '@/styles/darkTheme';
 import BrandLogo from '@/components/BrandLogo';
 import {
   GlassBackdrop, GlassButton, GlassDivider, GlassSheen, HAS_BLUR, glassSurface, glassTokens,
@@ -105,11 +105,12 @@ const Navbar = ({ context }) => {
   const role = user?.role === 'admin' || user?.role === 'moderator' ? user.role : 'student';
   const translateX = progress.interpolate({ inputRange: [0, 1], outputRange: [WIDTH + 20, 0] });
   const ThemeIcon = dark ? Sun : Moon;
-  const overlay = dark ? 'rgba(0,0,0,0.38)' : 'rgba(15,23,42,0.16)';
+  const overlay = dark ? 'rgba(0,0,0,0.48)' : 'rgba(15,23,42,0.22)';
+  const well = dark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)';
 
   const brand = (
     <Link to="/" onPress={closeMenuImmediate} style={styles.brand}>
-      <BrandLogo size={28} />
+      <BrandLogo size={30} />
       <Text style={[styles.brandText, { color: colors.ink }]}>BitAttend</Text>
     </Link>
   );
@@ -145,7 +146,7 @@ const Navbar = ({ context }) => {
 
           <View style={styles.actions}>
             <GlassButton
-              round
+              radius={14}
               onPress={() => choose(dark ? 'light' : 'dark')}
               label={dark ? 'Use light theme' : 'Use dark theme'}
               style={styles.iconBtn}
@@ -159,13 +160,13 @@ const Navbar = ({ context }) => {
                 accessibilityRole="button"
                 accessibilityLabel="Your account"
                 hitSlop={4}
-                style={({ pressed }) => [styles.iconBtn, styles.center, pressed && { transform: [{ scale: 0.94 }] }]}
+                style={({ pressed }) => [styles.avatarBtn, styles.center, pressed && styles.pressed]}
               >
-                <Avatar name={name} colors={colors} dark={dark} size={34} />
+                <Avatar name={name} colors={colors} dark={dark} size={36} />
               </Pressable>
             ) : null}
 
-            <GlassButton round onPress={openMenu} label="Open menu" style={styles.iconBtn}>
+            <GlassButton radius={14} onPress={openMenu} label="Open menu" style={styles.iconBtn}>
               <Menu size={20} color={colors.ink} strokeWidth={2.2} />
             </GlassButton>
           </View>
@@ -203,65 +204,72 @@ const Navbar = ({ context }) => {
           >
             <GlassBackdrop light intensity={dark ? 80 : 90} />
 
+            {/* Header */}
             <View style={styles.drawerHead}>
-              {!loading && user ? (
-                <Pressable
-                  onPress={() => go('/profile')}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.profile, glassSurface(dark, { pressed, shadow: false })]}
-                >
-                  <GlassSheen dark={dark} />
-                  <Avatar name={name} colors={colors} dark={dark} size={40} />
-                  <View style={styles.flex}>
-                    <Text numberOfLines={1} style={[styles.name, { color: colors.ink }]}>{name}</Text>
-                    <Text style={[styles.role, { color: colors.muted }]}>{role}</Text>
-                  </View>
-                  <ChevronRight size={15} color={colors.faint} />
-                </Pressable>
-              ) : (
-                <View style={styles.flex}>{brand}</View>
-              )}
+              <View style={styles.flex}>{brand}</View>
               <GlassButton round onPress={closeMenu} label="Close menu" style={styles.iconBtn}>
                 <X size={18} color={colors.ink} strokeWidth={2.2} />
               </GlassButton>
             </View>
 
-            <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
+            {/* Profile card */}
+            {!loading && user ? (
+              <Pressable
+                onPress={() => go('/profile')}
+                accessibilityRole="button"
+                accessibilityLabel="Your account"
+                style={({ pressed }) => [styles.profile, glassSurface(dark, { pressed, strong: true, shadow: false })]}
+              >
+                <GlassSheen dark={dark} />
+                <Avatar name={name} colors={colors} dark={dark} size={44} />
+                <View style={styles.flex}>
+                  <Text numberOfLines={1} style={[styles.name, { color: colors.ink }]}>{name}</Text>
+                  <View style={[styles.rolePill, { backgroundColor: colors.brandBg }]}>
+                    <Text style={[styles.role, { color: colors.brandFg }]}>{role}</Text>
+                  </View>
+                </View>
+                <ChevronRight size={16} color={colors.muted} />
+              </Pressable>
+            ) : null}
+
+            {/* Links */}
+            <ScrollView style={styles.flex} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
               {NAV.filter((l) => !l.auth || user).map((l) => {
                 const active = l.end ? pathname === l.to : pathname.startsWith(l.to);
-                const tint = active ? colors.ink : colors.body;
                 return (
-                  <Pressable
-                    key={l.to}
-                    onPress={() => go(l.to)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    style={({ pressed }) => [
-                      styles.item,
-                      active
-                        ? glassSurface(dark, { strong: true, shadow: false })
-                        : pressed
-                          ? glassSurface(dark, { shadow: false })
-                          : null,
-                    ]}
-                  >
-                    {active ? <GlassSheen dark={dark} /> : null}
-                    <l.icon size={19} color={tint} strokeWidth={active ? 2.4 : 2} />
-                    <Text style={[styles.itemText, { color: tint, fontWeight: active ? '700' : '500' }]}>{l.label}</Text>
-                    {active ? <View style={[styles.dot, { backgroundColor: colors.accent }]} /> : null}
-                  </Pressable>
+                  <React.Fragment key={l.to}>
+                    {l.to === '/setups' ? <GlassDivider dark={dark} style={styles.groupDivider} /> : null}
+                    <Pressable
+                      onPress={() => go(l.to)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      style={({ pressed }) => [
+                        styles.item,
+                        active
+                          ? glassSurface(dark, { strong: true, shadow: false })
+                          : pressed
+                            ? glassSurface(dark, { shadow: false })
+                            : null,
+                      ]}
+                    >
+                      {active ? <GlassSheen dark={dark} /> : null}
+                      <View style={[styles.itemIcon, { backgroundColor: active ? colors.accent : well }]}>
+                        <l.icon size={18} color={active ? colors.onAccent : colors.body} strokeWidth={active ? 2.4 : 2} />
+                      </View>
+                      <Text style={[styles.itemText, { color: active ? colors.ink : colors.body, fontWeight: active ? '700' : '500' }]}>
+                        {l.label}
+                      </Text>
+                      <ChevronRight size={15} color={active ? colors.ink : colors.faint} />
+                    </Pressable>
+                  </React.Fragment>
                 );
               })}
             </ScrollView>
 
+            {/* Theme + account actions */}
             <GlassDivider dark={dark} style={styles.footDivider} />
             <View style={styles.foot}>
-              <View
-                style={[
-                  styles.segment,
-                  { backgroundColor: dark ? 'rgba(0,0,0,0.22)' : 'rgba(15,23,42,0.05)', borderColor: g.hairline },
-                ]}
-              >
+              <View style={[styles.segment, { backgroundColor: well, borderColor: g.hairline }]}>
                 {MODES.map((m) => {
                   const active = mode === m.key;
                   const tint = active ? colors.ink : colors.muted;
@@ -288,7 +296,7 @@ const Navbar = ({ context }) => {
                     logout();
                   }}
                   accessibilityRole="button"
-                  style={({ pressed }) => [styles.cta, { backgroundColor: pressed ? colors.badBg : 'transparent' }]}
+                  style={({ pressed }) => [styles.cta, { backgroundColor: colors.badBg, opacity: pressed ? 0.75 : 1 }]}
                 >
                   <LogOut size={17} color={colors.badIcon} />
                   <Text style={[styles.ctaText, { color: colors.badIcon }]}>Log out</Text>
@@ -315,60 +323,55 @@ const Navbar = ({ context }) => {
   );
 };
 
+const row = { flexDirection: 'row', alignItems: 'center' };
+
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
+  flex: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
   center: { alignItems: 'center', justifyContent: 'center' },
+  pressed: { transform: [{ scale: 0.94 }] },
 
-  bar: {
-    zIndex: 10,
-    shadowRadius: 16, shadowOffset: { width: 0, height: 6 },
-  },
+  bar: { zIndex: 10, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
   barClip: { ...StyleSheet.absoluteFillObject, overflow: 'hidden' },
-  barRow: {
-    minHeight: 58, paddingTop: 8, paddingBottom: 10, paddingLeft: 18, paddingRight: 12,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-  },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  brandText: { fontSize: 17, fontWeight: '800', letterSpacing: -0.4 },
-  ctx: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 36, marginTop: -1 },
+  barRow: { ...row, justifyContent: 'space-between', gap: 10, minHeight: 62, paddingVertical: 9, paddingLeft: 16, paddingRight: 12 },
+  brand: { ...row, gap: 9 },
+  brandText: { fontSize: 18, fontWeight: '800', letterSpacing: -0.5 },
+  ctx: { ...row, gap: 6, paddingLeft: 39, marginTop: -2 },
   ctxDot: { width: 6, height: 6, borderRadius: 3 },
-  ctxText: { fontSize: 11, fontWeight: '500' },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  iconBtn: { width: 40, height: 40, borderRadius: 20 },
+  ctxText: { flexShrink: 1, fontSize: 11.5, fontWeight: '500' },
+  actions: { ...row, gap: 8 },
+  iconBtn: { width: 40, height: 40, borderRadius: 14 },
+  avatarBtn: { width: 40, height: 40, borderRadius: 20 },
 
-  /* Floating glass sheet, inset from the edges like iOS */
   drawerShell: {
-    position: 'absolute', right: 8, width: '84%', maxWidth: WIDTH,
-    borderRadius: 28,
+    position: 'absolute', right: 8, width: '84%', maxWidth: WIDTH, borderRadius: 28,
     shadowOpacity: 0.3, shadowRadius: 30, shadowOffset: { width: 0, height: 12 }, elevation: 12,
   },
-  drawer: { flex: 1, borderRadius: 28, borderWidth: 1, overflow: 'hidden', paddingHorizontal: 12, paddingTop: 12, paddingBottom: 12 },
-  drawerHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 14 },
-  profile: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10,
-    padding: 8, borderRadius: 18, overflow: 'hidden',
-  },
-  name: { fontSize: 15, fontWeight: '700' },
-  role: { fontSize: 12, textTransform: 'capitalize' },
+  drawer: { flex: 1, borderRadius: 28, borderWidth: 1, overflow: 'hidden', padding: 12 },
+  drawerHead: { ...row, gap: 8, paddingLeft: 6, paddingBottom: 12 },
+  profile: { ...row, gap: 12, padding: 12, marginBottom: 12, borderRadius: 20, overflow: 'hidden' },
+  name: { fontSize: 15.5, fontWeight: '700' },
+  rolePill: { alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  role: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
 
-  list: { gap: 4, paddingBottom: 12 },
+  list: { gap: 2, paddingBottom: 10 },
+  groupDivider: { marginVertical: 6, marginHorizontal: 8 },
   item: {
-    height: 46, borderRadius: 14, borderWidth: 1, borderColor: 'transparent', overflow: 'hidden',
-    paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 14,
+    ...row, gap: 12, minHeight: 48, paddingLeft: 8, paddingRight: 12,
+    borderRadius: 16, borderWidth: 1, borderColor: 'transparent', overflow: 'hidden',
   },
+  itemIcon: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   itemText: { flex: 1, fontSize: 15 },
-  dot: { width: 6, height: 6, borderRadius: 3 },
 
   footDivider: { marginHorizontal: -4 },
   foot: { gap: 8, paddingTop: 12 },
-  segment: { flexDirection: 'row', padding: 3, gap: 3, borderRadius: 14, borderWidth: 1 },
+  segment: { flexDirection: 'row', padding: 3, gap: 3, borderRadius: 16, borderWidth: 1 },
   segmentBtn: {
-    flex: 1, height: 34, borderRadius: 11, borderWidth: 1, borderColor: 'transparent', overflow: 'hidden',
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
+    ...row, justifyContent: 'center', flex: 1, gap: 5, height: 38,
+    borderRadius: 13, borderWidth: 1, borderColor: 'transparent', overflow: 'hidden',
   },
   segmentText: { fontSize: 12, fontWeight: '600' },
-  cta: { height: 46, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  cta: { ...row, justifyContent: 'center', gap: 8, height: 48, borderRadius: 16 },
   ctaText: { fontSize: 14, fontWeight: '700' },
 });
 

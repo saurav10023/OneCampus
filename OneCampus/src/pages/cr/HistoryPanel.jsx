@@ -35,13 +35,13 @@ const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 /* ---------- glass helpers (same look as the Setups screen) ---------- */
 
 const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
+const LINE = 'rgba(255,255,255,0.10)';
 
 const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
+  borderWidth: 1,
+  backgroundColor: dark ? (pressed ? colors?.hover || '#141A28' : colors?.cardSurface || '#0D1017') : pressed ? colors.inset : colors.surface,
   borderColor: dark ? LINE : colors.line,
-  borderTopColor: dark ? 'rgba(255,255,255,0.20)' : colors.line,
+  borderTopColor: dark ? 'rgba(255,255,255,0.18)' : colors.line,
 });
 
 const alpha = (c, a, fallback) => {
@@ -260,8 +260,8 @@ const HistoryPanel = ({ scheduleId, isAdmin, readOnly, version, onChanged }) => 
 const styles = StyleSheet.create({
   page: { gap: 6 },
   center: { textAlign: 'center' },
-  card: { borderRadius: 12, paddingHorizontal: 10 },
-  empty: { borderRadius: 12, padding: 16, alignItems: 'center', gap: 6 },
+  card: { borderRadius: 20, paddingHorizontal: 12 },
+  empty: { borderRadius: 22, padding: 18, alignItems: 'center', gap: 6 },
   dayRow: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8 },
   emptyTitle: { flex: 0 },
   dayText: { flex: 1, fontSize: 13, fontWeight: '700', textAlign: 'left' },
@@ -274,7 +274,7 @@ const styles = StyleSheet.create({
   noteText: { fontSize: 12, lineHeight: 17 },
 
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 },
-  btn: { minHeight: 30, borderRadius: 9, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  btn: { minHeight: 30, borderRadius: 12, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 5 },
   btnText: { fontSize: 12, fontWeight: '700' },
 });
 

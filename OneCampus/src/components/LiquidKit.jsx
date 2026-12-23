@@ -9,41 +9,49 @@ export const rgba = (c, a, fb = 'transparent') => {
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
 };
 export const surface = (colors, dark, pressed) => ({
-  borderWidth: StyleSheet.hairlineWidth,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
-  borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+  borderWidth: 1,
+  backgroundColor: pressed ? colors.hover : colors.inset,
+  borderColor: colors.line,
 });
 export const tint = (c, dark, pressed) => ({
-  borderWidth: StyleSheet.hairlineWidth,
-  backgroundColor: rgba(c, (dark ? 0.14 : 0.08) + (pressed ? 0.07 : 0), '#F1F5F9'),
-  borderColor: rgba(c, dark ? 0.38 : 0.24, '#CBD5E1'),
-  ...(dark ? { borderTopColor: rgba(c, 0.55, '#CBD5E1') } : {}),
+  borderWidth: 1,
+  backgroundColor: rgba(c, (dark ? 0.12 : 0.08) + (pressed ? 0.06 : 0), '#F1F5F9'),
+  borderColor: rgba(c, dark ? 0.30 : 0.24, '#CBD5E1'),
 });
 
 const GlassCard = GlassModule.default || GlassModule.GlassCard;
 export const Panel = ({ style, children }) => {
   const { colors, dark } = useThemeTokens();
   const body = (
-    <View style={[!GlassCard && surface(colors, dark), kit.panel, style,
-      GlassCard && { backgroundColor: dark ? 'rgba(0,0,0,0.38)' : rgba(colors.accent, 0.025) }]}>
+    <View
+      style={[
+        !GlassCard && {
+          borderWidth: 1,
+          backgroundColor: dark ? (colors.cardSurface || '#0D1017') : colors.surface,
+          borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+          ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
+        },
+        kit.panel,
+        style,
+      ]}
+    >
       {children}
     </View>
   );
-  return GlassCard ? <GlassCard radius={18}>{body}</GlassCard> : body;
+  return GlassCard ? <GlassCard radius={22}>{body}</GlassCard> : body;
 };
 
 // Small button: pass `color` for a tinted one, `solid` for the main action
 export const Btn = ({ icon: Icon, label, onPress, color, solid, disabled, loading, style }) => {
   const { colors, dark } = useThemeTokens();
   const c = color || colors.accent;
-  const fg = solid && !dark ? '#FFFFFF' : colors.ink;
+  const fg = solid ? '#FFFFFF' : colors.ink;
   return (
     <Pressable onPress={onPress} disabled={disabled || loading} hitSlop={4} accessibilityRole="button"
       style={({ pressed }) => [
         kit.btn,
-        solid && !dark ? { backgroundColor: c, opacity: pressed ? 0.85 : 1 }
-          : solid || color ? tint(c, dark, pressed) : surface(colors, dark, pressed),
+        solid ? { backgroundColor: c, borderColor: c, opacity: pressed ? 0.88 : 1 }
+          : color ? tint(c, dark, pressed) : surface(colors, dark, pressed),
         disabled && { opacity: 0.5 },
         style,
       ]}>
@@ -54,7 +62,7 @@ export const Btn = ({ icon: Icon, label, onPress, color, solid, disabled, loadin
 };
 
 const kit = StyleSheet.create({
-  panel: { borderRadius: 18, overflow: 'hidden', padding: 10, gap: 8 },
-  btn: { minHeight: 34, borderRadius: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
-  btnText: { fontSize: 12.5, fontWeight: '700' },
+  panel: { borderRadius: 22, overflow: 'hidden', padding: 14, gap: 10 },
+  btn: { minHeight: 36, borderRadius: 12, borderWidth: 1, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  btnText: { fontSize: 12.5, fontWeight: '600' },
 });

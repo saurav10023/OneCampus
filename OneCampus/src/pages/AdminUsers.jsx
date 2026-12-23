@@ -16,11 +16,11 @@ import * as GlassModule from '@/components/Glass';
 /* ---------- Liquid Glass ---------- */
 const HAIR = StyleSheet.hairlineWidth;
 const DARK = {
-  fill: 'rgba(255,255,255,0.065)', press: 'rgba(255,255,255,0.10)', line: 'rgba(255,255,255,0.11)',
-  rim: 'rgba(255,255,255,0.20)', tint: 'rgba(0,0,0,0.38)',
+  card: '#0D1017', fill: '#0C1018', press: '#141A28', line: 'rgba(255,255,255,0.10)',
+  rim: 'rgba(255,255,255,0.18)',
 };
 const flat = ({ pressed } = {}) => ({
-  backgroundColor: pressed ? DARK.press : DARK.fill, borderWidth: HAIR, borderColor: DARK.line, borderTopColor: DARK.rim,
+  backgroundColor: pressed ? DARK.press : DARK.fill, borderWidth: 1, borderColor: DARK.line, borderTopColor: 'rgba(255,255,255,0.15)',
 });
 const alpha = (c, a, fallback) => {
   const m = typeof c === 'string' && /^#([0-9a-f]{6})$/i.exec(c);
@@ -30,9 +30,9 @@ const alpha = (c, a, fallback) => {
 };
 const tinted = (color, dark, pressed) => ({
   backgroundColor: alpha(color, dark ? (pressed ? 0.22 : 0.14) : pressed ? 0.14 : 0.08, dark ? DARK.press : '#F1F5F9'),
-  borderWidth: HAIR,
-  borderColor: alpha(color, dark ? 0.38 : 0.24, DARK.line),
-  ...(dark ? { borderTopColor: alpha(color, 0.55, DARK.rim) } : {}),
+  borderWidth: dark ? 1 : HAIR,
+  borderColor: alpha(color, dark ? 0.36 : 0.24, DARK.line),
+  ...(dark ? { borderTopColor: alpha(color, 0.48, DARK.rim) } : {}),
 });
 const neutral = (colors, dark, pressed) =>
   dark ? flat({ pressed }) : { backgroundColor: pressed ? colors.inset : colors.surface, borderWidth: HAIR, borderColor: colors.line };
@@ -44,10 +44,15 @@ const Panel = ({ style, children }) => {
   const body = (
     <View
       style={[
-        !GlassCard && neutral(colors, dark),
+        !GlassCard && {
+          backgroundColor: dark ? DARK.card : colors.surface,
+          borderWidth: dark ? 1 : HAIR,
+          borderColor: dark ? DARK.line : colors.line,
+          ...(dark ? { borderTopColor: DARK.rim } : {}),
+        },
         style,
         { borderRadius: 22, overflow: 'hidden' },
-        GlassCard && { backgroundColor: dark ? DARK.tint : alpha(colors.accent, 0.025, 'transparent') },
+        GlassCard && !dark && { backgroundColor: alpha(colors.accent, 0.025, 'transparent') },
       ]}
     >
       {children}
@@ -558,14 +563,14 @@ const styles = StyleSheet.create({
   center: { alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
-  top: { padding: 10, gap: 8 },
+  top: { padding: 12, gap: 8 },
   title: { fontSize: 18, fontWeight: '800', letterSpacing: -0.4, marginHorizontal: 2 },
-  search: { flex: 1, height: 34, borderRadius: 10, paddingHorizontal: 9, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  search: { flex: 1, height: 36, borderRadius: 12, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
   input: { flex: 1, height: '100%', fontSize: 12.5, paddingVertical: 0 },
-  iconBtn: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   badgeDot: { position: 'absolute', top: 3, right: 3, width: 7, height: 7, borderRadius: 4 },
   statRow: { flexDirection: 'row', gap: 5 },
-  stat: { flex: 1, borderRadius: 12, paddingVertical: 5, alignItems: 'center' },
+  stat: { flex: 1, borderRadius: 14, paddingVertical: 5, alignItems: 'center' },
   statValue: { fontSize: 15, fontWeight: '800' },
   statLabel: { fontSize: 10, fontWeight: '600' },
   filters: { borderTopWidth: HAIR, paddingTop: 8, gap: 6 },
@@ -575,10 +580,10 @@ const styles = StyleSheet.create({
   meta: { fontSize: 11.5, lineHeight: 16 },
   link: { fontSize: 12, fontWeight: '700' },
   name: { fontSize: 13.5, fontWeight: '700' },
-  list: { gap: 5 },
-  skel: { height: 58, borderRadius: 14 },
-  empty: { borderRadius: 14, padding: 20, alignItems: 'center', gap: 5 },
-  userRow: { borderRadius: 14, paddingHorizontal: 10, paddingVertical: 7, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  list: { gap: 6 },
+  skel: { height: 58, borderRadius: 16 },
+  empty: { borderRadius: 22, padding: 20, alignItems: 'center', gap: 5 },
+  userRow: { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
   statusDot: { position: 'absolute', right: -1, bottom: -1, width: 10, height: 10, borderRadius: 5, borderWidth: 2 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 3 },
   pager: { justifyContent: 'center', gap: 14, paddingTop: 2 },

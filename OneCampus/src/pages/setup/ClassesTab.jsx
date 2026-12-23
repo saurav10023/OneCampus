@@ -60,15 +60,15 @@ const day3 = (d) => WEEKDAYS[d]?.slice(0, 3) || '';
 /* ---------- glass helpers (same as Subjects) ---------- */
 
 const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
+const LINE = 'rgba(255,255,255,0.10)';
 const SOLID = '#F4F4F5';
 const ON_SOLID = '#111113';
 
 const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
+  borderWidth: 1,
+  backgroundColor: dark ? (pressed ? colors.hover || '#141A28' : colors.cardSurface || '#0D1017') : pressed ? colors.inset : colors.surface,
   borderColor: dark ? LINE : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
 });
 
 const alpha = (c, a, fallback) => {
@@ -78,9 +78,9 @@ const alpha = (c, a, fallback) => {
 };
 
 const tinted = (color, dark) => ({
-  borderWidth: HAIR,
+  borderWidth: 1,
   backgroundColor: alpha(color, dark ? 0.14 : 0.08, '#F1F5F9'),
-  borderColor: alpha(color, dark ? 0.38 : 0.24, 'rgba(15,23,42,0.08)'),
+  borderColor: alpha(color, dark ? 0.36 : 0.24, 'rgba(15,23,42,0.08)'),
 });
 
 /* ---------- small building blocks ---------- */
@@ -1376,18 +1376,18 @@ const styles = StyleSheet.create({
   pill: { flexDirection: 'row', alignItems: 'center', minHeight: 18, paddingHorizontal: 7, borderRadius: 999 },
   pillText: { fontSize: 10.5, fontWeight: '700' },
 
-  btn: { minHeight: 34, borderRadius: 10, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  btn: { minHeight: 34, borderRadius: 12, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   btnText: { fontSize: 12, fontWeight: '700' },
-  iconBtn: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
 
-  iconTile: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  emptyBox: { borderRadius: 14, padding: 14, alignItems: 'center', gap: 4 },
+  iconTile: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  emptyBox: { borderRadius: 22, padding: 16, alignItems: 'center', gap: 4 },
 
   dot: { width: 8, height: 8, borderRadius: 999 },
   edge: { position: 'absolute', left: 0, top: 9, bottom: 9, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
 
-  segWrap: { flexDirection: 'row', borderRadius: 11, padding: 2, gap: 2 },
-  segBtn: { height: 28, paddingHorizontal: 11, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  segWrap: { flexDirection: 'row', borderRadius: 13, padding: 3, gap: 3 },
+  segBtn: { height: 28, paddingHorizontal: 11, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
 
   controlsRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   ctrlLinks: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -1395,17 +1395,17 @@ const styles = StyleSheet.create({
   ctrlBtnText: { fontSize: 12, fontWeight: '700' },
 
   formatGrid: { flexDirection: 'row', gap: 6 },
-  formatCard: { flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 8, gap: 1, justifyContent: 'center' },
+  formatCard: { flex: 1, minWidth: 0, borderRadius: 16, paddingHorizontal: 11, paddingVertical: 8, gap: 1, justifyContent: 'center' },
   formatTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 
-  groupCard: { borderRadius: 13, overflow: 'hidden' },
+  groupCard: { borderRadius: 20, overflow: 'hidden' },
   groupTrigger: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 13, paddingRight: 10, paddingVertical: 9 },
   groupTitleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   groupTitle: { fontSize: 13.5, fontWeight: '700', flexShrink: 1 },
   groupBadges: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 5 },
   groupBody: { borderTopWidth: HAIR, padding: 7, gap: 5 },
 
-  ruleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 10, paddingLeft: 8, paddingRight: 4, paddingVertical: 7 },
+  ruleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 14, paddingLeft: 8, paddingRight: 4, paddingVertical: 7 },
   ruleTime: { width: 40, alignItems: 'center' },
   ruleStart: { fontSize: 12.5, fontWeight: '800' },
   ruleEnd: { fontSize: 10.5 },
@@ -1414,10 +1414,10 @@ const styles = StyleSheet.create({
   ruleTitle: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
   rowActions: { flexDirection: 'row', alignItems: 'center' },
 
-  dashedAddBtn: { height: 32, borderRadius: 9, borderWidth: 1, borderStyle: 'dashed', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  dashedAddBtn: { height: 32, borderRadius: 11, borderWidth: 1, borderStyle: 'dashed', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
 
   extraBtns: { flexDirection: 'row', gap: 6 },
-  extraCard: { borderRadius: 13, overflow: 'hidden', paddingLeft: 14, paddingRight: 6, paddingVertical: 9, paddingBottom: 10 },
+  extraCard: { borderRadius: 20, overflow: 'hidden', paddingLeft: 14, paddingRight: 6, paddingVertical: 9, paddingBottom: 10 },
   extraTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   extraTrack: { height: 4, borderRadius: 999, overflow: 'hidden', marginTop: 7, marginRight: 8 },
   extraFill: { height: '100%', borderRadius: 999 },

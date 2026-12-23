@@ -15,10 +15,8 @@ import {
 } from '@/components/Ui';
 import { useThemeTokens } from '@/styles/darkTheme';
 
-/* ───────── Glass theme (same as Calendar) ───────── */
-const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
-const RIM = 'rgba(255,255,255,0.20)';
+/* ───────── Smoked liquid glass (dark) / Soft clay (light) matching Frontend ───────── */
+const LINE = 'rgba(255,255,255,0.10)';
 const SOLID = '#F4F4F5';
 const ON_SOLID = '#111113';
 const alpha = (c, a, fallback) => {
@@ -28,15 +26,14 @@ const alpha = (c, a, fallback) => {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 };
 const tint = (color, dark) => ({
-  backgroundColor: alpha(color, dark ? 0.16 : 0.1, dark ? LINE : '#F1F5F9'),
-  borderWidth: HAIR,
-  borderColor: alpha(color, dark ? 0.4 : 0.26, dark ? LINE : 'rgba(15,23,42,0.08)'),
+  backgroundColor: alpha(color, dark ? 0.12 : 0.1, dark ? LINE : '#F1F5F9'),
+  borderWidth: 1,
+  borderColor: alpha(color, dark ? 0.30 : 0.26, dark ? LINE : 'rgba(15,23,42,0.08)'),
 });
-const tile = (colors, dark) => ({
-  backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
-  borderWidth: HAIR,
-  borderColor: dark ? LINE : colors.line,
-  ...(dark ? { borderTopColor: RIM } : {}),
+const tile = (colors) => ({
+  backgroundColor: colors.inset,
+  borderWidth: 1,
+  borderColor: colors.line,
 });
 const solidOf = (colors, dark) => (dark ? SOLID : colors.accent);
 const onSolidOf = (dark) => (dark ? ON_SOLID : '#FFFFFF');
@@ -480,11 +477,11 @@ const styles = StyleSheet.create({
   ruleTitle: { fontSize: 14, fontWeight: '700' },
   ruleMeta: { fontSize: 12.5 },
   actions: { flexDirection: 'row', gap: 5, flexShrink: 0 },
-  iconBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  addBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 36, paddingHorizontal: 12, borderRadius: 10 },
+  iconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  addBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 36, paddingHorizontal: 12, borderRadius: 12 },
   addBtnText: { fontSize: 13, fontWeight: '700' },
   actionText: { fontSize: 14, fontWeight: '600' },
-  ruleRow: { borderRadius: 12, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 8, paddingLeft: 12, paddingRight: 8 },
+  ruleRow: { borderRadius: 16, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 10, paddingLeft: 14, paddingRight: 10 },
   ruleEdge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
   timeBox: { minWidth: 46, alignItems: 'flex-end' },
   timeStart: { fontSize: 13, fontWeight: '800' },

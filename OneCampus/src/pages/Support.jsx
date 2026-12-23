@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ChevronDown, ChevronRight, ChevronUp, Bug, LifeBuoy, MessageCircle, Megaphone } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, Bug, LifeBuoy, MessageCircle, Megaphone, ShieldCheck, Trash2 } from 'lucide-react-native';
 import { useNavigate } from '@/lib/router';
 import { useAuth } from '@/context/AuthContext';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -34,16 +34,16 @@ const HAIR = StyleSheet.hairlineWidth;
 
 /* Same neutral glass as the home, onboarding and form screens */
 const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
-  borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+  borderWidth: 1,
+  backgroundColor: dark ? (pressed ? colors.hover || '#141A28' : colors.cardSurface || '#0D1017') : pressed ? colors.inset : colors.surface,
+  borderColor: dark ? 'rgba(255,255,255,0.10)' : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
 });
 
 const IconTile = ({ icon: Icon, color, background }) => {
   const { colors, dark } = useThemeTokens();
   return (
-    <View style={[s.icon, { backgroundColor: background || (dark ? 'rgba(255,255,255,0.08)' : colors.inset) }]}>
+    <View style={[s.icon, { backgroundColor: background || (dark ? colors.inset || '#0C1018' : colors.inset), borderWidth: dark && !background ? 1 : 0, borderColor: dark ? 'rgba(255,255,255,0.08)' : 'transparent' }]}>
       <Icon size={17} color={color || colors.ink} />
     </View>
   );
@@ -146,6 +146,18 @@ const Support = () => {
             onPress={() => navigate('/cr-studio')}
           />
         )}
+        <ActionCard
+          icon={ShieldCheck}
+          title="Privacy policy"
+          subtitle="How BitAttend handles your data"
+          onPress={() => navigate('/privacy')}
+        />
+        <ActionCard
+          icon={Trash2}
+          title="Account deletion"
+          subtitle={user ? 'Manage or delete your account in Profile' : 'Delete your account online'}
+          onPress={() => (user ? navigate('/profile') : open('https://one-campus.vercel.app/delete-account'))}
+        />
       </View>
 
       <View style={s.group}>
@@ -162,16 +174,16 @@ const s = StyleSheet.create({
   page: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 10, paddingBottom: 32, gap: 14 },
   group: { gap: 8 },
   flex: { flex: 1, minWidth: 0 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, padding: 12 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 22, padding: 14 },
   heading: { fontSize: 20, fontWeight: '800', letterSpacing: -0.4 },
   sub: { fontSize: 12.5, lineHeight: 18, marginTop: 2 },
   section: { fontSize: 15, fontWeight: '700', letterSpacing: -0.2, paddingHorizontal: 2 },
-  icon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  action: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 58, padding: 10, borderRadius: 14 },
+  icon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 58, padding: 12, borderRadius: 18 },
   title: { fontSize: 13, fontWeight: '700' },
   meta: { fontSize: 11.5, lineHeight: 16, marginTop: 1 },
-  faq: { borderRadius: 14, overflow: 'hidden' },
-  faqHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingHorizontal: 12, paddingVertical: 10 },
+  faq: { borderRadius: 18, overflow: 'hidden' },
+  faqHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingHorizontal: 14, paddingVertical: 10 },
   answerWrap: { padding: 12, borderTopWidth: HAIR },
   answer: { fontSize: 12.5, lineHeight: 19 },
 });

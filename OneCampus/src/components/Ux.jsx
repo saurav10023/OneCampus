@@ -63,10 +63,11 @@ export const Skeleton = ({ height = 80, style }) => {
       style={[
         {
           height,
-          borderRadius: 20,
-          backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
-          borderWidth: HAIR,
+          borderRadius: 22,
+          backgroundColor: dark ? (colors.cardSurface || '#0D1017') : colors.surface,
+          borderWidth: 1,
           borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+          ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
           opacity: pulse,
         },
         style,
@@ -120,10 +121,10 @@ export const Tabs = ({ items, value, onChange, size = 'md', style }) => {
       accessibilityRole="tablist"
       style={[
         {
-          borderRadius: 18,
-          backgroundColor: dark ? 'rgba(255,255,255,0.06)' : colors.inset,
-          borderWidth: HAIR,
-          borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+          borderRadius: 14,
+          backgroundColor: colors.inset,
+          borderWidth: 1,
+          borderColor: colors.line,
           padding: 4,
           alignSelf: 'flex-start',
           maxWidth: '100%',
@@ -150,8 +151,8 @@ export const Tabs = ({ items, value, onChange, size = 'md', style }) => {
               gap: 6,
               height: h,
               paddingHorizontal: size === 'sm' ? 12 : 14,
-              borderRadius: 14,
-              backgroundColor: on ? colors.accent : pressed ? (dark ? 'rgba(255,255,255,0.10)' : colors.line) : 'transparent',
+              borderRadius: 10,
+              backgroundColor: on ? colors.accent : pressed ? colors.hover : 'transparent',
             })}
           >
             {Icon && <Icon size={15} color={fg} />}

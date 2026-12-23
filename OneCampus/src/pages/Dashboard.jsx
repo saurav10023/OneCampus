@@ -39,19 +39,25 @@ import Ring from '@/components/Ring';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { toneFor } from '@/styles/tones';
 
-/* ───────── Glass theme (matches Setups) ─────────
-   Surfaces, controls and tabs are neutral glass. Colour appears only
-   when it describes a situation: status, events and cancellations. */
+/* ───────── Smoked Liquid Glass (dark) / Soft Clay (light) matching Frontend ───────── */
 const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
+const LINE = 'rgba(255,255,255,0.10)';
 const SOLID = '#F4F4F5';
 const ON_SOLID = '#111113';
 
-const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
-  borderColor: dark ? LINE : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+/* Card shell surface (matches Frontend .oc-card) */
+const cardSurface = (colors, dark) => ({
+  borderWidth: 1,
+  backgroundColor: dark ? (colors.cardSurface || '#0D1017') : colors.surface,
+  borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
+});
+
+/* Inset control / row surface (matches Frontend --inset + --line / --line-soft) */
+const surface = (colors, dark, pressed, soft = false) => ({
+  borderWidth: 1,
+  backgroundColor: pressed ? colors.hover : colors.inset,
+  borderColor: soft ? colors.lineSoft : colors.line,
 });
 
 /* '#3B82F6' + 0.12 → 'rgba(59,130,246,0.12)'. Non-hex colours use the fallback. */
@@ -64,21 +70,24 @@ const alpha = (c, a, fallback) => {
 
 /* Situation colour: chips, tiles, banners */
 const tinted = (color, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: alpha(color, dark ? (pressed ? 0.22 : 0.14) : pressed ? 0.14 : 0.08, '#F1F5F9'),
-  borderColor: alpha(color, dark ? 0.38 : 0.24, 'rgba(15,23,42,0.08)'),
+  borderWidth: 1,
+  backgroundColor: alpha(color, dark ? (pressed ? 0.22 : 0.12) : pressed ? 0.14 : 0.08, '#F1F5F9'),
+  borderColor: alpha(color, dark ? 0.30 : 0.24, 'rgba(15,23,42,0.08)'),
 });
 
-const tileBg = (colors, dark) => (dark ? 'rgba(255,255,255,0.08)' : alpha(colors.accent, 0.12, colors.brandBg));
+const tileBg = (colors, dark) => (dark ? 'rgba(255,255,255,0.06)' : colors.brandBg);
 
 /* Recessed placeholder block used by the loading skeletons */
-const well = (colors, dark) =>
-  dark ? surface(colors, true) : { backgroundColor: colors.inset, borderWidth: HAIR, borderColor: colors.lineSoft };
+const well = (colors) => ({
+  backgroundColor: colors.inset,
+  borderWidth: 1,
+  borderColor: colors.lineSoft,
+});
 
-/* Card shell: the same glass surface as Setups */
+/* Card shell: smoked glass in dark, clay in light */
 const Panel = ({ style, children }) => {
   const { colors, dark } = useThemeTokens();
-  return <View style={[style, surface(colors, dark), styles.panel]}>{children}</View>;
+  return <View style={[cardSurface(colors, dark), styles.panel, style]}>{children}</View>;
 };
 
 const DAY = 86400000;
@@ -328,24 +337,24 @@ const IconBtn = ({ icon: Icon, onPress, disabled, label, colors }) => {
         pressed && { transform: [{ scale: 0.96 }] },
       ]}
     >
-      <Icon size={16} color={dark ? colors.ink : colors.accent} />
+      <Icon size={16} color={colors.body} />
     </Pressable>
   );
 };
 
 const PrimaryBtn = ({ label, onPress, style }) => {
-  const { colors, dark } = useThemeTokens();
+  const { colors } = useThemeTokens();
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       style={({ pressed }) => [
         styles.primaryBtn,
-        { backgroundColor: dark ? SOLID : colors.accent, opacity: pressed ? 0.88 : 1 },
+        { backgroundColor: colors.accent, opacity: pressed ? 0.88 : 1 },
         style,
       ]}
     >
-      <Text style={[styles.smallBtnText, { color: dark ? ON_SOLID : '#FFFFFF' }]}>{label}</Text>
+      <Text style={[styles.smallBtnText, { color: '#FFFFFF' }]}>{label}</Text>
     </Pressable>
   );
 };
@@ -360,10 +369,12 @@ const SmallBtn = ({ children, onPress, colors, tone }) => {
       accessibilityRole="button"
       style={({ pressed }) => [
         styles.smallBtn,
-        surface(colors, dark, pressed),
+        accent
+          ? { backgroundColor: pressed ? colors.hover : colors.brandBg, borderColor: colors.brandLine }
+          : surface(colors, dark, pressed),
       ]}
     >
-      <Text style={[styles.smallBtnText, { color: accent ? (dark ? colors.ink : colors.accent) : colors.ink }]}>{children}</Text>
+      <Text style={[styles.smallBtnText, { color: accent ? (dark ? colors.brandFg : colors.brandFg) : colors.ink }]}>{children}</Text>
     </Pressable>
   );
 };
@@ -463,8 +474,8 @@ const DayBlock = ({
       <View style={styles.flex1}>
         {isToday ? (
           <View style={styles.titleRow}>
-            <View style={[styles.todayPill, surface(colors, dark)]}>
-              <Text style={[styles.eyebrow, { color: dark ? colors.ink : colors.accent }]}>Today</Text>
+            <View style={[styles.todayPill, { backgroundColor: colors.brandBg, borderWidth: 1, borderColor: colors.brandLine }]}>
+              <Text style={[styles.eyebrow, { color: colors.accentSoft }]}>Today</Text>
             </View>
             <Text numberOfLines={1} style={[styles.todayTitle, { color: colors.ink }]}>
               {longDate(shown) || heading}
@@ -527,15 +538,15 @@ const DayBlock = ({
         ) : null}
 
         {showBody && next && day?.now ? (
-          <View style={[styles.nextPill, surface(colors, dark)]}>
-            <View style={[styles.nextTile, { backgroundColor: tileBg(colors, dark) }]}>
-              <CalendarClock size={14} color={dark ? colors.ink : colors.accent} />
+          <View style={[styles.nextPill, surface(colors, dark, false, true)]}>
+            <View style={[styles.nextTile, { backgroundColor: tileBg(colors, dark), borderWidth: 1, borderColor: dark ? colors.line : colors.brandLine }]}>
+              <CalendarClock size={14} color={colors.accentSoft} />
             </View>
             <View style={styles.flex1}>
               <Text style={[styles.nextVal, { color: colors.ink }]} numberOfLines={1}>
-                <Text style={[styles.nextLabel, { color: dark ? colors.body : colors.brandFg }]}>NEXT  </Text>
+                <Text style={[styles.nextLabel, { color: colors.accentSoft }]}>NEXT  </Text>
                 {next.subject?.name || 'Class'}{' '}
-                <Text style={{ color: dark ? colors.muted : colors.accent }}>{untilText(day.now, next.plannedStartTime)}</Text>
+                <Text style={{ color: colors.accentSoft }}>{untilText(day.now, next.plannedStartTime)}</Text>
               </Text>
             </View>
           </View>
@@ -551,7 +562,7 @@ const DayBlock = ({
                     styles.seg,
                     {
                       backgroundColor:
-                        dark && (!c.status || c.status === 'pending') ? LINE : statusColorOf(colors, c.status),
+                        !c.status || c.status === 'pending' ? colors.track : statusColorOf(colors, c.status),
                     },
                   ]}
                 />
@@ -584,14 +595,14 @@ const DayBlock = ({
                     style={({ pressed }) => [
                       styles.bulkChip,
                       {
-                        backgroundColor: colors.okBg,
-                        borderColor: colors.okLine,
-                        opacity: bulkBusy ? 0.6 : pressed ? 0.85 : 1,
+                        backgroundColor: colors.okBtn,
+                        borderColor: colors.okBtn,
+                        opacity: bulkBusy ? 0.55 : pressed ? 0.88 : 1,
                       },
                     ]}
                   >
-                    <Check size={12} color={colors.okIcon} />
-                    <Text style={[styles.bulkChipText, { color: colors.okFg }]}>
+                    <Check size={12} color="#FFFFFF" strokeWidth={2.6} />
+                    <Text style={[styles.bulkChipText, { color: '#FFFFFF' }]}>
                       {bulkBusy === 'present' ? 'Marking…' : 'All Present'}
                     </Text>
                   </Pressable>
@@ -603,14 +614,14 @@ const DayBlock = ({
                     style={({ pressed }) => [
                       styles.bulkChip,
                       {
-                        backgroundColor: colors.badBg,
-                        borderColor: colors.badLine,
-                        opacity: bulkBusy ? 0.6 : pressed ? 0.85 : 1,
+                        backgroundColor: colors.badBtn,
+                        borderColor: colors.badBtn,
+                        opacity: bulkBusy ? 0.55 : pressed ? 0.88 : 1,
                       },
                     ]}
                   >
-                    <X size={12} color={colors.badIcon} />
-                    <Text style={[styles.bulkChipText, { color: colors.badFg }]}>
+                    <X size={12} color="#FFFFFF" strokeWidth={2.6} />
+                    <Text style={[styles.bulkChipText, { color: '#FFFFFF' }]}>
                       {bulkBusy === 'absent' ? 'Marking…' : 'All Absent'}
                     </Text>
                   </Pressable>
@@ -656,9 +667,9 @@ const DayBlock = ({
                   );
                 })
               ) : (
-                <View style={[styles.emptyDay, surface(colors, dark)]}>
-                  <View style={[styles.emptyTile, { backgroundColor: tileBg(colors, dark) }]}>
-                    <CalendarClock size={16} color={dark ? colors.ink : colors.accent} />
+                <View style={[styles.emptyDay, surface(colors, dark, false, true)]}>
+                  <View style={[styles.emptyTile, { backgroundColor: tileBg(colors, dark), borderWidth: 1, borderColor: dark ? colors.line : colors.brandLine }]}>
+                    <CalendarClock size={16} color={colors.accentSoft} />
                   </View>
                   <View style={styles.flex1}>
                     <Text style={[styles.emptyDayTitle, { color: colors.ink }]}>
@@ -711,11 +722,10 @@ const DayChip = ({ date, info, selected, isToday, onSelect, colors }) => {
   const look = (pressed) => {
     if (selected) {
       const fill = dark ? SOLID : colors.accent;
-      return { backgroundColor: fill, borderColor: fill, borderWidth: HAIR, opacity: pressed ? 0.88 : 1 };
+      return { backgroundColor: fill, borderColor: fill, borderWidth: 1, opacity: pressed ? 0.88 : 1 };
     }
-    const base = full && kTone ? tinted(kTone.solid, dark, pressed) : surface(colors, dark, pressed);
-    const ring = dark ? 'rgba(255,255,255,0.55)' : colors.accent;
-    return [base, isToday && { borderWidth: 1.5, borderColor: ring, borderTopColor: ring }];
+    const base = full && kTone ? tinted(kTone.solid, dark, pressed) : surface(colors, dark, pressed, true);
+    return [base, isToday && { borderWidth: 1, borderColor: colors.brandRing, backgroundColor: colors.brandBg }];
   };
 
   return (
@@ -1020,8 +1030,22 @@ const Dashboard = () => {
         : overallTone === 'red'
           ? colors.badFg
           : colors.muted;
-  const statusSolid =
-    overallTone === 'green' ? colors.okSolid : overallTone === 'amber' ? colors.warnSolid : overallTone === 'red' ? colors.badSolid : colors.muted;
+  const statusBg =
+    overallTone === 'green'
+      ? colors.okBg
+      : overallTone === 'amber'
+        ? colors.warnBg
+        : overallTone === 'red'
+          ? colors.badBg
+          : colors.inset;
+  const statusLine =
+    overallTone === 'green'
+      ? colors.okLine
+      : overallTone === 'amber'
+        ? colors.warnLine
+        : overallTone === 'red'
+          ? colors.badLine
+          : colors.lineSoft;
 
   const error = today.error || tomorrow.error || detail.error || markError;
 
@@ -1060,21 +1084,21 @@ const Dashboard = () => {
               <Text style={[styles.sectionLabel, { color: colors.muted }]}>Overall attendance</Text>
               <Link to="/attendance">
                 <View style={[styles.detailsPill, surface(colors, dark)]}>
-                  <Text style={[styles.detailsLink, { color: dark ? colors.ink : colors.accent }]}>Planner</Text>
-                  <ArrowRight size={13} color={dark ? colors.ink : colors.accent} />
+                  <Text style={[styles.detailsLink, { color: colors.accentSoft }]}>Planner</Text>
+                  <ArrowRight size={13} color={colors.accentSoft} />
                 </View>
               </Link>
             </View>
             {overall?.pct != null ? (
               <>
                 <View style={styles.ringRow}>
-                  <Ring value={overall.pct} target={target} tone={overallTone} size={68}>
+                  <Ring value={overall.pct} target={target} tone={overallTone} size={74}>
                     <Text style={[styles.ringPct, { color: colors.ink }]} numberOfLines={1}>
                       {overall.pct}%
                     </Text>
                   </Ring>
                   <View style={styles.ringInfo}>
-                    <View style={[styles.statusPill, tinted(statusSolid, dark)]}>
+                    <View style={[styles.statusPill, { backgroundColor: statusBg, borderWidth: 1, borderColor: statusLine }]}>
                       <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
                       <Text style={[styles.statusText, { color: statusColor }]}>{STATUS_META[overallStatus].label}</Text>
                     </View>
@@ -1085,7 +1109,7 @@ const Dashboard = () => {
                     </Text>
                   </View>
                 </View>
-                <View style={{ marginTop: 10 }}>
+                <View style={{ marginTop: 12 }}>
                   <ProgressBar value={overall.pct} target={target} />
                 </View>
               </>
@@ -1099,12 +1123,20 @@ const Dashboard = () => {
                 onPress={() => navigate('/attendance')}
                 accessibilityRole="button"
                 accessibilityLabel={`${plural(critical.length, 'critical subject')}, open attendance`}
-                style={({ pressed }) => [styles.criticalBar, tinted(colors.badSolid, dark, pressed)]}
+                style={({ pressed }) => [
+                  styles.criticalBar,
+                  {
+                    backgroundColor: colors.badBg,
+                    borderWidth: 1,
+                    borderColor: colors.badLine,
+                    opacity: pressed ? 0.88 : 1,
+                  },
+                ]}
               >
                 <View style={[styles.edge, { backgroundColor: colors.badSolid }]} />
-                <AlertTriangle size={15} color={colors.badSolid} />
+                <AlertTriangle size={16} color={colors.badIcon} />
                 <View style={styles.flex1}>
-                  <Text style={[styles.criticalTitle, { color: dark ? colors.ink : colors.badFg }]} numberOfLines={1}>
+                  <Text style={[styles.criticalTitle, { color: colors.badFg }]} numberOfLines={1}>
                     {plural(critical.length, 'critical subject')}
                   </Text>
                   <Text style={[styles.criticalNames, { color: colors.body }]} numberOfLines={1}>
@@ -1147,10 +1179,10 @@ const Dashboard = () => {
           const totalBacklog = backlogDays.reduce((s, d) => s + d.classes.length, 0);
           return (
             <FadeIn delay={100}>
-              <Panel style={[styles.overallCard, { borderColor: colors.warnLine }]}>
+              <Panel style={styles.overallCard}>
                 <View style={styles.overallHdr}>
                   <View style={styles.backlogHeadLeft}>
-                    <View style={[styles.comingIcon, { backgroundColor: colors.warnBg }]}>
+                    <View style={[styles.comingIcon, { backgroundColor: colors.warnBg, borderWidth: 1, borderColor: colors.warnLine }]}>
                       <Clock size={14} color={colors.warnIcon} />
                     </View>
                     <View style={styles.flex1}>
@@ -1168,8 +1200,8 @@ const Dashboard = () => {
                     accessibilityLabel="Review unmarked backlog in Calendar"
                     style={({ pressed }) => [styles.detailsPill, surface(colors, dark, pressed)]}
                   >
-                    <CalendarDays size={13} color={dark ? colors.ink : colors.accent} />
-                    <Text style={[styles.detailsLink, { color: dark ? colors.ink : colors.accent }]}>Calendar</Text>
+                    <CalendarDays size={13} color={colors.accentSoft} />
+                    <Text style={[styles.detailsLink, { color: colors.accentSoft }]}>Calendar</Text>
                   </Pressable>
                 </View>
                 <View style={styles.backlogChips}>
@@ -1181,15 +1213,15 @@ const Dashboard = () => {
                       accessibilityLabel={`Jump to ${shortDate(b.date)}, ${plural(b.classes.length, 'unmarked class')}`}
                       style={({ pressed }) => [
                         styles.backlogChip,
-                        surface(colors, dark, pressed),
-                        selected === b.date && { borderColor: colors.accent },
+                        surface(colors, dark, pressed, true),
+                        selected === b.date && { borderColor: colors.accentSoft },
                       ]}
                     >
                       <Text style={[styles.backlogChipText, { color: colors.ink }]}>
                         {shortDate(b.date)}
                       </Text>
-                      <View style={[styles.backlogPill, { backgroundColor: colors.warnBg }]}>
-                        <Text style={[styles.backlogPillText, { color: colors.warnInk }]}>{b.classes.length}</Text>
+                      <View style={[styles.backlogPill, { backgroundColor: colors.warnBg, borderWidth: 1, borderColor: colors.warnLine }]}>
+                        <Text style={[styles.backlogPillText, { color: colors.warnFg }]}>{b.classes.length}</Text>
                       </View>
                     </Pressable>
                   ))}
@@ -1323,7 +1355,7 @@ const Dashboard = () => {
                       accessibilityLabel={`${K.label}, ${shortDate(d)}`}
                       style={({ pressed }) => [
                         styles.comingItem,
-                        surface(colors, dark, pressed),
+                        surface(colors, dark, pressed, true),
                       ]}
                     >
                       <View style={[styles.edge, { backgroundColor: kTone.solid }]} />
@@ -1435,115 +1467,115 @@ const styles = StyleSheet.create({
     maxWidth: 960,
     alignSelf: 'center',
     paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 20,
-    gap: 8,
+    paddingTop: 12,
+    paddingBottom: 28,
+    gap: 14,
   },
   flex1: { flex: 1, minWidth: 0 },
   noShrink: { flexShrink: 0 },
-  edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
-  stack: { gap: 8 },
-  panel: { borderRadius: 14, overflow: 'hidden' },
+  edge: { position: 'absolute', left: 0, top: 12, bottom: 12, width: 3.5, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
+  stack: { gap: 14 },
+  panel: { borderRadius: 22, overflow: 'hidden' },
 
-  sectionLabel: { fontSize: 10.5, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.7 },
-  todayPill: { minHeight: 22, paddingHorizontal: 9, borderRadius: 999, justifyContent: 'center' },
-  eyebrow: { fontSize: 10.5, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.7 },
+  sectionLabel: { fontSize: 11.5, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.7 },
+  todayPill: { minHeight: 24, paddingHorizontal: 10, borderRadius: 999, justifyContent: 'center' },
+  eyebrow: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6 },
 
-  overallCard: { padding: 12 },
+  overallCard: { padding: 16 },
   overallHdr: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  detailsPill: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 26, paddingHorizontal: 10, borderRadius: 999 },
-  detailsLink: { fontSize: 12, fontWeight: '700' },
-  detailAdviceBox: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
-  detailCardBox: { borderRadius: 12, paddingHorizontal: 14 },
+  detailsPill: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 30, paddingHorizontal: 11, borderRadius: 12 },
+  detailsLink: { fontSize: 12.5, fontWeight: '600' },
+  detailAdviceBox: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
+  detailCardBox: { borderRadius: 16, paddingHorizontal: 14 },
   detailFactRow: { flexDirection: 'row', alignItems: 'baseline', gap: 12, paddingVertical: 10 },
   detailFactKey: { width: 70, fontSize: 12, fontWeight: '600' },
   detailFactVal: { flex: 1, fontSize: 13.5, fontWeight: '500', textTransform: 'capitalize' },
-  ringRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 8 },
-  ringInfo: { flex: 1, minWidth: 0, gap: 5 },
-  ringPct: { fontSize: 15, fontWeight: '800', letterSpacing: -0.3, textAlign: 'center' },
+  ringRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 10 },
+  ringInfo: { flex: 1, minWidth: 0, gap: 6 },
+  ringPct: { fontSize: 16, fontWeight: '700', letterSpacing: -0.3, textAlign: 'center' },
   statusPill: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    height: 22,
+    gap: 6,
+    height: 24,
     paddingHorizontal: 10,
     borderRadius: 999,
   },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
-  statusText: { fontSize: 12, fontWeight: '700' },
-  overallSub: { fontSize: 12.5, lineHeight: 17 },
-  bold: { fontWeight: '800' },
+  statusText: { fontSize: 12, fontWeight: '600' },
+  overallSub: { fontSize: 13, lineHeight: 18 },
+  bold: { fontWeight: '700' },
   criticalBar: {
-    marginTop: 10,
+    marginTop: 12,
     overflow: 'hidden',
-    borderRadius: 12,
+    borderRadius: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
-    paddingVertical: 7,
-    paddingLeft: 12,
-    paddingRight: 10,
+    gap: 10,
+    paddingVertical: 10,
+    paddingLeft: 14,
+    paddingRight: 12,
   },
-  criticalTitle: { fontSize: 13, fontWeight: '700' },
-  criticalNames: { fontSize: 11.5, marginTop: 1 },
+  criticalTitle: { fontSize: 13.5, fontWeight: '700' },
+  criticalNames: { fontSize: 12, marginTop: 1 },
   emptyOverall: { fontSize: 13, marginTop: 8, lineHeight: 18 },
 
   dayCard: { padding: 0 },
-  dayHdr: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 6 },
+  dayHdr: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8 },
   dayHdrTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, minHeight: 28 },
   titleRow: { flexDirection: 'row', alignItems: 'center', columnGap: 8, minWidth: 0 },
-  otherTitleCol: { gap: 1, minWidth: 0 },
+  otherTitleCol: { gap: 2, minWidth: 0 },
   dayRight: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
-  todayTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.4, flexShrink: 1 },
-  otherTitle: { fontSize: 16, fontWeight: '800', letterSpacing: -0.3 },
-  dayDate: { fontSize: 12 },
+  todayTitle: { fontSize: 17, fontWeight: '700', letterSpacing: -0.3, flexShrink: 1 },
+  otherTitle: { fontSize: 16.5, fontWeight: '700', letterSpacing: -0.2 },
+  dayDate: { fontSize: 12.5 },
   summaryPill: {
-    minHeight: 24,
-    paddingHorizontal: 9,
+    minHeight: 26,
+    paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   daySummary: { fontSize: 11.5, fontWeight: '600' },
   dayCriticalPill: {
-    marginTop: 7,
+    marginTop: 8,
     alignSelf: 'flex-start',
     maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
   },
-  dayCriticalText: { flexShrink: 1, fontSize: 12, fontWeight: '700' },
+  dayCriticalText: { flexShrink: 1, fontSize: 12, fontWeight: '600' },
 
   nextPill: {
-    marginTop: 8,
+    marginTop: 10,
     borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 6,
-    paddingHorizontal: 8,
+    borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  nextTile: { width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  nextLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
-  nextVal: { fontSize: 13, fontWeight: '700' },
+  nextTile: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  nextLabel: { fontSize: 10.5, fontWeight: '700', letterSpacing: 0.6 },
+  nextVal: { fontSize: 13, fontWeight: '600' },
 
-  progressWrap: { marginTop: 8, gap: 5 },
+  progressWrap: { marginTop: 10, gap: 6 },
   progressMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  progressCount: { flex: 1, minWidth: 0, fontSize: 11.5, fontWeight: '500' },
+  progressCount: { flex: 1, minWidth: 0, fontSize: 12, fontWeight: '500' },
   doneRow: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 0 },
-  allDone: { fontSize: 11.5, fontWeight: '700' },
+  allDone: { fontSize: 12, fontWeight: '600' },
   segRow: { flexDirection: 'row', gap: 3 },
-  seg: { flex: 1, height: 4, borderRadius: 999 },
+  seg: { flex: 1, height: 5, borderRadius: 999 },
   catchupRow: {
     marginTop: 4,
     flexDirection: 'row',
@@ -1558,86 +1590,86 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 30,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: HAIR,
+    minHeight: 32,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 12,
+    borderWidth: 1,
   },
-  bulkChipText: { fontSize: 12, fontWeight: '700' },
-  backlogHeadLeft: { flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1, minWidth: 0 },
-  backlogChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  bulkChipText: { fontSize: 12, fontWeight: '600' },
+  backlogHeadLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
+  backlogChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
   backlogChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    minHeight: 32,
-    paddingLeft: 10,
-    paddingRight: 6,
-    paddingVertical: 4,
-    borderRadius: 999,
+    gap: 7,
+    minHeight: 34,
+    paddingLeft: 11,
+    paddingRight: 7,
+    paddingVertical: 5,
+    borderRadius: 12,
   },
   backlogChipText: { fontSize: 12.5, fontWeight: '600' },
   backlogPill: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  backlogPillText: { fontSize: 11.5, fontWeight: '800' },
+  backlogPillText: { fontSize: 11, fontWeight: '700' },
 
-  dayBody: { paddingHorizontal: 12, paddingBottom: 12, gap: 6 },
+  dayBody: { paddingHorizontal: 16, paddingBottom: 16, gap: 10 },
 
-  skelRow: { height: 58, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
+  skelRow: { height: 64, borderRadius: 16, borderWidth: 1 },
 
   banner: {
     overflow: 'hidden',
     borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
+    borderWidth: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
   },
-  bannerIcon: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  bannerIcon: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   bannerTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   bannerTitle: { fontSize: 13.5, fontWeight: '700', flexShrink: 1 },
-  bannerChip: { paddingHorizontal: 7, paddingVertical: 1, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, flexShrink: 0 },
+  bannerChip: { paddingHorizontal: 8, paddingVertical: 1, borderRadius: 999, borderWidth: 1, flexShrink: 0 },
   bannerChipText: { fontSize: 10.5, fontWeight: '600' },
   bannerText: { fontSize: 12, lineHeight: 16, marginTop: 2 },
 
   outsideText: { fontSize: 12, lineHeight: 16 },
 
   emptyDay: {
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 10,
-    paddingHorizontal: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
   },
-  emptyTile: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  emptyDayTitle: { fontSize: 13.5, fontWeight: '700' },
-  emptyDayText: { fontSize: 12, marginTop: 1, lineHeight: 16 },
+  emptyTile: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  emptyDayTitle: { fontSize: 14, fontWeight: '700' },
+  emptyDayText: { fontSize: 12.5, marginTop: 2, lineHeight: 17 },
 
   sliderTop: {
-    paddingHorizontal: 12,
-    paddingTop: 10,
+    paddingHorizontal: 16,
+    paddingTop: 16,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
   },
-  sliderBtns: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
-  iconBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  sliderBtns: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
+  iconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   smallBtn: {
     minHeight: 36,
-    paddingHorizontal: 11,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  smallBtnText: { fontSize: 12.5, fontWeight: '700' },
+  smallBtnText: { fontSize: 12.5, fontWeight: '600' },
 
-  stripContent: { paddingHorizontal: 12, paddingVertical: 10, gap: 6 },
+  stripContent: { paddingHorizontal: 16, paddingVertical: 12, gap: 6 },
   dayChip: {
     width: 58,
     minHeight: 68,
@@ -1649,44 +1681,44 @@ const styles = StyleSheet.create({
   },
   dayChipSkel: { width: 58, height: 68, borderRadius: 12 },
   chipWeek: { fontSize: 11, fontWeight: '600' },
-  chipNum: { fontSize: 18, fontWeight: '800', letterSpacing: -0.3, marginVertical: 1 },
+  chipNum: { fontSize: 17, fontWeight: '700', letterSpacing: -0.3, marginVertical: 1 },
   chipSub: { fontSize: 10 },
   chipSubBold: { fontSize: 10, fontWeight: '700' },
   chipOffRow: { flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: '100%' },
   chipDot: { width: 5, height: 5, borderRadius: 3 },
-  stripError: { fontSize: 12, paddingHorizontal: 12, paddingBottom: 8 },
-  detailWrap: { borderTopWidth: StyleSheet.hairlineWidth },
+  stripError: { fontSize: 12, paddingHorizontal: 16, paddingBottom: 8 },
+  detailWrap: { borderTopWidth: 1 },
 
-  comingSub: { fontSize: 12, marginTop: 1, lineHeight: 16 },
-  comingList: { marginTop: 8, gap: 5 },
+  comingSub: { fontSize: 12, marginTop: 2, lineHeight: 16 },
+  comingList: { marginTop: 10, gap: 6 },
   comingItem: {
     overflow: 'hidden',
     borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 6,
-    paddingHorizontal: 8,
+    borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    minHeight: 44,
+    minHeight: 46,
   },
-  comingIcon: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  comingTitle: { fontSize: 13, fontWeight: '700' },
-  comingMeta: { fontSize: 11.5, marginTop: 1 },
+  comingIcon: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  comingTitle: { fontSize: 13.5, fontWeight: '600' },
+  comingMeta: { fontSize: 12, marginTop: 1 },
 
   modalBody: { fontSize: 13.5, lineHeight: 19 },
   modalActions: { flexDirection: 'row', gap: 8 },
-  primaryBtn: { minHeight: 36, borderRadius: 10, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
-  modalPrimary: { flex: 1, height: 40 },
+  primaryBtn: { minHeight: 38, borderRadius: 12, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  modalPrimary: { flex: 1, height: 42 },
   secondaryBtn: {
-    height: 40,
+    height: 42,
     paddingHorizontal: 14,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryText: { fontSize: 14, fontWeight: '600' },
+  secondaryText: { fontSize: 13.5, fontWeight: '600' },
 });
 
 export default Dashboard;

@@ -17,17 +17,18 @@ import { useScroll } from '@/ScrollToTop';
 const HAIR = StyleSheet.hairlineWidth;
 
 const DARK = {
-  fill: 'rgba(255,255,255,0.065)',
-  press: 'rgba(255,255,255,0.10)',
-  line: 'rgba(255,255,255,0.11)',
-  rim: 'rgba(255,255,255,0.20)',
+  card: '#0D1017',
+  fill: '#0C1018',
+  press: '#141A28',
+  line: 'rgba(255,255,255,0.10)',
+  rim: 'rgba(255,255,255,0.18)',
 };
 
 const flat = ({ pressed } = {}) => ({
   backgroundColor: pressed ? DARK.press : DARK.fill,
-  borderWidth: HAIR,
+  borderWidth: 1,
   borderColor: DARK.line,
-  borderTopColor: DARK.rim,
+  borderTopColor: 'rgba(255,255,255,0.15)',
 });
 
 const alpha = (c, a, fallback) => {
@@ -41,9 +42,9 @@ const tinted = (color, dark, pressed) =>
   dark
     ? {
         backgroundColor: alpha(color, pressed ? 0.22 : 0.14, DARK.press),
-        borderWidth: HAIR,
-        borderColor: alpha(color, 0.38, DARK.line),
-        borderTopColor: alpha(color, 0.55, DARK.rim),
+        borderWidth: 1,
+        borderColor: alpha(color, 0.36, DARK.line),
+        borderTopColor: alpha(color, 0.48, DARK.rim),
       }
     : {
         backgroundColor: alpha(color, pressed ? 0.14 : 0.08, '#F1F5F9'),
@@ -65,9 +66,9 @@ const Panel = ({ style, children }) => {
     <View
       style={[
         {
-          borderRadius: 14,
-          backgroundColor: dark ? DARK.fill : colors.surface,
-          borderWidth: HAIR,
+          borderRadius: 22,
+          backgroundColor: dark ? DARK.card : colors.surface,
+          borderWidth: dark ? 1 : HAIR,
           borderColor: dark ? DARK.line : colors.line,
         },
         dark && { borderTopColor: DARK.rim },
@@ -520,10 +521,10 @@ const Register = () => {
 const styles = StyleSheet.create({
   page: { flex: 1, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 16 },
   center: { width: '100%', maxWidth: 440, alignSelf: 'center', gap: 8 },
-  card: { padding: 12, gap: 10 },
+  card: { padding: 14, gap: 10 },
   group: { gap: 8 },
 
-  btn: { minHeight: 42, borderRadius: 10, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  btn: { minHeight: 42, borderRadius: 12, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   btnText: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
   actions: { flexDirection: 'row', gap: 8 },
   primaryBtn: { flex: 1 },
@@ -540,7 +541,7 @@ const styles = StyleSheet.create({
   chipFlex: { flex: 1, minWidth: 0 },
   chipText: { fontSize: 12.5, fontWeight: '700' },
 
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16 },
   avatar: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontSize: 12.5, fontWeight: '800' },
   rowMeta: { flex: 1, minWidth: 0 },

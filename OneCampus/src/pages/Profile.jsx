@@ -36,18 +36,18 @@ import * as GlassModule from '@/components/Glass';
 const HAIR = StyleSheet.hairlineWidth;
 
 const DARK = {
-  fill: 'rgba(255,255,255,0.065)',
-  press: 'rgba(255,255,255,0.10)',
-  line: 'rgba(255,255,255,0.11)',
-  rim: 'rgba(255,255,255,0.20)',
-  tint: 'rgba(0,0,0,0.38)',
+  card: '#0D1017',
+  fill: '#0C1018',
+  press: '#141A28',
+  line: 'rgba(255,255,255,0.10)',
+  rim: 'rgba(255,255,255,0.18)',
 };
 
 const flat = ({ pressed } = {}) => ({
   backgroundColor: pressed ? DARK.press : DARK.fill,
-  borderWidth: HAIR,
+  borderWidth: 1,
   borderColor: DARK.line,
-  borderTopColor: DARK.rim,
+  borderTopColor: 'rgba(255,255,255,0.15)',
 });
 
 const alpha = (c, a, fallback) => {
@@ -61,9 +61,9 @@ const tinted = (color, dark, pressed) =>
   dark
     ? {
         backgroundColor: alpha(color, pressed ? 0.22 : 0.14, DARK.press),
-        borderWidth: HAIR,
-        borderColor: alpha(color, 0.38, DARK.line),
-        borderTopColor: alpha(color, 0.55, DARK.rim),
+        borderWidth: 1,
+        borderColor: alpha(color, 0.36, DARK.line),
+        borderTopColor: alpha(color, 0.48, DARK.rim),
       }
     : {
         backgroundColor: alpha(color, pressed ? 0.14 : 0.08, '#F1F5F9'),
@@ -86,13 +86,13 @@ const Panel = ({ style, children }) => {
       style={[
         { borderRadius: 22, overflow: 'hidden' },
         !GlassCard && {
-          backgroundColor: dark ? DARK.fill : colors.surface,
-          borderWidth: HAIR,
+          backgroundColor: dark ? DARK.card : colors.surface,
+          borderWidth: dark ? 1 : HAIR,
           borderColor: dark ? DARK.line : colors.line,
         },
         rest,
         { borderRadius: 22, padding: padding ?? 0 },
-        GlassCard && { backgroundColor: dark ? DARK.tint : alpha(colors.accent, 0.025, 'transparent') },
+        GlassCard && !dark && { backgroundColor: alpha(colors.accent, 0.025, 'transparent') },
       ]}
     >
       {children}
@@ -827,13 +827,13 @@ const styles = StyleSheet.create({
   photoBtn: { minHeight: 32, paddingHorizontal: 11 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 
-  adminRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingVertical: 8, paddingLeft: 14, paddingRight: 12, borderRadius: 14, overflow: 'hidden' },
+  adminRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingVertical: 8, paddingLeft: 14, paddingRight: 12, borderRadius: 18, overflow: 'hidden' },
   edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
 
-  card: { padding: 12, gap: 10 },
+  card: { padding: 14, gap: 10 },
   toggleRow: { minHeight: 40, justifyContent: 'center' },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  headTile: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  headTile: { width: 32, height: 32, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   headMeta: { flex: 1, minWidth: 0 },
   secHeading: { fontSize: 14.5, fontWeight: '700', letterSpacing: -0.2 },
   secSub: { fontSize: 11.5, marginTop: 1 },
@@ -851,7 +851,7 @@ const styles = StyleSheet.create({
   lockedText: { flex: 1, fontSize: 14 },
 
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chipSm: { minHeight: 36, minWidth: 52, paddingHorizontal: 12, borderRadius: 10 },
+  chipSm: { minHeight: 36, minWidth: 52, paddingHorizontal: 12, borderRadius: 12 },
   sectionRow: { flexDirection: 'row', gap: 6 },
 
   actions: { flexDirection: 'row', gap: 8, marginTop: 2 },

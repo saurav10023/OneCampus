@@ -92,8 +92,8 @@ export const ImportBetaModal = ({ open, onClose, onContinue }) => {
 const styles = StyleSheet.create({
   wrap: { gap: 14, paddingTop: 4 },
   heroCard: {
-    borderRadius: 16,
-    borderWidth: HAIR,
+    borderRadius: 20,
+    borderWidth: 1,
     padding: 16,
     gap: 12,
   },
@@ -105,7 +105,7 @@ const styles = StyleSheet.create({
   iconTile: {
     width: 44,
     height: 44,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: HAIR,
     alignItems: 'center',
     justifyContent: 'center',
@@ -125,8 +125,8 @@ const styles = StyleSheet.create({
   heroTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3 },
   heroBody: { fontSize: 13.5, lineHeight: 20 },
   checkCard: {
-    borderRadius: 14,
-    borderWidth: HAIR,
+    borderRadius: 16,
+    borderWidth: 1,
     padding: 14,
     gap: 10,
   },

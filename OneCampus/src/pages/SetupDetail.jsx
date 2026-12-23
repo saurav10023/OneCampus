@@ -34,17 +34,18 @@ const TABS = [
 const HAIR = StyleSheet.hairlineWidth;
 
 const DARK = {
-  fill: 'rgba(255,255,255,0.065)',
-  press: 'rgba(255,255,255,0.10)',
-  line: 'rgba(255,255,255,0.11)',
-  rim: 'rgba(255,255,255,0.20)',
+  card: '#0D1017',
+  fill: '#0C1018',
+  press: '#141A28',
+  line: 'rgba(255,255,255,0.10)',
+  rim: 'rgba(255,255,255,0.18)',
 };
 
 const flat = ({ pressed } = {}) => ({
   backgroundColor: pressed ? DARK.press : DARK.fill,
-  borderWidth: HAIR,
+  borderWidth: 1,
   borderColor: DARK.line,
-  borderTopColor: DARK.rim,
+  borderTopColor: 'rgba(255,255,255,0.15)',
 });
 
 const alpha = (c, a, fallback) => {
@@ -58,9 +59,9 @@ const tinted = (color, dark, pressed) =>
   dark
     ? {
         backgroundColor: alpha(color, pressed ? 0.22 : 0.14, DARK.press),
-        borderWidth: HAIR,
-        borderColor: alpha(color, 0.38, DARK.line),
-        borderTopColor: alpha(color, 0.55, DARK.rim),
+        borderWidth: 1,
+        borderColor: alpha(color, 0.36, DARK.line),
+        borderTopColor: alpha(color, 0.48, DARK.rim),
       }
     : {
         backgroundColor: alpha(color, pressed ? 0.14 : 0.08, '#F1F5F9'),
@@ -73,14 +74,7 @@ const well = (colors, dark, pressed) =>
     ? flat({ pressed })
     : { backgroundColor: pressed ? colors.line : colors.inset, borderWidth: HAIR, borderColor: colors.lineSoft };
 
-/* The theme accent is too dim for small text on dark glass, so lift it there. */
-const accentText = (colors, dark) => {
-  const m = dark && /^#([0-9a-f]{6})$/i.exec(colors.accent || '');
-  if (!m) return colors.accent;
-  const n = parseInt(m[1], 16);
-  const up = (v) => Math.round(v + (255 - v) * 0.5);
-  return `rgb(${up((n >> 16) & 255)},${up((n >> 8) & 255)},${up(n & 255)})`;
-};
+const accentText = (colors, dark) => (dark ? colors.accentSoft || '#60A5FA' : colors.accent);
 
 const solidOf = (colors, tone) =>
   ({ green: colors.okSolid, amber: colors.warnSolid, red: colors.badSolid, info: colors.infoSolid, brand: colors.accent }[
@@ -93,9 +87,9 @@ const Panel = ({ style, children }) => {
     <View
       style={[
         {
-          borderRadius: 14,
-          backgroundColor: dark ? DARK.fill : colors.surface,
-          borderWidth: HAIR,
+          borderRadius: 22,
+          backgroundColor: dark ? DARK.card : colors.surface,
+          borderWidth: dark ? 1 : HAIR,
           borderColor: dark ? DARK.line : colors.line,
         },
         dark && { borderTopColor: DARK.rim },
@@ -449,7 +443,7 @@ const styles = StyleSheet.create({
   pillDot: { width: 6, height: 6, borderRadius: 999 },
   pillText: { fontSize: 11, fontWeight: '700' },
 
-  header: { padding: 12, gap: 10 },
+  header: { padding: 14, gap: 10 },
   chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   title: { fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.4 },
   scope: { fontSize: 12, lineHeight: 17, marginTop: 1 },
@@ -457,16 +451,16 @@ const styles = StyleSheet.create({
   dates: { fontSize: 12 },
 
   row: { flexDirection: 'row', gap: 8 },
-  stat: { flex: 1, minWidth: 0, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 7 },
+  stat: { flex: 1, minWidth: 0, borderRadius: 16, paddingHorizontal: 8, paddingVertical: 8 },
   statHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   statLabel: { flexShrink: 1, fontSize: 11 },
   statValue: { fontSize: 13, fontWeight: '700', marginTop: 2 },
 
-  btn: { flex: 1, minWidth: 0, minHeight: 42, borderRadius: 10, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  btn: { flex: 1, minWidth: 0, minHeight: 42, borderRadius: 12, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   btnText: { flexShrink: 1, fontSize: 13, fontWeight: '700' },
 
-  tabs: { flexDirection: 'row', gap: 2, padding: 3, borderRadius: 14 },
-  tab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 2, height: 46, borderRadius: 11 },
+  tabs: { flexDirection: 'row', gap: 3, padding: 4, borderRadius: 16 },
+  tab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 2, height: 46, borderRadius: 12 },
   tabText: { fontSize: 11 },
 });
 

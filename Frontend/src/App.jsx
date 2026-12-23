@@ -23,6 +23,8 @@ const Official = lazy(() => import("./pages/Official"));
 const Calendar = lazy(() => import("./pages/Calendar"));
 const AdminUsers = lazy(() => import("./pages/AdminUsers"));
 const Support = lazy(() => import("./pages/Support"));
+const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
+const DeleteAccount = lazy(() => import("./pages/DeleteAccount"));
 
 const RouteFallback = () => (
   <div className="flex items-center justify-center min-h-[50vh]">
@@ -41,6 +43,8 @@ const App = () => (
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/support" element={<Support />} />
+          <Route path="/privacy" element={<PrivacyPolicy />} />
+          <Route path="/delete-account" element={<DeleteAccount />} />
 
           {/* logged in */}
           <Route element={<ProtectedRoute />}>

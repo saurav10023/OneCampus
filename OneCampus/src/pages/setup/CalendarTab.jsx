@@ -30,15 +30,15 @@ const isDraft = (e) => !e.confirmedAt && e.confirmed !== true;
 /* ---------- glass helpers (same as Setups) ---------- */
 
 const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
+const LINE = 'rgba(255,255,255,0.10)';
 const SOLID = '#F4F4F5';
 const ON_SOLID = '#111113';
 
 const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
+  borderWidth: 1,
+  backgroundColor: dark ? (pressed ? colors.hover || '#141A28' : colors.cardSurface || '#0D1017') : pressed ? colors.inset : colors.surface,
   borderColor: dark ? LINE : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
 });
 
 const alpha = (c, a, fallback) => {
@@ -48,9 +48,9 @@ const alpha = (c, a, fallback) => {
 };
 
 const tinted = (color, dark) => ({
-  borderWidth: HAIR,
+  borderWidth: 1,
   backgroundColor: alpha(color, dark ? 0.14 : 0.08, '#F1F5F9'),
-  borderColor: alpha(color, dark ? 0.38 : 0.24, 'rgba(15,23,42,0.08)'),
+  borderColor: alpha(color, dark ? 0.36 : 0.24, 'rgba(15,23,42,0.08)'),
 });
 
 /* ---------- building blocks ---------- */
@@ -543,16 +543,16 @@ const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   chips: { gap: 6, paddingRight: 4 },
-  chip: { height: 34, paddingHorizontal: 11, borderRadius: 10, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  chip: { height: 34, paddingHorizontal: 11, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 5 },
   chipCount: { fontSize: 11, fontWeight: '700' },
   squareBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  note: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, padding: 10 },
-  card: { borderRadius: 14, overflow: 'hidden' },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 16, padding: 11 },
+  card: { borderRadius: 20, overflow: 'hidden' },
   edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
   trigger: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 13, paddingRight: 10 },
   triggerMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   body: { borderTopWidth: HAIR, paddingHorizontal: 13, paddingTop: 10, paddingBottom: 11, gap: 6 },
-  date: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  date: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   day: { fontSize: 15, fontWeight: '800', lineHeight: 17 },
   month: { fontSize: 10, fontWeight: '600' },
   itemName: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
@@ -562,14 +562,14 @@ const styles = StyleSheet.create({
   pill: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 22, paddingHorizontal: 9, borderRadius: 999 },
   pillDot: { width: 6, height: 6, borderRadius: 3 },
   pillText: { fontSize: 11, fontWeight: '700' },
-  btn: { minHeight: 36, borderRadius: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  btn: { minHeight: 36, borderRadius: 12, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   btnSmall: { minHeight: 30, paddingHorizontal: 10 },
   btnText: { fontSize: 12.5, fontWeight: '700' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
-  iconTile: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  emptyBox: { borderRadius: 14, padding: 18, alignItems: 'center', gap: 6 },
-  pastToggle: { minHeight: 40, borderRadius: 12, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  segment: { flexDirection: 'row', borderRadius: 12, padding: 3, gap: 3 },
+  iconTile: { width: 32, height: 32, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  emptyBox: { borderRadius: 22, padding: 18, alignItems: 'center', gap: 6 },
+  pastToggle: { minHeight: 40, borderRadius: 14, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  segment: { flexDirection: 'row', borderRadius: 14, padding: 4, gap: 4 },
   segBtn: { flex: 1, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   row2: { flexDirection: 'row', gap: 8 },
   dialogText: { fontSize: 13, lineHeight: 19 },

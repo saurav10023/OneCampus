@@ -131,15 +131,15 @@ export const AuthInput = forwardRef(function AuthInput(
         style={[
           styles.inputBox,
           {
-            backgroundColor: colors.surface,
+            backgroundColor: colors.inset,
             borderColor,
-            borderWidth: focused || error ? 1.5 : StyleSheet.hairlineWidth,
+            borderWidth: focused || error ? 1.5 : 1,
           },
         ]}
       >
         {Icon ? (
-          <View style={[styles.iconTile, { backgroundColor: focused ? colors.brandBg : colors.inset }]}>
-            <Icon size={16} color={focused ? (colors.accentInk || colors.accent) : colors.muted} />
+          <View style={[styles.iconTile, { backgroundColor: focused ? colors.brandBg : colors.surface }]}>
+            <Icon size={16} color={focused ? colors.accentSoft : colors.muted} />
           </View>
         ) : null}
         <TextInput
@@ -172,8 +172,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     padding: 4,
     gap: 4,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    borderWidth: 1,
   },
   tab: {
     flex: 1,
@@ -181,16 +181,16 @@ const styles = StyleSheet.create({
     minHeight: 42,
     paddingHorizontal: 8,
     paddingVertical: 6,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 11,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tabText: { fontSize: 14, flexShrink: 1 },
 
   hero: {
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 22,
+    borderWidth: 1,
     padding: 18,
     overflow: 'hidden',
   },
@@ -216,7 +216,7 @@ const styles = StyleSheet.create({
   optional: { fontSize: 12 },
   inputBox: {
     minHeight: 50,
-    borderRadius: 14,
+    borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',
     position: 'relative',

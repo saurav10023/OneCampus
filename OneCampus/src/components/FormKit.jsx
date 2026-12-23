@@ -5,19 +5,15 @@ import { errMsg } from '@/api/endpoints';
 import { Alert, Field, Modal } from './Ui';
 import { useThemeTokens } from '@/styles/darkTheme';
 
-/* ---------- glass helpers (same look as the Setups screen) ---------- */
+/* ---------- smoked glass / clay helpers matching Frontend ---------- */
 
-const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
 const SOLID = '#F4F4F5';
 const ON_SOLID = '#111113';
 
 const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
-  borderColor: dark ? LINE : colors.line,
-  // Always set, so a selected chip or segment never keeps a stale top edge.
-  borderTopColor: dark ? 'rgba(255,255,255,0.20)' : colors.line,
+  borderWidth: 1,
+  backgroundColor: pressed ? colors.hover : colors.inset,
+  borderColor: colors.line,
 });
 
 const alpha = (c, a, fallback) => {
@@ -27,18 +23,17 @@ const alpha = (c, a, fallback) => {
 };
 
 const tinted = (color, dark) => {
-  const borderColor = alpha(color, dark ? 0.38 : 0.24, 'rgba(15,23,42,0.08)');
+  const borderColor = alpha(color, dark ? 0.30 : 0.24, 'rgba(15,23,42,0.08)');
   return {
-    borderWidth: HAIR,
-    backgroundColor: alpha(color, dark ? 0.14 : 0.08, '#F1F5F9'),
+    borderWidth: 1,
+    backgroundColor: alpha(color, dark ? 0.12 : 0.08, '#F1F5F9'),
     borderColor,
-    borderTopColor: borderColor,
   };
 };
 
 const solid = (colors, dark) => {
   const fill = dark ? SOLID : colors.accent;
-  return { backgroundColor: fill, borderColor: fill, borderTopColor: fill };
+  return { backgroundColor: fill, borderColor: fill };
 };
 
 const onSolid = (dark) => (dark ? ON_SOLID : '#FFFFFF');
@@ -47,7 +42,7 @@ const onSolid = (dark) => (dark ? ON_SOLID : '#FFFFFF');
 const Btn = ({ variant = 'primary', loading, disabled, onPress, style, children }) => {
   const { colors, dark } = useThemeTokens();
   const off = Boolean(disabled || loading);
-  const fg = variant === 'glass' ? colors.ink : variant === 'danger' ? colors.badIcon : onSolid(dark);
+  const fg = variant === 'glass' ? colors.ink : variant === 'danger' ? colors.badFg : '#FFFFFF';
   return (
     <Pressable
       onPress={onPress}
@@ -61,7 +56,7 @@ const Btn = ({ variant = 'primary', loading, disabled, onPress, style, children 
           ? surface(colors, dark, pressed)
           : variant === 'danger'
             ? [tinted(colors.badSolid, dark), pressed && { opacity: 0.8 }]
-            : [solid(colors, dark), pressed && { opacity: 0.88 }],
+            : [{ backgroundColor: colors.accent, borderColor: colors.accent }, pressed && { opacity: 0.88 }],
         off && { opacity: 0.5 },
         style,
       ]}
@@ -114,8 +109,8 @@ export const SectionHead = ({ icon: Icon, title, sub, right }) => {
   return (
     <View style={styles.head}>
       {Icon ? (
-        <View style={[styles.headTile, { backgroundColor: dark ? 'rgba(255,255,255,0.08)' : alpha(colors.accent, 0.12, colors.brandBg) }]}>
-          <Icon size={16} color={dark ? colors.ink : colors.accent} />
+        <View style={[styles.headTile, { backgroundColor: dark ? 'rgba(255,255,255,0.06)' : colors.brandBg, borderWidth: 1, borderColor: dark ? colors.line : colors.brandLine }]}>
+          <Icon size={16} color={colors.accentSoft} />
         </View>
       ) : null}
       <View style={styles.flex1}>
@@ -398,12 +393,12 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   meta: { fontSize: 11.5, lineHeight: 16 },
 
-  btn: { minHeight: 36, borderRadius: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
-  btnText: { fontSize: 12.5, fontWeight: '700' },
-  chip: { height: 36, paddingHorizontal: 12, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  btn: { minHeight: 38, borderRadius: 12, borderWidth: 1, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  btnText: { fontSize: 12.5, fontWeight: '600' },
+  chip: { height: 36, paddingHorizontal: 12, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
 
   head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  headTile: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  headTile: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   headTitle: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
   groupLabel: { fontSize: 11.5, lineHeight: 16, fontWeight: '700' },
 
@@ -416,7 +411,7 @@ const styles = StyleSheet.create({
   dialogText: { fontSize: 13, lineHeight: 19 },
   warning: { borderRadius: 12, padding: 10 },
 
-  iconBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   rowActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 
   formLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4, paddingHorizontal: 2 },

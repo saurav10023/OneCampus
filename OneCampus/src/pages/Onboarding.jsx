@@ -22,20 +22,20 @@ const rgba = (c, a, fb) => {
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
 };
 const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
-  borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+  borderWidth: 1,
+  backgroundColor: dark ? (pressed ? colors.hover || '#141A28' : colors.inset || '#0C1018') : pressed ? colors.inset : colors.surface,
+  borderColor: dark ? 'rgba(255,255,255,0.10)' : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.16)' } : {}),
 });
 const GlassCard = GlassModule.default || GlassModule.GlassCard;
 const Panel = ({ style, children }) => {
   const { colors, dark } = useThemeTokens();
   const body = (
-    <View style={[!GlassCard && surface(colors, dark), { borderRadius: 18, overflow: 'hidden' }, style]}>
+    <View style={[!GlassCard && surface(colors, dark), { borderRadius: 22, overflow: 'hidden' }, style]}>
       {children}
     </View>
   );
-  return GlassCard ? <GlassCard radius={18}>{body}</GlassCard> : body;
+  return GlassCard ? <GlassCard radius={22}>{body}</GlassCard> : body;
 };
 
 /* ───── pieces ───── */
@@ -205,8 +205,8 @@ const st = StyleSheet.create({
   center: { textAlign: 'center' },
   btnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tile: { flex: 1, minWidth: 140, borderRadius: 14, padding: 10, gap: 4 },
-  tileIcon: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  tile: { flex: 1, minWidth: 140, borderRadius: 16, padding: 11, gap: 4 },
+  tileIcon: { width: 28, height: 28, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   tileTitle: { fontSize: 13, fontWeight: '700' },
   tag: { fontSize: 9.5, fontWeight: '800' },
   skip: { alignSelf: 'center', paddingVertical: 4 },

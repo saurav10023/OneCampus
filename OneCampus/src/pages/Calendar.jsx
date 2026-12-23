@@ -39,10 +39,9 @@ import { Modal, PageHeader, PageSpinner } from '@/components/Ui';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { toneFor } from '@/styles/tones';
 
-/* ───────── Glass theme (matches Setups, Dashboard and Timetable) ───────── */
+/* ───────── Smoked liquid glass (dark) / Soft clay (light) matching Frontend ───────── */
 const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
-const RIM = 'rgba(255,255,255,0.20)';
+const LINE = 'rgba(255,255,255,0.10)';
 const SOLID = '#F4F4F5';
 const ON_SOLID = '#111113';
 
@@ -54,29 +53,28 @@ const alpha = (c, a, fallback) => {
 };
 /* Soft colour wash */
 const tint = (color, dark) => ({
-  backgroundColor: alpha(color, dark ? 0.16 : 0.1, dark ? LINE : '#F1F5F9'),
-  borderWidth: HAIR,
-  borderColor: alpha(color, dark ? 0.4 : 0.26, dark ? LINE : 'rgba(15,23,42,0.08)'),
+  backgroundColor: alpha(color, dark ? 0.12 : 0.1, dark ? LINE : '#F1F5F9'),
+  borderWidth: 1,
+  borderColor: alpha(color, dark ? 0.30 : 0.26, dark ? LINE : 'rgba(15,23,42,0.08)'),
 });
-/* Neutral glass surface */
-const tile = (colors, dark) => ({
-  backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
-  borderWidth: HAIR,
-  borderColor: dark ? LINE : colors.line,
-  ...(dark ? { borderTopColor: RIM } : {}),
+/* Smoked card surface */
+const cardSurface = (colors, dark) => ({
+  backgroundColor: dark ? (colors.cardSurface || '#0D1017') : colors.surface,
+  borderWidth: 1,
+  borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
+});
+/* Inset control / row surface */
+const tile = (colors) => ({
+  backgroundColor: colors.inset,
+  borderWidth: 1,
+  borderColor: colors.line,
 });
 const lineOf = (colors, dark) => (dark ? LINE : colors.line);
 /* Primary action: white in dark mode, accent in light */
 const solidOf = (colors, dark) => (dark ? SOLID : colors.accent);
 const onSolidOf = (dark) => (dark ? ON_SOLID : '#FFFFFF');
-/* The theme accent is too dim for small text on dark glass, so lift it there. */
-const accentText = (colors, dark) => {
-  const m = dark && /^#([0-9a-f]{6})$/i.exec(colors.accent || '');
-  if (!m) return colors.accent;
-  const n = parseInt(m[1], 16);
-  const up = (v) => Math.round(v + (255 - v) * 0.5);
-  return `rgb(${up((n >> 16) & 255)},${up((n >> 8) & 255)},${up(n & 255)})`;
-};
+const accentText = (colors) => colors.accentSoft || colors.accent;
 /* Text colour that stays readable on a solid fill (white text disappears on amber and green). */
 const inkOn = (c) => {
   const m = typeof c === 'string' && /^#([0-9a-f]{6})$/i.exec(c);
@@ -90,7 +88,7 @@ const SLOP = { top: 6, bottom: 6, left: 3, right: 3 };
 
 const Panel = ({ style, children }) => {
   const { colors, dark } = useThemeTokens();
-  return <View style={[tile(colors, dark), styles.panel, style]}>{children}</View>;
+  return <View style={[cardSurface(colors, dark), styles.panel, style]}>{children}</View>;
 };
 
 const PrimaryBtn = ({ icon: Icon, label, onPress, a11y, style }) => {
@@ -2221,12 +2219,12 @@ const styles = StyleSheet.create({
     width: 140,
     borderRadius: 999,
   },
-  inner: { padding: 10 },
-  panel: { borderRadius: 14, overflow: 'hidden' },
-  statsCard: { padding: 10, gap: 8 },
+  inner: { padding: 14 },
+  panel: { borderRadius: 22, overflow: 'hidden' },
+  statsCard: { padding: 14, gap: 10 },
   statsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 2 },
   statsRow: { flexDirection: 'row', gap: 6 },
-  statTile: { flex: 1, borderRadius: 10, paddingVertical: 7, alignItems: 'center' },
+  statTile: { flex: 1, borderRadius: 12, paddingVertical: 8, alignItems: 'center' },
   statValue: { fontSize: 18, lineHeight: 22, fontWeight: '800', letterSpacing: -0.3 },
   statLabel: { fontSize: 11.5, fontWeight: '600' },
   statTrack: { height: 6, borderRadius: 999, overflow: 'hidden' },
@@ -2239,10 +2237,10 @@ const styles = StyleSheet.create({
   },
   monthTitle: { flex: 1, fontSize: 18, fontWeight: '800', letterSpacing: -0.4 },
   navBtns: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  navIconBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  todayBtn: { height: 36, paddingHorizontal: 11, borderRadius: 10, flexDirection: 'row', alignItems: 'center' },
+  navIconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  todayBtn: { height: 36, paddingHorizontal: 12, borderRadius: 12, flexDirection: 'row', alignItems: 'center' },
   todayBtnText: { fontSize: 12.5, fontWeight: '700' },
-  warnBar: { marginTop: 8, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
+  warnBar: { marginTop: 8, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
   warnText: {
     fontSize: 12.5,
     fontWeight: '500',
@@ -2335,7 +2333,7 @@ const styles = StyleSheet.create({
   metaText: { flexShrink: 1, fontSize: 12, textTransform: 'capitalize' },
   stPill: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 22, paddingHorizontal: 8, borderRadius: 999 },
   stPillText: { fontSize: 11.5, fontWeight: '700' },
-  emptyDialogBox: { borderRadius: 14, paddingVertical: 22, paddingHorizontal: 14, alignItems: 'center' },
+  emptyDialogBox: { borderRadius: 16, paddingVertical: 22, paddingHorizontal: 14, alignItems: 'center' },
   emptyDialogIcon: {
     width: 42,
     height: 42,
@@ -2352,14 +2350,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 3,
   },
-  skelRow: { height: 54, borderRadius: 14 },
+  skelRow: { height: 54, borderRadius: 16 },
   titleBtn: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 },
   seg: { flexDirection: 'row', borderRadius: 12, padding: 3, gap: 2 },
   segBtn: { flex: 1, height: 38, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
   segText: { flexShrink: 1, fontSize: 12, fontWeight: '700' },
   zoomBox: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, padding: 2 },
-  zoomBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
-  mPicker: { marginTop: 8, borderRadius: 14, padding: 10, gap: 10 },
+  zoomBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  mPicker: { marginTop: 8, borderRadius: 16, padding: 12, gap: 10 },
   mPickerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   mPickerYear: { fontSize: 16, fontWeight: '800' },
   mPickerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
@@ -2388,7 +2386,7 @@ const styles = StyleSheet.create({
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   legendText: { fontSize: 12, fontWeight: '600' },
   listTitle: { fontSize: 15, fontWeight: '800', letterSpacing: -0.3 },
-  addLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 36, paddingHorizontal: 12, borderRadius: 10 },
+  addLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 36, paddingHorizontal: 12, borderRadius: 12 },
   addLinkText: { fontSize: 12.5, fontWeight: '700' },
   toast: { position: 'absolute', bottom: 18, alignSelf: 'center', maxWidth: '92%', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20 },
   toastText: { flexShrink: 1, fontSize: 13.5, fontWeight: '700' },
@@ -2446,7 +2444,7 @@ const styles = StyleSheet.create({
   yearCell: { width: '14.28%', height: 22, alignItems: 'center', justifyContent: 'center' },
   yearDot: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   yearNum: { fontSize: 10.5, fontWeight: '600' },
-  range: { borderRadius: 14, padding: 8, gap: 6 },
+  range: { borderRadius: 16, padding: 10, gap: 6 },
   rangeTitle: { fontSize: 14, fontWeight: '800' },
   rangeGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   rangeDow: { width: '14.28%', textAlign: 'center', fontSize: 11.5, fontWeight: '700' },

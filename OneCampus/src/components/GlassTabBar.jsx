@@ -24,7 +24,7 @@ const GlassTabBar = ({ state, descriptors, navigation }) => {
   if (focusedOptions.tabBarStyle?.display === 'none') return null;
   if (focusedOptions.tabBarHideOnKeyboard && keyboardOpen) return null;
 
-  const activeColor = dark ? '#FFFFFF' : colors.accent;
+  const activeColor = dark ? '#F4F6FA' : colors.accent;
 
   return (
     <View
@@ -32,8 +32,8 @@ const GlassTabBar = ({ state, descriptors, navigation }) => {
         styles.bar,
         {
           paddingBottom: Math.max(insets.bottom, 8),
-          backgroundColor: dark ? 'rgba(20,20,24,0.92)' : 'rgba(255,255,255,0.92)',
-          borderTopColor: dark ? 'rgba(255,255,255,0.10)' : colors.line,
+          backgroundColor: dark ? 'rgba(13,16,23,0.94)' : 'rgba(255,255,255,0.94)',
+          borderTopColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
         },
       ]}
     >
@@ -86,8 +86,8 @@ const GlassTabBar = ({ state, descriptors, navigation }) => {
                   style={[
                     styles.pill,
                     dark
-                      ? { backgroundColor: 'rgba(255,255,255,0.14)' }
-                      : { backgroundColor: colors.accent, opacity: 0.12 },
+                      ? { backgroundColor: 'rgba(255,255,255,0.10)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)' }
+                      : { backgroundColor: colors.accentTint },
                   ]}
                 />
               ) : null}

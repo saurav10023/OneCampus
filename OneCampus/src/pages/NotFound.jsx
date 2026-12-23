@@ -19,13 +19,14 @@ const NotFound = () => {
           style={[
             styles.card,
             {
-              backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
-              borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+              backgroundColor: dark ? colors.cardSurface || '#0D1017' : colors.surface,
+              borderWidth: dark ? 1 : HAIR,
+              borderColor: dark ? 'rgba(255,255,255,0.10)' : colors.line,
             },
-            dark && { borderTopColor: 'rgba(255,255,255,0.20)' },
+            dark && { borderTopColor: 'rgba(255,255,255,0.18)' },
           ]}
         >
-          <View style={[styles.iconWrap, { backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.inset }]}>
+          <View style={[styles.iconWrap, { backgroundColor: dark ? colors.inset || '#0C1018' : colors.inset, borderWidth: dark ? 1 : 0, borderColor: dark ? 'rgba(255,255,255,0.08)' : 'transparent' }]}>
             <Compass size={22} color={colors.accentInk || colors.accent} />
           </View>
 
@@ -54,12 +55,12 @@ const NotFound = () => {
 
 const styles = StyleSheet.create({
   page: { flex: 1, justifyContent: 'center', width: '100%', maxWidth: 440, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 32 },
-  card: { borderRadius: 14, borderWidth: HAIR, padding: 16, alignItems: 'center' },
+  card: { borderRadius: 22, borderWidth: HAIR, padding: 18, alignItems: 'center' },
   iconWrap: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   code: { fontSize: 44, fontWeight: '800', letterSpacing: -1, marginTop: 8 },
   title: { fontSize: 17, fontWeight: '700' },
   subtitle: { fontSize: 13, marginTop: 4, textAlign: 'center' },
-  btn: { alignSelf: 'stretch', minHeight: 42, borderRadius: 10, marginTop: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  btn: { alignSelf: 'stretch', minHeight: 42, borderRadius: 12, marginTop: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   btnText: { fontSize: 14, fontWeight: '700' },
 });
 

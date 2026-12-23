@@ -129,9 +129,19 @@ export default function Support() {
           })}
         </div>
 
-        <div className="pt-2 flex items-center gap-2 text-[12.5px] text-[color:var(--muted)]">
-          <Mail className="w-3.5 h-3.5" />
-          <span>Tip: If data ever looks stale, tap Refresh or log out and back in to clear your local cache.</span>
+        <div className="pt-2 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[color:var(--muted)]">
+          <div className="flex items-center gap-2">
+            <Mail className="w-3.5 h-3.5" />
+            <span>Tip: If data ever looks stale, tap Refresh or log out and back in to clear your local cache.</span>
+          </div>
+          <div className="flex items-center gap-4">
+            <Link to="/privacy" className="font-semibold text-[color:var(--accent-soft)] hover:underline">
+              Privacy Policy
+            </Link>
+            <Link to="/delete-account" className="font-semibold text-[color:var(--accent-soft)] hover:underline">
+              Delete Account
+            </Link>
+          </div>
         </div>
       </Card>
     </div>

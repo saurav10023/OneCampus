@@ -35,6 +35,8 @@ const COLUMNS = [
 // WhatsApp chat has its own button next to the logo, so it isn't repeated here.
 const supportLinks = [
   { to: "/support", label: "Help & FAQs" },
+  { to: "/privacy", label: "Privacy policy" },
+  { to: "/delete-account", label: "Delete account" },
   {
     href: waLink("Hi BitAttend, I want to report a problem.\n\nWhat happened:\nPage / screen:\nDevice and browser:"),
     label: "Report a problem",

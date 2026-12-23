@@ -11,13 +11,13 @@ import { useThemeTokens } from '@/styles/darkTheme';
 
 const TARGETS = [70, 75, 80, 85];
 
-// Dark mode is neutral glass only: no accent washes.
+// Dark mode is smoked obsidian glass: neutral monochrome tiles & surfaces.
 const DARK = {
-  fill: 'rgba(255,255,255,0.065)',
-  press: 'rgba(255,255,255,0.10)',
-  sel: 'rgba(255,255,255,0.16)',
-  line: 'rgba(255,255,255,0.11)',
-  rim: 'rgba(255,255,255,0.32)',
+  fill: '#0C1018',
+  press: '#141A28',
+  sel: '#1B2336',
+  line: 'rgba(255,255,255,0.10)',
+  rim: 'rgba(255,255,255,0.22)',
   solid: '#F4F4F5',
   onSolid: '#111113',
 };
@@ -380,17 +380,17 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = 'Save', loading
 const styles = StyleSheet.create({
   root: { gap: 8 },
   flex: { flex: 1, minWidth: 0 },
-  card: { borderRadius: 14, overflow: 'hidden' },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10 },
-  icon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  card: { borderRadius: 20, overflow: 'hidden' },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12 },
+  icon: { width: 32, height: 32, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 13, fontWeight: '700' },
   meta: { fontSize: 11.5, lineHeight: 16 },
-  details: { borderTopWidth: StyleSheet.hairlineWidth, padding: 10, gap: 8 },
-  box: { borderRadius: 12, padding: 9, gap: 3 },
+  details: { borderTopWidth: StyleSheet.hairlineWidth, padding: 12, gap: 8 },
+  box: { borderRadius: 16, padding: 10, gap: 3 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   scrollRow: { gap: 6, paddingRight: 4 },
   dateRow: { flexDirection: 'row', gap: 8 },
-  chip: { minHeight: 36, paddingHorizontal: 13, paddingVertical: 6, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth,
+  chip: { minHeight: 36, paddingHorizontal: 13, paddingVertical: 6, borderRadius: 12, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center' },
   submit: { height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

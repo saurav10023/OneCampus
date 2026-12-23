@@ -120,9 +120,9 @@ const BulkSubjects = ({ open, onClose, existing = [], createOne, onDone, withCre
   };
 
   const surface = {
-    backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.inset,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.lineSoft,
+    backgroundColor: dark ? colors.inset || '#0C1018' : colors.inset,
+    borderWidth: dark ? 1 : StyleSheet.hairlineWidth,
+    borderColor: dark ? 'rgba(255,255,255,0.10)' : colors.lineSoft,
   };
   const inputStyle = [styles.input, surface, { color: colors.ink }];
   const inputProps = { editable: !saving, placeholderTextColor: colors.faint };
@@ -245,9 +245,9 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   label: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
   hint: { flex: 1, fontSize: 12, lineHeight: 17 },
-  input: { height: 42, borderRadius: 10, paddingHorizontal: 12, fontSize: 13.5 },
+  input: { height: 42, borderRadius: 12, paddingHorizontal: 12, fontSize: 13.5 },
   paste: { height: 92, paddingVertical: 10 },
-  card: { borderRadius: 12, padding: 8, gap: 6 },
+  card: { borderRadius: 16, padding: 10, gap: 6 },
   index: { width: 18, textAlign: 'center', fontSize: 12 },
   indent: { paddingLeft: 26 },
   remove: { width: 32, height: 40, alignItems: 'center', justifyContent: 'center' },

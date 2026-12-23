@@ -139,16 +139,16 @@ export default function OfficialConnectPrompt({ setup, onConnected, style }) {
             <View
               style={[
                 st.iconTile,
-                { backgroundColor: dark ? 'rgba(56, 189, 248, 0.18)' : colors.surface },
+                { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.infoLine },
               ]}
             >
               <Link2 size={15} color={colors.infoIcon} />
             </View>
             <View style={st.flex}>
-              <Text numberOfLines={1} style={[st.title, { color: colors.infoFg }]}>
+              <Text numberOfLines={1} style={[st.title, { color: colors.ink }]}>
                 Official schedule available{joinable.length > 1 ? ` (${joinable.length})` : ''}
               </Text>
-              <Text numberOfLines={1} style={[st.sub, { color: colors.body }]}>
+              <Text numberOfLines={1} style={[st.sub, { color: colors.muted }]}>
                 {scopeText || 'Tap to view & connect your class timetable'}
               </Text>
             </View>
@@ -168,11 +168,11 @@ export default function OfficialConnectPrompt({ setup, onConnected, style }) {
             accessibilityLabel="Connect official schedule"
             style={({ pressed }) => [
               st.connectBtn,
-              { backgroundColor: dark ? '#F4F4F5' : colors.accent, opacity: pressed ? 0.85 : 1 },
+              { backgroundColor: colors.accent, opacity: pressed ? 0.88 : 1 },
             ]}
           >
-            <Text style={[st.connectBtnText, { color: dark ? '#111113' : '#FFFFFF' }]}>Connect</Text>
-            <ArrowRight size={13} color={dark ? '#111113' : '#FFFFFF'} />
+            <Text style={[st.connectBtnText, { color: '#FFFFFF' }]}>Connect</Text>
+            <ArrowRight size={13} color="#FFFFFF" />
           </Pressable>
         </View>
 
@@ -196,7 +196,7 @@ export default function OfficialConnectPrompt({ setup, onConnected, style }) {
                   style={[
                     st.itemBox,
                     {
-                      backgroundColor: dark ? 'rgba(255,255,255,0.06)' : colors.surface,
+                      backgroundColor: dark ? colors.inset : colors.surface,
                       borderColor: colors.infoLine,
                     },
                   ]}
@@ -254,55 +254,55 @@ export default function OfficialConnectPrompt({ setup, onConnected, style }) {
 const st = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   card: {
-    borderRadius: 14,
-    borderWidth: HAIR,
+    borderRadius: 22,
+    borderWidth: 1,
     overflow: 'hidden',
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingVertical: 8,
-    paddingLeft: 10,
-    paddingRight: 10,
+    paddingVertical: 10,
+    paddingLeft: 12,
+    paddingRight: 12,
   },
   headerTrigger: {
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    minHeight: 36,
+    gap: 10,
+    minHeight: 38,
   },
   iconTile: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
+    width: 34,
+    height: 34,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
-  sub: { fontSize: 11.5, lineHeight: 16 },
+  title: { fontSize: 13.5, fontWeight: '600', lineHeight: 18 },
+  sub: { fontSize: 12, lineHeight: 16 },
   connectBtn: {
-    minHeight: 34,
-    paddingHorizontal: 11,
+    minHeight: 36,
+    paddingHorizontal: 14,
     paddingVertical: 6,
-    borderRadius: 999,
+    borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
   },
-  connectBtnText: { fontSize: 12.5, fontWeight: '700' },
+  connectBtnText: { fontSize: 12.5, fontWeight: '600' },
   body: {
     borderTopWidth: HAIR,
-    padding: 10,
+    padding: 12,
     gap: 8,
   },
   itemBox: {
-    borderRadius: 11,
-    borderWidth: HAIR,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     gap: 2,
   },
   itemTitle: { fontSize: 13, fontWeight: '700', lineHeight: 18 },

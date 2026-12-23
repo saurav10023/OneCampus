@@ -334,10 +334,10 @@ const styles = StyleSheet.create({
   name: { fontSize: 14, fontWeight: '700', lineHeight: 20 },
   meta: { fontSize: 12.5, lineHeight: 18 },
   iconBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  item: { borderRadius: 12, padding: 11, gap: 8, overflow: 'hidden' },
+  item: { borderRadius: 16, padding: 12, gap: 8, overflow: 'hidden' },
   edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
-  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, padding: 4, borderRadius: 14 },
-  tab: { flex: 1, minWidth: 88, minHeight: 38, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, padding: 4, borderRadius: 16 },
+  tab: { flex: 1, minWidth: 88, minHeight: 38, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   tabText: { fontSize: 13, fontWeight: '700' },
 });
 

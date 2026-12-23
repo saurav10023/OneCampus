@@ -26,19 +26,34 @@ const rgba = (c, a, fb) => {
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
 };
 const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
-  borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+  borderWidth: 1,
+  backgroundColor: dark ? (pressed ? colors?.hover || '#141A28' : colors?.inset || '#0C1018') : pressed ? colors.inset : colors.surface,
+  borderColor: dark ? 'rgba(255,255,255,0.10)' : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.16)' } : {}),
 });
 // Selected state: neutral in dark mode, soft accent in light mode.
 const tint = (c, dark, pressed) =>
   dark
-    ? { ...surface(null, true), backgroundColor: `rgba(255,255,255,${pressed ? 0.18 : 0.13})`, borderTopColor: 'rgba(255,255,255,0.32)' }
+    ? { ...surface(null, true, pressed), backgroundColor: pressed ? '#1B2336' : '#141A28', borderTopColor: 'rgba(255,255,255,0.28)' }
     : { borderWidth: HAIR, backgroundColor: rgba(c, pressed ? 0.15 : 0.08, '#F1F5F9'), borderColor: rgba(c, 0.24, '#CBD5E1') };
 const Panel = ({ style, children }) => {
   const { colors, dark } = useThemeTokens();
-  return <View style={[surface(colors, dark), style, { borderRadius: 14, overflow: 'hidden' }]}>{children}</View>;
+  return (
+    <View
+      style={[
+        {
+          borderWidth: dark ? 1 : HAIR,
+          backgroundColor: dark ? colors.cardSurface || '#0D1017' : colors.surface,
+          borderColor: dark ? 'rgba(255,255,255,0.10)' : colors.line,
+        },
+        dark && { borderTopColor: 'rgba(255,255,255,0.18)' },
+        style,
+        { borderRadius: 22, overflow: 'hidden' },
+      ]}
+    >
+      {children}
+    </View>
+  );
 };
 
 /* ───── constants & helpers ───── */
@@ -617,7 +632,7 @@ const st = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   flex: { flex: 1, minWidth: 0 },
   dim: { opacity: 0.4 },
-  card: { padding: 10, gap: 8 },
+  card: { padding: 14, gap: 8 },
   list: { gap: 6 },
   title: { fontSize: 20, fontWeight: '800', letterSpacing: -0.4, marginLeft: 2 },
   head: { fontSize: 14, fontWeight: '700' },
@@ -627,19 +642,19 @@ const st = StyleSheet.create({
   link: { fontSize: 12, fontWeight: '700' },
   italic: { fontStyle: 'italic' },
   none: { textAlign: 'center', paddingVertical: 16 },
-  iconBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  search: { flex: 1, height: 36, borderRadius: 10, paddingHorizontal: 9, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  iconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  search: { flex: 1, height: 36, borderRadius: 12, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
   input: { flex: 1, fontSize: 12.5, paddingVertical: 0 },
   stats: { flexDirection: 'row', gap: 5 },
-  stat: { flex: 1, borderRadius: 12, paddingVertical: 5, alignItems: 'center' },
+  stat: { flex: 1, borderRadius: 14, paddingVertical: 6, alignItems: 'center' },
   statVal: { fontSize: 15, fontWeight: '800' },
   chips: { gap: 6 },
-  chip: { height: 32, paddingHorizontal: 12, borderRadius: 10, justifyContent: 'center' },
+  chip: { height: 32, paddingHorizontal: 12, borderRadius: 12, justifyContent: 'center' },
   chipText: { fontSize: 12, fontWeight: '600' },
-  primary: { minHeight: 36, paddingHorizontal: 12, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
-  item: { borderRadius: 12, padding: 9, gap: 4 },
+  primary: { minHeight: 36, paddingHorizontal: 12, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  item: { borderRadius: 16, padding: 10, gap: 4 },
   roleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  sched: { width: '100%', borderRadius: 14, overflow: 'hidden', paddingLeft: 13, paddingRight: 10, paddingVertical: 9, gap: 4 },
+  sched: { width: '100%', borderRadius: 16, overflow: 'hidden', paddingLeft: 14, paddingRight: 10, paddingVertical: 10, gap: 4 },
   edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
   num: { width: 22, height: 22, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
 });

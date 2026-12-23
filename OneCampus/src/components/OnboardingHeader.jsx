@@ -20,11 +20,17 @@ const OnboardingHeader = ({ title, created, showBack }) => {
   const { colors, dark } = useThemeTokens();
   const step = created ? 1 : 0;
   const muted = { color: colors.muted };
-  const iconColor = dark ? colors.ink : colors.accent;
+  const iconColor = colors.accentSoft;
   const onSolid = dark ? '#111113' : '#FFFFFF';
+  const cardBg = {
+    borderWidth: 1,
+    backgroundColor: dark ? (colors.cardSurface || '#0D1017') : colors.surface,
+    borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+    ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
+  };
 
   return (
-    <View style={[st.card, surface(colors, dark)]}>
+    <View style={[st.card, cardBg]}>
       <View style={st.row}>
         {showBack ? (
           <Link to="/setups" style={StyleSheet.flatten([st.back, surface(colors, dark)])}>
@@ -71,15 +77,15 @@ const OnboardingHeader = ({ title, created, showBack }) => {
 };
 
 const st = StyleSheet.create({
-  card: { borderRadius: 14, padding: 13, gap: 10 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  card: { borderRadius: 22, padding: 16, gap: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   flex: { flex: 1, minWidth: 0 },
-  back: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  back: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   small: { fontSize: 11.5, fontWeight: '700' },
   title: { fontSize: 20, fontWeight: '800', letterSpacing: -0.4 },
   meta: { fontSize: 12.5, lineHeight: 18 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { height: 28, flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 10, paddingHorizontal: 10 },
+  chip: { height: 28, flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 10 },
   segment: { flexDirection: 'row', gap: 3, padding: 3, borderRadius: 12 },
   segItem: { flex: 1, minWidth: 0, minHeight: 36, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   segNum: { fontSize: 12.5, fontWeight: '700' },

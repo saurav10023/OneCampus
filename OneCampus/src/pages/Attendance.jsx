@@ -41,18 +41,17 @@ import * as GlassModule from '@/components/Glass';
 const HAIR = StyleSheet.hairlineWidth;
 
 const DARK = {
-  fill: 'rgba(255,255,255,0.065)',
-  press: 'rgba(255,255,255,0.10)',
-  line: 'rgba(255,255,255,0.11)',
-  rim: 'rgba(255,255,255,0.20)',
-  tint: 'rgba(0,0,0,0.38)',
+  fill: '#0C1018',
+  press: '#141A28',
+  line: 'rgba(255,255,255,0.10)',
+  rim: 'rgba(255,255,255,0.18)',
+  tint: 'transparent',
 };
 
 const flat = ({ pressed } = {}) => ({
   backgroundColor: pressed ? DARK.press : DARK.fill,
-  borderWidth: HAIR,
+  borderWidth: 1,
   borderColor: DARK.line,
-  borderTopColor: DARK.rim,
 });
 
 const alpha = (c, a, fallback) => {
@@ -65,21 +64,20 @@ const alpha = (c, a, fallback) => {
 const tinted = (color, dark, pressed) =>
   dark
     ? {
-        backgroundColor: alpha(color, pressed ? 0.22 : 0.14, DARK.press),
-        borderWidth: HAIR,
-        borderColor: alpha(color, 0.38, DARK.line),
-        borderTopColor: alpha(color, 0.55, DARK.rim),
+        backgroundColor: alpha(color, pressed ? 0.22 : 0.12, DARK.press),
+        borderWidth: 1,
+        borderColor: alpha(color, 0.30, DARK.line),
       }
     : {
         backgroundColor: alpha(color, pressed ? 0.14 : 0.08, '#F1F5F9'),
-        borderWidth: HAIR,
+        borderWidth: 1,
         borderColor: alpha(color, 0.24, 'rgba(15,23,42,0.08)'),
       };
 
 const well = (colors, dark, pressed) =>
   dark
     ? flat({ pressed })
-    : { backgroundColor: pressed ? colors.line : colors.inset, borderWidth: HAIR, borderColor: colors.lineSoft };
+    : { backgroundColor: pressed ? colors.hover : colors.inset, borderWidth: 1, borderColor: colors.lineSoft };
 
 const solidOf = (colors, tone) =>
   ({ green: colors.okSolid, amber: colors.warnSolid, red: colors.badSolid, info: colors.infoSolid, brand: colors.accent }[
@@ -96,13 +94,13 @@ const Panel = ({ style, children }) => {
       style={[
         { borderRadius: 22, overflow: 'hidden' },
         !GlassCard && {
-          backgroundColor: dark ? DARK.fill : colors.surface,
-          borderWidth: HAIR,
-          borderColor: dark ? DARK.line : colors.line,
+          backgroundColor: dark ? (colors.cardSurface || '#0D1017') : colors.surface,
+          borderWidth: 1,
+          borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+          ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
         },
         rest,
         { borderRadius: 22, padding: padding ?? 0 },
-        GlassCard && { backgroundColor: dark ? DARK.tint : alpha(colors.accent, 0.025, 'transparent') },
       ]}
     >
       {children}
@@ -927,9 +925,9 @@ const styles = StyleSheet.create({
   iconTile: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   pillDot: { width: 6, height: 6, borderRadius: 999 },
   targetMark: { position: 'absolute', top: 0, bottom: 0, width: 2, opacity: 0.55 },
-  smallBtn: { minHeight: 32, borderRadius: 10, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  smallBtn: { minHeight: 34, borderRadius: 12, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 5 },
   smallBtnText: { fontSize: 12.5, fontWeight: '600' },
-  emptyBox: { borderRadius: 14, padding: 18, alignItems: 'center', gap: 6 },
+  emptyBox: { borderRadius: 16, padding: 18, alignItems: 'center', gap: 6 },
   subjList: { gap: 5 },
   pctChip: { minWidth: 52, height: 24, borderRadius: 999, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   flex1: { flex: 1, minWidth: 0 },
@@ -963,17 +961,17 @@ const styles = StyleSheet.create({
   remWarn: { flexDirection: 'row', alignItems: 'flex-start', gap: 7, marginTop: 10 },
   remWarnText: { flex: 1, fontSize: 12, lineHeight: 17 },
 
-  callout: { marginTop: 10, borderRadius: 14, overflow: 'hidden', paddingLeft: 12, paddingRight: 11, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  callout: { marginTop: 10, borderRadius: 16, overflow: 'hidden', paddingLeft: 14, paddingRight: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 8 },
   critCount: { fontSize: 13, fontWeight: '700' },
   critNames: { fontSize: 12, marginTop: 1 },
   reviewTxt: { fontSize: 12.5, fontWeight: '700' },
   allGoodText: { fontSize: 13, fontWeight: '600' },
 
-  critCard: { padding: 14 },
+  critCard: { padding: 16 },
   critHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   critSub: { fontSize: 11.5 },
-  critList: { marginTop: 10, gap: 7 },
-  critItem: { borderRadius: 14, overflow: 'hidden', paddingVertical: 10, paddingLeft: 13, paddingRight: 10 },
+  critList: { marginTop: 10, gap: 8 },
+  critItem: { borderRadius: 16, overflow: 'hidden', paddingVertical: 11, paddingLeft: 14, paddingRight: 12 },
   dot: { width: 8, height: 8, borderRadius: 999 },
   critItemName: { flex: 1, fontSize: 14, fontWeight: '600' },
   critItemPct: { fontSize: 14, fontWeight: '700' },
@@ -990,7 +988,7 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 14.5, fontWeight: '700' },
   emptySub: { fontSize: 12.5, textAlign: 'center' },
 
-  subjCard: { borderRadius: 14, overflow: 'hidden' },
+  subjCard: { borderRadius: 16, overflow: 'hidden' },
   subjTrigger: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11, paddingVertical: 6 },
   subjDot: { width: 7, height: 7, borderRadius: 999 },
   subjName: { flex: 1, fontSize: 13.5, lineHeight: 17, fontWeight: '600' },

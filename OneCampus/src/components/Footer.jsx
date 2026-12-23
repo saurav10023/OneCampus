@@ -1,13 +1,15 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowUp } from 'lucide-react-native';
+import { ArrowUp, ExternalLink } from 'lucide-react-native';
 import { Link } from '@/lib/router';
 import { useAuth } from '@/context/AuthContext';
-import { useThemeTokens } from '@/styles/darkTheme';
-import { GlassDivider, glassTokens } from '@/components/Glass';
+import { RADII, useThemeTokens } from '@/styles/darkTheme';
+import { GlassCard, glassTokens } from '@/components/Glass';
 import { useScroll } from '@/ScrollToTop';
 import BrandLogo from '@/components/BrandLogo';
+
+const PORTFOLIO_URL = 'https://portfolio-five-orpin-qp04v1u332.vercel.app/'
 
 const LINKS = [
   { to: '/dashboard', label: 'Today', auth: true },
@@ -17,6 +19,7 @@ const LINKS = [
   { to: '/register', label: 'Get started', guest: true },
   { to: '/login', label: 'Log in', guest: true },
   { to: '/support', label: 'Support' },
+  { to: '/privacy', label: 'Privacy' },
 ];
 
 const Footer = () => {
@@ -25,78 +28,100 @@ const Footer = () => {
   const g = glassTokens(dark);
   const { scrollToTop } = useScroll();
   const insets = useSafeAreaInsets();
-
   const links = LINKS.filter((l) => (l.auth ? user : l.guest ? !user && !loading : true));
+  const dividerColor = dark ? 'rgba(255,255,255,0.08)' : colors.lineSoft;
+  const accentColor = colors.accentSoft || colors.accentInk || colors.accent;
 
   return (
-    <View style={[styles.footer, { paddingBottom: Math.max(16, insets.bottom + 8) }]}>
-      {/* Fading hairline replaces the solid top border (DESIGN.md: no hard lines). */}
-      <GlassDivider dark={dark} absolute style={styles.divider} />
+    <View style={[styles.wrap, { paddingBottom: Math.max(16, insets.bottom + 8) }]}>
+      <GlassCard radius={RADII.container} style={styles.card}>
+        <View style={styles.links}>
+          {links.map((l) => (
+            <Link key={l.to} to={l.to} style={styles.link}>
+              <Text style={[styles.linkText, { color: colors.body }]}>{l.label}</Text>
+            </Link>
+          ))}
+        </View>
 
-      <View style={styles.links}>
-        {links.map((l) => (
-          <Link key={l.to} to={l.to} style={styles.link}>
-            <Text style={[styles.linkText, { color: colors.body }]}>{l.label}</Text>
+        <View style={[styles.bottom, { borderTopColor: dividerColor }]}>
+          <Link to="/" style={styles.inline}>
+            <BrandLogo size={20} />
+            <Text style={[styles.small, { color: colors.muted }]}>© {new Date().getFullYear()} BitAttend</Text>
           </Link>
-        ))}
-      </View>
 
-      <View style={styles.bottom}>
-        <Link to="/" style={styles.brand}>
-          <BrandLogo size={20} />
-          <Text style={[styles.copy, { color: colors.muted }]}>
-            © {new Date().getFullYear()} BitAttend
-          </Text>
-        </Link>
+          <View style={styles.actions}>
+            {PORTFOLIO_URL ? (
+              <Pressable
+                onPress={() => Linking.openURL(PORTFOLIO_URL)}
+                accessibilityRole="link"
+                accessibilityLabel="Open developer portfolio"
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.portfolioPill,
+                  {
+                    backgroundColor: dark ? (pressed ? colors.hover : colors.inset) : pressed ? colors.inset : colors.surfaceSoft,
+                    borderColor: dark ? g.edgeSide : colors.line,
+                  },
+                ]}
+              >
+                <Text style={[styles.linkText, { color: accentColor }]}>Developer</Text>
+                <ExternalLink size={13} color={accentColor} />
+              </Pressable>
+            ) : null}
 
-        <Pressable
-          onPress={() => scrollToTop(true)}
-          accessibilityRole="button"
-          accessibilityLabel="Back to top"
-          accessibilityState={{ selected: false }}
-          hitSlop={8}
-          style={({ pressed }) => [
-            styles.top,
-            {
-              // Round glass button: low fill + per-side lit edge. No separate rim strip.
-              backgroundColor: pressed ? g.fillPress : g.fill,
-              borderTopColor: g.edgeTop,
-              borderLeftColor: g.edgeSide,
-              borderRightColor: g.edgeSide,
-              borderBottomColor: g.edgeBottom,
-            },
-            pressed && { transform: [{ scale: 0.94 }] },
-          ]}
-        >
-          <ArrowUp size={14} color={colors.muted} strokeWidth={2} />
-        </Pressable>
-      </View>
+            <Pressable
+              onPress={() => scrollToTop(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Back to top"
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.top,
+                {
+                  backgroundColor: dark ? (pressed ? colors.hover : colors.inset) : pressed ? colors.inset : colors.surface,
+                  borderTopColor: g.edgeTop,
+                  borderLeftColor: g.edgeSide,
+                  borderRightColor: g.edgeSide,
+                  borderBottomColor: g.edgeBottom,
+                },
+              ]}
+            >
+              <ArrowUp size={14} color={colors.body} />
+            </Pressable>
+          </View>
+        </View>
+      </GlassCard>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  footer: {
-    marginTop: 32,
-    marginHorizontal: 16,
-    paddingTop: 8,
-    gap: 8,
-  },
-  divider: { top: 0, bottom: undefined, left: 0, right: 0 },
-  links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 18 },
-  link: { paddingVertical: 9 },
+  wrap: { marginTop: 20, marginHorizontal: 12 },
+  card: { padding: 14, gap: 10 },
+  links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 2 },
+  link: { paddingVertical: 6 },
   linkText: { fontSize: 13, fontWeight: '600' },
-  bottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  copy: { fontSize: 12 },
-  top: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: StyleSheet.hairlineWidth,
+  bottom: {
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
   },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: 'auto' },
+  portfolioPill: {
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  small: { fontSize: 12 },
+  top: { width: 32, height: 32, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 });
 
 export default Footer;

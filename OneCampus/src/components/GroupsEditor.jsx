@@ -8,8 +8,8 @@ import { useThemeTokens } from '@/styles/darkTheme';
 const GroupsEditor = ({ groups, setGroups, lockExisting = false }) => {
   const { colors, dark } = useThemeTokens();
   const card = {
-    backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.inset,
-    borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.lineSoft,
+    backgroundColor: dark ? colors.inset || '#0C1018' : colors.inset,
+    borderColor: dark ? 'rgba(255,255,255,0.10)' : colors.lineSoft,
   };
   const set = (i, key) => (v) => setGroups((a) => updateRow(a, i, key, v));
 
@@ -82,10 +82,10 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   label: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
   hint: { fontSize: 12, lineHeight: 17 },
-  card: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 10, gap: 8 },
+  card: { borderRadius: 16, borderWidth: 1, padding: 12, gap: 8 },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { flex: 1, fontSize: 14, fontWeight: '700' },
-  remove: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  remove: { width: 32, height: 32, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });
 
 export default GroupsEditor;

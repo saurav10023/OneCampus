@@ -15,14 +15,14 @@ const PickRow = ({ icon: Icon, title, file, onPress, disabled }) => {
       style={({ pressed }) => [
         styles.row,
         {
-          backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.line : colors.inset,
-          borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.lineSoft,
+          backgroundColor: dark ? (pressed ? colors.hover || '#141A28' : colors.inset || '#0C1018') : pressed ? colors.line : colors.inset,
+          borderColor: dark ? 'rgba(255,255,255,0.10)' : colors.lineSoft,
         },
         disabled && { opacity: 0.55 },
       ]}
     >
-      <View style={[styles.icon, { backgroundColor: dark ? 'rgba(255,255,255,0.08)' : colors.surface }]}>
-        <Icon size={16} color={dark ? colors.ink : colors.accent} />
+      <View style={[styles.icon, { backgroundColor: dark ? colors.raised || '#0F141F' : colors.surface }]}>
+        <Icon size={16} color={dark ? colors.accentSoft : colors.accent} />
       </View>
       <View style={styles.meta}>
         <Text style={[styles.title, { color: colors.ink }]}>{title}</Text>
@@ -75,7 +75,7 @@ const ImportPickStep = ({ ttFile, holFile, onPickTt, onPickHol, apiKey, setApiKe
 
 const styles = StyleSheet.create({
   root: { gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 10, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1 },
   icon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   meta: { flex: 1, minWidth: 0 },
   title: { fontSize: 14, fontWeight: '700' },

@@ -27,19 +27,25 @@ import RulesPanel from './timetable/RulesPanel';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { toneFor } from '@/styles/tones';
 
-/* ═════════ Glass theme (matches Setups and Dashboard) ═════════ */
+/* ═════════ Smoked liquid glass (dark) / Soft clay (light) matching Frontend ═════════ */
 const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
-const FILL = 'rgba(255,255,255,0.065)';
-const RIM = 'rgba(255,255,255,0.20)';
+const LINE = 'rgba(255,255,255,0.10)';
+const RIM = 'rgba(255,255,255,0.18)';
+const FILL = '#0C1018';
 const SOLID = '#F4F4F5';
 const ON_SOLID = '#111113';
 
+const cardSurface = (colors, dark) => ({
+  borderWidth: 1,
+  backgroundColor: dark ? (colors.cardSurface || '#0D1017') : colors.surface,
+  borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
+});
+
 const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
-  borderColor: dark ? LINE : colors.line,
-  ...(dark ? { borderTopColor: RIM } : {}),
+  borderWidth: 1,
+  backgroundColor: pressed ? colors.hover : colors.inset,
+  borderColor: colors.line,
 });
 
 const alpha = (c, a, fallback) => {
@@ -50,15 +56,15 @@ const alpha = (c, a, fallback) => {
 };
 
 const tinted = (color, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: alpha(color, dark ? (pressed ? 0.22 : 0.14) : pressed ? 0.14 : 0.08, '#F1F5F9'),
-  borderColor: alpha(color, dark ? 0.38 : 0.24, 'rgba(15,23,42,0.08)'),
+  borderWidth: 1,
+  backgroundColor: alpha(color, dark ? (pressed ? 0.22 : 0.12) : pressed ? 0.14 : 0.08, '#F1F5F9'),
+  borderColor: alpha(color, dark ? 0.30 : 0.24, 'rgba(15,23,42,0.08)'),
 });
 
-/* Card shell: the same glass surface as Setups */
+/* Card shell: smoked obsidian in dark, clay in light */
 const Panel = ({ style, children }) => {
   const { colors, dark } = useThemeTokens();
-  return <View style={[surface(colors, dark), styles.panel, style]}>{children}</View>;
+  return <View style={[cardSurface(colors, dark), styles.panel, style]}>{children}</View>;
 };
 
 /* Stronger colour wash for classes, days and tiles */
@@ -1083,7 +1089,7 @@ const styles = StyleSheet.create({
   tabWide: { flex: 1.5 },
   tabText: { flexShrink: 1, fontSize: 12, fontWeight: '700' },
   flex: { flex: 1, minWidth: 0 },
-  panel: { borderRadius: 14, overflow: 'hidden' },
+  panel: { borderRadius: 22, overflow: 'hidden' },
   center: { textAlign: 'center' },
   struck: { textDecorationLine: 'line-through' },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
@@ -1096,21 +1102,21 @@ const styles = StyleSheet.create({
   rowName: { fontSize: 13.5, fontWeight: '700' },
 
   /* controls */
-  iconBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  smallBtn: { minHeight: 36, borderRadius: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  iconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  smallBtn: { minHeight: 36, borderRadius: 12, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   smallBtnText: { fontSize: 12.5, fontWeight: '700' },
   pill: { minHeight: 22, borderRadius: 999, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 4 },
   pillText: { fontSize: 11, fontWeight: '700' },
   statusDot: { width: 6, height: 6, borderRadius: 999 },
-  action: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, padding: 9 },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 16, padding: 10 },
   actionIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  empty: { borderRadius: 14, padding: 18, alignItems: 'center', gap: 8 },
+  empty: { borderRadius: 16, padding: 18, alignItems: 'center', gap: 8 },
   emptyIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
 
   /* now card */
-  nowCard: { borderRadius: 14, overflow: 'hidden', paddingLeft: 14, paddingRight: 10, paddingVertical: 10, gap: 3 },
+  nowCard: { borderRadius: 16, overflow: 'hidden', paddingLeft: 14, paddingRight: 12, paddingVertical: 12, gap: 3 },
   nowTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.4 },
-  doneBox: { borderRadius: 14, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  doneBox: { borderRadius: 16, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
 
   /* toolbar + summary */
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -1143,7 +1149,7 @@ const styles = StyleSheet.create({
   rail: { width: 10, alignItems: 'center', paddingTop: 11 },
   railDot: { width: 9, height: 9, borderRadius: 5, borderWidth: 2 },
   railLine: { flex: 1, width: 1.5, marginTop: 3 },
-  hero: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, overflow: 'hidden', paddingLeft: 14, paddingRight: 10, paddingVertical: 10 },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 16, overflow: 'hidden', paddingLeft: 14, paddingRight: 12, paddingVertical: 12 },
   heroTime: { fontSize: 18, fontWeight: '800', letterSpacing: -0.4 },
   swipeArea: { gap: 8, minHeight: 240 },
   dayTitleRow: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },

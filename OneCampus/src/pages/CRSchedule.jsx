@@ -29,13 +29,13 @@ const rgba = (c, a, fb) => {
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
 };
 const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
-  borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+  borderWidth: 1,
+  backgroundColor: dark ? (pressed ? colors?.hover || '#141A28' : colors?.cardSurface || '#0D1017') : pressed ? colors.inset : colors.surface,
+  borderColor: dark ? 'rgba(255,255,255,0.10)' : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
 });
 const tint = (c, pressed) => ({
-  borderWidth: HAIR,
+  borderWidth: 1,
   backgroundColor: rgba(c, pressed ? 0.15 : 0.08, '#F1F5F9'),
   borderColor: rgba(c, 0.24, '#CBD5E1'),
 });
@@ -348,20 +348,20 @@ const st = StyleSheet.create({
   page: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   flex: { flex: 1, minWidth: 0 },
-  card: { padding: 10, gap: 8, borderRadius: 14 },
+  card: { padding: 14, gap: 8, borderRadius: 22 },
   title: { fontSize: 17, fontWeight: '800', letterSpacing: -0.4 },
   meta: { fontSize: 11.5, lineHeight: 16 },
   small: { fontSize: 10.5, fontWeight: '600' },
-  iconBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 7 },
-  tile: { width: '49%', minHeight: 46, borderRadius: 12, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 7 },
-  tileIcon: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  tile: { width: '49%', minHeight: 46, borderRadius: 14, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  tileIcon: { width: 28, height: 28, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   tag: { fontSize: 9.5, fontWeight: '800' },
   groups: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
-  tabs: { flexDirection: 'row', gap: 3, padding: 3, borderRadius: 12 },
+  tabs: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 14 },
   tab: { flex: 1, height: 36, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
   tabText: { fontSize: 12, fontWeight: '700' },
-  lock: { flexDirection: 'row', gap: 9, borderRadius: 12, padding: 10 },
+  lock: { flexDirection: 'row', gap: 9, borderRadius: 16, padding: 11 },
 });
 
 export default CRSchedule;

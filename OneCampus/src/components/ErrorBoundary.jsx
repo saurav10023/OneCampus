@@ -41,8 +41,8 @@ class ErrorBoundaryInner extends React.Component {
   render() {
     if (!this.state.error) return this.props.children;
     const { colors, dark, compact, title = 'Something went wrong', showHome = true } = this.props;
-    const fg = dark ? '#111113' : '#FFFFFF';
-    const bgBtn = dark ? '#F4F4F5' : colors.accent;
+    const fg = '#FFFFFF';
+    const bgBtn = colors.accent;
 
     return (
       <View
@@ -50,8 +50,9 @@ class ErrorBoundaryInner extends React.Component {
           styles.card,
           compact && styles.compact,
           {
-            backgroundColor: dark ? 'rgba(255,255,255,0.065)' : colors.surface,
+            backgroundColor: dark ? (colors.cardSurface || '#0D1017') : colors.surface,
             borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+            ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
           },
         ]}
       >
@@ -78,10 +79,9 @@ class ErrorBoundaryInner extends React.Component {
               style={({ pressed }) => [
                 styles.btn,
                 {
-                  backgroundColor: dark ? 'rgba(255,255,255,0.08)' : colors.inset,
-                  borderWidth: HAIR,
+                  backgroundColor: pressed ? colors.hover : colors.inset,
+                  borderWidth: 1,
                   borderColor: colors.line,
-                  opacity: pressed ? 0.8 : 1,
                 },
               ]}
             >
@@ -106,8 +106,8 @@ export default function ErrorBoundary({ children, ...props }) {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 20,
-    borderWidth: HAIR,
+    borderRadius: 22,
+    borderWidth: 1,
     padding: 18,
     alignItems: 'center',
     gap: 8,
@@ -117,8 +117,8 @@ const styles = StyleSheet.create({
   iconBox: {
     width: 40,
     height: 40,
-    borderRadius: 14,
-    borderWidth: HAIR,
+    borderRadius: 12,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -49,15 +49,15 @@ const toBlocks = (cells) => {
 /* ---------- glass helpers (same as Setups) ---------- */
 
 const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
+const LINE = 'rgba(255,255,255,0.10)';
 const SOLID = '#F4F4F5';
 const ON_SOLID = '#111113';
 
 const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
+  borderWidth: 1,
+  backgroundColor: dark ? (pressed ? colors.hover || '#141A28' : colors.cardSurface || '#0D1017') : pressed ? colors.inset : colors.surface,
   borderColor: dark ? LINE : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
 });
 
 const alpha = (c, a, fallback) => {
@@ -67,9 +67,9 @@ const alpha = (c, a, fallback) => {
 };
 
 const tinted = (color, dark) => ({
-  borderWidth: HAIR,
+  borderWidth: 1,
   backgroundColor: alpha(color, dark ? 0.14 : 0.08, '#F1F5F9'),
-  borderColor: alpha(color, dark ? 0.38 : 0.24, 'rgba(15,23,42,0.08)'),
+  borderColor: alpha(color, dark ? 0.36 : 0.24, 'rgba(15,23,42,0.08)'),
 });
 
 /* ---------- building blocks ---------- */
@@ -385,17 +385,17 @@ const styles = StyleSheet.create({
   two: { flexDirection: 'row', gap: 8 },
   scroll: { gap: 6, paddingRight: 4 },
   label: { fontSize: 11, fontWeight: '800', letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 2 },
-  note: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, padding: 10 },
-  chip: { height: 34, paddingHorizontal: 11, borderRadius: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 16, padding: 11 },
+  chip: { height: 34, paddingHorizontal: 11, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  btn: { minHeight: 36, borderRadius: 10, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  btn: { minHeight: 36, borderRadius: 12, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   btnText: { fontSize: 12.5, fontWeight: '700' },
-  segment: { flexDirection: 'row', borderRadius: 12, padding: 3, gap: 3 },
+  segment: { flexDirection: 'row', borderRadius: 14, padding: 4, gap: 4 },
   segBtn: { flex: 1, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  dayBtn: { flex: 1, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  dayBtn: { flex: 1, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 3 },
   dayText: { fontSize: 11.5, fontWeight: '700' },
   mark: { width: 4, height: 4, borderRadius: 2 },
-  card: { borderRadius: 14, overflow: 'hidden' },
+  card: { borderRadius: 20, overflow: 'hidden' },
   trigger: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12 },
   body: { borderTopWidth: HAIR, padding: 12 },
   itemName: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
@@ -410,7 +410,7 @@ const styles = StyleSheet.create({
   tagText: { fontSize: 11, fontWeight: '800' },
   lunch: { borderTopWidth: HAIR, paddingVertical: 4, alignItems: 'center' },
   lunchText: { fontSize: 10.5, fontWeight: '700', letterSpacing: 0.4, textTransform: 'uppercase' },
-  footer: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, paddingVertical: 8, paddingLeft: 12, paddingRight: 8 },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 18, paddingVertical: 9, paddingLeft: 13, paddingRight: 9 },
 });
 
 export default BitAddClasses;

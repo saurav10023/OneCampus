@@ -423,18 +423,18 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   search: { flex: 1, height: 38, borderRadius: 12, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 7 },
   searchInput: { flex: 1, fontSize: 13.5, paddingVertical: 0 },
-  card: { borderRadius: 14, overflow: 'hidden' },
+  card: { borderRadius: 20, overflow: 'hidden' },
   edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3 },
   trigger: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 13, paddingRight: 10, paddingVertical: 10 },
-  date: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  date: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   day: { fontSize: 15, fontWeight: '800', lineHeight: 17 },
   month: { fontSize: 10, fontWeight: '600' },
   title: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
   meta: { fontSize: 11.5, lineHeight: 16 },
   section: { fontSize: 12, fontWeight: '800', paddingHorizontal: 2 },
   actions: { flexDirection: 'row', gap: 8, paddingHorizontal: 13, paddingBottom: 11 },
-  toggle: { minHeight: 40, borderRadius: 12, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center' },
-  empty: { borderRadius: 14, padding: 18, alignItems: 'center', gap: 6 },
+  toggle: { minHeight: 40, borderRadius: 14, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center' },
+  empty: { borderRadius: 22, padding: 18, alignItems: 'center', gap: 6 },
 });
 
 export default ItemsPanel;

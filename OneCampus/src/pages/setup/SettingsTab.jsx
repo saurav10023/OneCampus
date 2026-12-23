@@ -31,15 +31,15 @@ const diff = (setup, body) => {
 /* ---------- glass helpers (same as Setups) ---------- */
 
 const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
+const LINE = 'rgba(255,255,255,0.10)';
 const SOLID = '#F4F4F5';
 const ON_SOLID = '#111113';
 
 const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
+  borderWidth: 1,
+  backgroundColor: dark ? (pressed ? colors.hover || '#141A28' : colors.cardSurface || '#0D1017') : pressed ? colors.inset : colors.surface,
   borderColor: dark ? LINE : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
 });
 
 const alpha = (c, a, fallback) => {
@@ -49,9 +49,9 @@ const alpha = (c, a, fallback) => {
 };
 
 const tinted = (color, dark) => ({
-  borderWidth: HAIR,
+  borderWidth: 1,
   backgroundColor: alpha(color, dark ? 0.14 : 0.08, '#F1F5F9'),
-  borderColor: alpha(color, dark ? 0.38 : 0.24, 'rgba(15,23,42,0.08)'),
+  borderColor: alpha(color, dark ? 0.36 : 0.24, 'rgba(15,23,42,0.08)'),
 });
 
 /* ---------- building blocks ---------- */
@@ -349,23 +349,23 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
 const styles = StyleSheet.create({
   stack: { gap: 8 },
   flex: { flex: 1, minWidth: 0 },
-  card: { borderRadius: 14, overflow: 'hidden' },
-  pad: { padding: 12, gap: 8 },
-  edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
-  trigger: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 13, paddingRight: 10, paddingVertical: 10 },
-  body: { borderTopWidth: HAIR, paddingHorizontal: 13, paddingTop: 10, paddingBottom: 12, gap: 10 },
-  iconTile: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  card: { borderRadius: 22, overflow: 'hidden' },
+  pad: { padding: 14, gap: 8 },
+  edge: { position: 'absolute', left: 0, top: 12, bottom: 12, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
+  trigger: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 12, paddingVertical: 12 },
+  body: { borderTopWidth: HAIR, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 14, gap: 10 },
+  iconTile: { width: 32, height: 32, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   itemName: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
   meta: { fontSize: 11.5, lineHeight: 16 },
   sub: { fontSize: 12.5, lineHeight: 18 },
-  note: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, padding: 10 },
-  inset: { borderRadius: 10, padding: 9 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 16, padding: 11 },
+  inset: { borderRadius: 14, padding: 10 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  btn: { minHeight: 36, borderRadius: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  btn: { minHeight: 36, borderRadius: 12, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   btnText: { fontSize: 12.5, fontWeight: '700' },
-  segment: { flexDirection: 'row', borderRadius: 12, padding: 3, gap: 3 },
+  segment: { flexDirection: 'row', borderRadius: 14, padding: 4, gap: 4 },
   segBtn: { flex: 1, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  undoBar: { borderRadius: 12, overflow: 'hidden' },
+  undoBar: { borderRadius: 16, overflow: 'hidden' },
   undoRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, paddingLeft: 12 },
   progress: { height: 3 },
 });

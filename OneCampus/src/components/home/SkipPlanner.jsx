@@ -103,7 +103,7 @@ const Chip = ({ on, onPress, disabled, children }) => {
         s.chip,
         on
           ? { backgroundColor: dark ? '#F4F4F5' : colors.accent, borderColor: dark ? '#F4F4F5' : colors.accent }
-          : { backgroundColor: pressed ? colors.hover : (dark ? 'rgba(255,255,255,0.065)' : colors.surface), borderColor: colors.line },
+          : { backgroundColor: pressed ? colors.hover : (dark ? colors.inset || '#0C1018' : colors.surface), borderColor: colors.line },
         { opacity: disabled ? 0.35 : 1 },
       ]}
     >

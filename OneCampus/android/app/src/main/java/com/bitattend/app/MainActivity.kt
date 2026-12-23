@@ -1,4 +1,4 @@
-package com.onecampus
+package com.bitattend.app
 
 import android.os.Bundle
 import com.facebook.react.ReactActivity

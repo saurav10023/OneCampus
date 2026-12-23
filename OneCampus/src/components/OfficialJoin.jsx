@@ -7,7 +7,7 @@ import { GroupLabel } from './FormKit';
 import { Btn, rgba, surface, tint } from './LiquidKit';
 import { useThemeTokens } from '@/styles/darkTheme';
 
-const LINE = 'rgba(255,255,255,0.11)';
+const LINE = 'rgba(255,255,255,0.10)';
 const SOLID = '#F4F4F5';
 const ON_SOLID = '#111113';
 
@@ -54,10 +54,10 @@ const Primary = ({ label, loading, disabled, onPress }) => {
 
 const IconTile = ({ icon: Icon, color }) => {
   const { colors, dark } = useThemeTokens();
-  const bg = color ? rgba(color, dark ? 0.2 : 0.14, colors.inset) : dark ? 'rgba(255,255,255,0.065)' : rgba(colors.accent, 0.14, colors.inset);
+  const bg = color ? rgba(color, dark ? 0.2 : 0.14, colors.inset) : dark ? colors.inset || '#0C1018' : rgba(colors.accent, 0.14, colors.inset);
   return (
-    <View style={[styles.icon, { backgroundColor: bg }]}>
-      <Icon size={16} color={color || (dark ? colors.ink : colors.accent)} />
+    <View style={[styles.icon, { backgroundColor: bg, borderWidth: dark && !color ? 1 : 0, borderColor: dark ? 'rgba(255,255,255,0.08)' : 'transparent' }]}>
+      <Icon size={16} color={color || (dark ? colors.accentSoft : colors.accent)} />
     </View>
   );
 };
@@ -358,17 +358,17 @@ const styles = StyleSheet.create({
   actionFlex: { flex: 1, minWidth: 110 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   flex: { flex: 1, minWidth: 0 },
-  card: { borderRadius: 14, overflow: 'hidden' },
-  pad: { padding: 12, gap: 10 },
-  box: { borderRadius: 12, padding: 10, gap: 4 },
-  icon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  card: { borderRadius: 20, overflow: 'hidden' },
+  pad: { padding: 14, gap: 10 },
+  box: { borderRadius: 16, padding: 11, gap: 4 },
+  icon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 14, fontWeight: '700', lineHeight: 19 },
   meta: { fontSize: 12.5, lineHeight: 18 },
   center: { textAlign: 'center' },
   strike: { textDecorationLine: 'line-through' },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  details: { borderTopWidth: StyleSheet.hairlineWidth, padding: 12, gap: 10 },
-  chip: { minHeight: 40, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  details: { borderTopWidth: StyleSheet.hairlineWidth, padding: 14, gap: 10 },
+  chip: { minHeight: 40, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   primary: { minHeight: 48, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   off: { opacity: 0.45 },
 });

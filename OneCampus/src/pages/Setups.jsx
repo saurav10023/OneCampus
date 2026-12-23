@@ -21,15 +21,22 @@ const SETUPS_FOCUS_FRESH_MS = 45000;
 /* ---------- glass helpers ---------- */
 
 const HAIR = StyleSheet.hairlineWidth;
-const LINE = 'rgba(255,255,255,0.11)';
+const LINE = 'rgba(255,255,255,0.10)';
 const SOLID = '#F4F4F5';
 const ON_SOLID = '#111113';
 
+const cardSurface = (colors, dark) => ({
+  borderWidth: 1,
+  backgroundColor: dark ? colors.cardSurface || '#0D1017' : colors.surface,
+  borderColor: dark ? 'rgba(255,255,255,0.11)' : colors.line,
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.18)' } : {}),
+});
+
 const surface = (colors, dark, pressed) => ({
-  borderWidth: HAIR,
-  backgroundColor: dark ? `rgba(255,255,255,${pressed ? 0.1 : 0.065})` : pressed ? colors.inset : colors.surface,
+  borderWidth: 1,
+  backgroundColor: dark ? (pressed ? colors.hover || '#141A28' : colors.inset || '#0C1018') : pressed ? colors.inset : colors.surface,
   borderColor: dark ? LINE : colors.line,
-  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.20)' } : {}),
+  ...(dark ? { borderTopColor: 'rgba(255,255,255,0.16)' } : {}),
 });
 
 const alpha = (c, a, fallback) => {
@@ -40,9 +47,9 @@ const alpha = (c, a, fallback) => {
 
 // Status colour wash. Only used for green, amber and red in dark mode.
 const tinted = (color, dark) => ({
-  borderWidth: HAIR,
+  borderWidth: 1,
   backgroundColor: alpha(color, dark ? 0.14 : 0.08, '#F1F5F9'),
-  borderColor: alpha(color, dark ? 0.38 : 0.24, 'rgba(15,23,42,0.08)'),
+  borderColor: alpha(color, dark ? 0.36 : 0.24, 'rgba(15,23,42,0.08)'),
 });
 
 /* ---------- small building blocks ---------- */
@@ -105,8 +112,8 @@ const ArchiveBtn = ({ name, disabled, onPress }) => {
 const IconTile = ({ icon: Icon }) => {
   const { colors, dark } = useThemeTokens();
   return (
-    <View style={[styles.iconTile, { backgroundColor: dark ? 'rgba(255,255,255,0.08)' : alpha(colors.accent, 0.12, colors.brandBg) }]}>
-      <Icon size={16} color={dark ? colors.ink : colors.accent} />
+    <View style={[styles.iconTile, { backgroundColor: dark ? colors.raised || '#0F141F' : alpha(colors.accent, 0.12, colors.brandBg), borderWidth: dark ? 1 : 0, borderColor: dark ? LINE : 'transparent' }]}>
+      <Icon size={16} color={dark ? colors.accentSoft : colors.accent} />
     </View>
   );
 };
@@ -140,7 +147,7 @@ const CurrentSetup = ({ setup, busy, palette, onToday, onManage, onArchive }) =>
   const { colors, dark } = useThemeTokens();
   const scope = scopeOf(setup);
   return (
-    <View style={[styles.heroCard, surface(colors, dark)]}>
+    <View style={[styles.heroCard, cardSurface(colors, dark)]}>
       <View style={styles.rowCenter}>
         <Pill tone="brand" palette={palette} icon={CheckCircle2}>Current</Pill>
         {setup.officialScheduleId ? <Pill tone="green" palette={palette}>Official</Pill> : null}
@@ -167,7 +174,7 @@ const SetupCard = React.memo(function SetupCard({ setup, busy, palette, onOpen, 
   const scope = scopeOf(setup);
 
   return (
-    <View style={[styles.setupCard, surface(colors, dark)]}>
+    <View style={[styles.setupCard, cardSurface(colors, dark)]}>
       <View style={[styles.edge, { backgroundColor: edge }]} />
       <Pressable
         onPress={() => onOpen(setup)}
@@ -208,7 +215,7 @@ const Onboarding = ({ onCreate }) => {
   const { colors, dark } = useThemeTokens();
   return (
     <FadeIn>
-      <View style={[styles.heroCard, surface(colors, dark)]}>
+      <View style={[styles.heroCard, cardSurface(colors, dark)]}>
         <Text style={[styles.heroName, { color: colors.ink }]}>Let's get your semester started</Text>
         <Text style={[styles.meta, { color: colors.muted }]}>Three quick steps and your timetable is ready.</Text>
         <View style={styles.steps}>
@@ -234,7 +241,7 @@ const Notice = ({ title, text, action }) => {
   const { colors, dark } = useThemeTokens();
   return (
     <FadeIn>
-      <View style={[styles.emptyBox, surface(colors, dark)]}>
+      <View style={[styles.emptyBox, cardSurface(colors, dark)]}>
         <IconTile icon={CalendarDays} />
         <Text style={[styles.itemName, { color: colors.ink }]}>{title}</Text>
         <Text style={[styles.meta, styles.center, { color: colors.muted }]}>{text}</Text>
@@ -460,27 +467,27 @@ const styles = StyleSheet.create({
   center: { textAlign: 'center' },
   rowCenter: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
-  iconTile: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  iconBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  iconTile: { width: 32, height: 32, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 22, paddingHorizontal: 9, borderRadius: 999 },
   pillDot: { width: 6, height: 6, borderRadius: 3 },
   pillText: { fontSize: 11, fontWeight: '700' },
-  btn: { minHeight: 36, borderRadius: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  btn: { minHeight: 36, borderRadius: 12, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   btnText: { fontSize: 12.5, fontWeight: '700' },
-  heroCard: { borderRadius: 14, padding: 12, gap: 4 },
+  heroCard: { borderRadius: 22, padding: 14, gap: 4 },
   heroName: { fontSize: 18, fontWeight: '800', letterSpacing: -0.4, marginTop: 6 },
   meta: { fontSize: 11.5, lineHeight: 16 },
   progress: { marginTop: 8, gap: 4 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
-  setupCard: { borderRadius: 14, overflow: 'hidden' },
-  setupTrigger: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 13, paddingRight: 10, paddingVertical: 10 },
+  setupCard: { borderRadius: 22, overflow: 'hidden' },
+  setupTrigger: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 14, paddingRight: 12, paddingVertical: 12 },
   itemName: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
-  setupBody: { borderTopWidth: HAIR, paddingHorizontal: 13, paddingTop: 2, paddingBottom: 11 },
-  steps: { gap: 6, marginVertical: 10 },
-  step: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, padding: 9 },
+  setupBody: { borderTopWidth: HAIR, paddingHorizontal: 14, paddingTop: 2, paddingBottom: 12 },
+  steps: { gap: 8, marginVertical: 10 },
+  step: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 16, padding: 10 },
   startRow: { alignItems: 'flex-start' },
-  emptyBox: { borderRadius: 14, padding: 18, alignItems: 'center', gap: 6 },
-  segment: { flexDirection: 'row', borderRadius: 12, padding: 3, gap: 3 },
+  emptyBox: { borderRadius: 22, padding: 18, alignItems: 'center', gap: 6 },
+  segment: { flexDirection: 'row', borderRadius: 14, padding: 4, gap: 4 },
   segBtn: { flex: 1, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   dialogText: { fontSize: 13, lineHeight: 19 },
   warning: { marginTop: 10, borderRadius: 12, padding: 10 },
