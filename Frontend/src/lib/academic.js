@@ -5,7 +5,7 @@
 // Backend/src/utils/constants.js. If you add a branch there, add it here too.
 
 
-export const BRANCHES = ["CSE", "IT", "ECE", "EEE", "ME", "CE"];
+export const BRANCHES = ["CSE", "AIML", "IT", "ECE", "EEE", "ME", "CE"];
 export const SECTIONS = ["A", "B", "C", "D", "E", "F"];
 export const SEMESTERS = ["Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8"];
 
