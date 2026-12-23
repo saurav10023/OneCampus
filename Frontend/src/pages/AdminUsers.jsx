@@ -210,7 +210,7 @@ const AdminUsers = () => {
         <Card className="p-3.5 min-[380px]:p-4 sm:p-5 space-y-4">
           {/* filters */}
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-            <div className="relative flex-1 min-w-[220px]">
+            <div className="relative w-full min-w-0 sm:w-auto sm:flex-1 sm:min-w-[220px]">
               <Search className="w-4 h-4 text-[color:var(--faint)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 value={search}
@@ -273,7 +273,7 @@ const AdminUsers = () => {
                   const protectedAdmin = u.role === "admin" && !self;
                   const rowBusy = busy.endsWith(`-${u.username}`);
                   return (
-                    <tr key={u._id || u.username} className="border-b border-[color:var(--line-soft)] last:border-0 align-middle hover:bg-[#F5F6FA]/60 transition-colors">
+                    <tr key={u._id || u.username} className="border-b border-[color:var(--line-soft)] last:border-0 align-middle hover:bg-[color:var(--hover)] transition-colors">
                       <td className="py-3 pr-3">
                         <div className="flex items-center gap-3 min-w-[200px]">
                           {typeof u.avatar === "string" && u.avatar ? (

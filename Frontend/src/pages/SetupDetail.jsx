@@ -117,7 +117,7 @@ const SectionTabs = ({ value, onChange }) => {
               )}
             >
               <Icon className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-              <span className="sm:hidden">{short}</span>
+              <span className="max-w-full truncate sm:hidden">{short}</span>
               <span className="hidden sm:inline">{label}</span>
             </button>
           );

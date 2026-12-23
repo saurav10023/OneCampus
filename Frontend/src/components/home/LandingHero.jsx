@@ -154,8 +154,8 @@ export const AttentionTab = ({ subjects = DEMO_SUBJECTS, defaultOpen = false }) 
 
 const Preview = () => (
   <div className="relative mx-auto w-full max-w-[27rem] lg:max-w-none space-y-3">
-    <div className="oc-card relative p-5 sm:p-6">
-      <div className="flex items-center justify-between gap-2">
+    <div className="oc-card relative p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="inline-flex items-center gap-2 rounded-full bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] px-3 py-1 text-[12px] font-semibold text-[color:var(--brand-fg)]">
           <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[color:var(--accent-soft)] animate-pulse" />
           Starts in 12 min

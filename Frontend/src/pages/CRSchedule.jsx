@@ -102,7 +102,7 @@ const SectionTabs = ({ value, onChange }) => {
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(key)}
             className={cx(
-              "flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 h-12 sm:h-10 min-w-0 px-1 sm:px-4 sm:shrink-0 rounded-xl sm:rounded-full text-[11.5px] sm:text-[13.5px] font-medium transition-colors motion-reduce:transition-none whitespace-nowrap",
+              "flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 h-12 sm:h-10 min-w-0 px-1 sm:px-4 sm:shrink-0 rounded-xl sm:rounded-full text-[11px] min-[380px]:text-[11.5px] sm:text-[13.5px] font-medium transition-colors motion-reduce:transition-none whitespace-nowrap",
               FOCUS,
               on ? "bg-[#4F46E5] text-white" : "text-[color:var(--body)] hover:bg-[color:var(--surface)]"
             )}
@@ -323,7 +323,7 @@ const CRSchedule = () => {
           </div>
 
           {!archived && (
-            <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2 lg:shrink-0">
+            <div className="grid grid-cols-2 min-[420px]:grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2 lg:shrink-0">
               {published ? (
                 <Button variant="glass" size="sm" className={ACTION} onClick={() => openLife("unpublish")}>
                   <Undo2 className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -342,7 +342,7 @@ const CRSchedule = () => {
               <Button variant="glass" size="sm" className={ACTION} onClick={() => setImportBetaOpen(true)}>
                 <ImagePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
                 Import
-                <span className="absolute -top-1.5 right-0 sm:static">
+                <span className="absolute -top-1.5 right-1 sm:static">
                   <BetaBadge />
                 </span>
               </Button>

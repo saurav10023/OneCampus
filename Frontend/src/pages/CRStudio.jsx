@@ -93,7 +93,7 @@ const PANEL = "p-3 sm:p-4 mb-2.5";
 const Count = ({ value, label }) => (
   <div className="min-w-0 py-1 text-center">
     <dd className="text-[13.5px] font-semibold leading-tight text-[color:var(--ink)] tabular-nums">{value}</dd>
-    <dt className="truncate text-[10px] leading-tight text-[color:var(--muted)]">{label}</dt>
+    <dt className="truncate text-[10.5px] leading-tight text-[color:var(--muted)]">{label}</dt>
   </div>
 );
 
@@ -621,7 +621,7 @@ const CRStudio = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-1 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-1 sm:max-w-md" role="group" aria-label="Status">
+              <div className="grid grid-cols-2 min-[420px]:grid-cols-4 gap-1 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-1 sm:max-w-md" role="group" aria-label="Status">
                 {STATUS_FILTERS.map((f) => (
                   <button
                     key={f.key}

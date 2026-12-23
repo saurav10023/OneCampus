@@ -1,13 +1,15 @@
-// BitAttend Web Navigation (v6: Soft Claymorphism Light / Smoked Liquid Glass Dark)
+// BitAttend Web Navigation (v7: top bar on every screen, Soft Claymorphism Light / Smoked Liquid Glass Dark)
 //  - Below 1024px: floating frosted top bar + slide-in glass drawer (NO bottom navigator)
-//  - 1024px and up: fixed collapsible left sidebar with 3-state theme mode & Support link
+//  - 1024px and up: same floating bar with inline links, "More" menu and account menu
+//  - Exposes --nav-h so page-level sticky elements can sit below the bar: top: var(--nav-h)
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   BarChart3,
   CalendarDays,
   CalendarRange,
+  ChevronDown,
   ChevronRight,
   Home,
   Layers,
@@ -18,7 +20,6 @@ import {
   Megaphone,
   Monitor,
   Moon,
-  PanelLeftClose,
   Sun,
   User,
   UserPlus,
@@ -28,15 +29,16 @@ import BrandLogo from "./BrandLogo";
 import { useAuth } from "../context/AuthContext";
 import ThemeToggle, { useTheme } from "./ThemeToggle";
 
+// `more: true` items live in the desktop "More" menu. The drawer lists everything.
 const NAV = [
-  { to: "/", label: "Home", hint: "Overview and daily brief", icon: Home, end: true },
+  { to: "/", label: "Home", hint: "Overview and daily brief", icon: Home },
   { to: "/dashboard", label: "Today", hint: "Mark today's classes", icon: LayoutDashboard, auth: true },
   { to: "/attendance", label: "Attendance", hint: "Percentages and skip calculator", icon: BarChart3, auth: true },
   { to: "/calendar", label: "Calendar", hint: "Holidays, exams and events", icon: CalendarRange, auth: true },
   { to: "/timetable", label: "Timetable", hint: "Weekly classes", icon: CalendarDays, auth: true },
-  { to: "/setups", label: "Setups", hint: "Subjects, calendar, official sync", icon: Layers, auth: true },
-  { to: "/cr-studio", label: "CR Studio", hint: "Publish your class timetable", icon: Megaphone, auth: true, group: "cr" },
-  { to: "/support", label: "Support", hint: "Help & FAQs", icon: LifeBuoy },
+  { to: "/setups", label: "Setups", hint: "Subjects, calendar, official sync", icon: Layers, auth: true, more: true },
+  { to: "/cr-studio", label: "CR Studio", hint: "Publish your class timetable", icon: Megaphone, auth: true, more: true },
+  { to: "/support", label: "Support", hint: "Help & FAQs", icon: LifeBuoy, more: true },
 ];
 
 const MODES = [
@@ -45,58 +47,19 @@ const MODES = [
   { key: "system", label: "Auto", icon: Monitor },
 ];
 
-const SIDE_OPEN = 264;
-const SIDE_RAIL = 76;
-const SIDE_KEY = "oc-side-collapsed";
 const SCROLL_ON = 24;
 const SCROLL_OFF = 6;
 
 const cx = (...a) => a.filter(Boolean).join(" ");
-const EASE = "ease-[cubic-bezier(0.32,0.72,0,1)]";
-const DUR = "duration-[340ms]";
 const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)] focus-visible:ring-offset-1";
+const MENU_ITEM = cx("w-full flex items-center gap-2.5 px-3 h-11 rounded-xl text-left text-[14px] font-medium transition-colors", FOCUS);
 
-const Fade = ({ hide, className, children }) => (
-  <span
-    aria-hidden={hide || undefined}
-    className={cx("whitespace-nowrap transition-opacity motion-reduce:transition-none", hide ? "opacity-0 duration-100" : "opacity-100 duration-200 delay-100", className)}
-  >
-    {children}
-  </span>
-);
-
-const Brand = ({ onClick, rail = false }) => (
-  <Link to="/" onClick={onClick} aria-label="BitAttend home" title={rail ? "BitAttend" : undefined} className={cx("flex items-center gap-2.5 shrink-0 rounded-xl", FOCUS)}>
-    <BrandLogo className="w-9 h-9 rounded-xl" />
-    <Fade hide={rail} className="text-[17px] font-bold tracking-tight leading-none text-[color:var(--ink)]">BitAttend</Fade>
+const Brand = ({ onClick }) => (
+  <Link to="/" onClick={onClick} aria-label="BitAttend home" className={cx("flex items-center gap-2.5 min-w-0 rounded-xl", FOCUS)}>
+    <BrandLogo className="w-9 h-9 rounded-xl shrink-0" />
+    <span className="truncate text-[17px] font-bold tracking-tight leading-none text-[color:var(--ink)]">BitAttend</span>
   </Link>
 );
-
-const SideItem = ({ l, active, collapsed }) => {
-  const Icon = l.icon;
-  return (
-    <Link
-      to={l.to}
-      aria-current={active ? "page" : undefined}
-      aria-label={collapsed ? l.label : undefined}
-      title={collapsed ? l.label : l.hint}
-      className={cx(
-        "relative flex items-center gap-3 h-11 px-4 rounded-xl overflow-hidden text-[14px] font-medium transition-all active:scale-[0.98]",
-        active
-          ? "bg-[color:var(--brand-bg)] text-[color:var(--brand-fg)] border border-[color:var(--brand-line)]"
-          : "text-[color:var(--body)] border border-transparent hover:bg-[color:var(--inset)] hover:text-[color:var(--ink)]",
-        FOCUS
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cx("absolute left-0 inset-y-2.5 w-[3px] rounded-r-full bg-[color:var(--accent-soft)] transition-opacity duration-200", active ? "opacity-100" : "opacity-0")}
-      />
-      <Icon className="w-[19px] h-[19px] shrink-0" aria-hidden="true" />
-      <Fade hide={collapsed} className="truncate">{l.label}</Fade>
-    </Link>
-  );
-};
 
 const Avatar = ({ name, size = "w-9 h-9", text = "text-[13px]" }) => (
   <span className={cx(size, text, "rounded-full bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] text-[color:var(--brand-fg)] font-bold flex items-center justify-center uppercase shrink-0")}>
@@ -112,73 +75,120 @@ const MenuIcon = ({ open }) => (
   </span>
 );
 
-const ModeStrip = ({ mode, setMode, compact = false }) => (
-  <div className={cx("grid grid-cols-3 gap-1 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-1", compact && "text-[12px]")}>
-    {MODES.map((m) => {
-      const MIcon = m.icon;
-      const active = mode === m.key;
+const ModeStrip = ({ mode, setMode }) => (
+  <div role="group" aria-label="Appearance" className="grid grid-cols-3 gap-1 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-1">
+    {MODES.map(({ key, label, icon: Icon }) => {
+      const active = mode === key;
       return (
         <button
-          key={m.key}
+          key={key}
           type="button"
-          onClick={() => setMode(m.key)}
+          onClick={() => setMode(key)}
+          aria-pressed={active}
           className={cx(
-            "flex items-center justify-center gap-1.5 h-8 rounded-lg text-[12px] font-semibold transition-all",
+            "flex items-center justify-center gap-1.5 h-8 rounded-lg border text-[12px] font-semibold transition-all",
             active
-              ? "bg-[color:var(--surface)] text-[color:var(--ink)] sh-card border border-[color:var(--line)]"
-              : "text-[color:var(--muted)] hover:text-[color:var(--ink)]",
+              ? "bg-[color:var(--surface)] text-[color:var(--ink)] sh-card border-[color:var(--line)]"
+              : "border-transparent text-[color:var(--muted)] hover:text-[color:var(--ink)]",
             FOCUS
           )}
         >
-          <MIcon className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{m.label}</span>
+          <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+          {label}
         </button>
       );
     })}
   </div>
 );
 
+/* Desktop dropdown: closes on outside click, Escape, focus leaving, or navigation */
+const Dropdown = ({ label, buttonClass, button, width = "w-60", align = "right-0", children }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  const btnRef = useRef(null);
+  const { pathname } = useLocation();
+
+  useEffect(() => setOpen(false), [pathname]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      btnRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={ref}
+      className="relative"
+      onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
+    >
+      <button ref={btnRef} type="button" aria-expanded={open} aria-label={label} onClick={() => setOpen((v) => !v)} className={buttonClass(open)}>
+        {button(open)}
+      </button>
+      {open && (
+        <div
+          onClick={(e) => { if (e.target.closest("a")) setOpen(false); }}
+          className={cx("absolute top-[calc(100%+14px)] z-10 oc-glass sh-pop rounded-2xl p-1.5 max-h-[calc(100dvh-96px)] overflow-y-auto", width, align)}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const MenuLink = ({ l, active }) => {
+  const Icon = l.icon;
+  return (
+    <Link
+      to={l.to}
+      aria-current={active ? "page" : undefined}
+      className={cx(
+        "flex items-center gap-3 px-2.5 py-2 rounded-xl transition-colors",
+        active ? "bg-[color:var(--brand-bg)] text-[color:var(--brand-fg)]" : "text-[color:var(--ink)] hover:bg-[color:var(--inset)]",
+        FOCUS
+      )}
+    >
+      <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+      <span className="min-w-0">
+        <span className="block text-[14px] font-semibold leading-tight">{l.label}</span>
+        <span className="block text-[12px] leading-tight mt-0.5 text-[color:var(--muted)] truncate">{l.hint}</span>
+      </span>
+    </Link>
+  );
+};
+
 const Navbar = () => {
   const { user, logout, loading: authLoading } = useAuth();
-  const location = useLocation();
-  const { dark, mode, setMode, toggle: toggleTheme } = useTheme();
+  const { pathname } = useLocation();
+  const { mode, setMode } = useTheme();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const [collapsed, setCollapsed] = useState(() => {
-    try {
-      const v = localStorage.getItem(SIDE_KEY);
-      if (v !== null) return v === "1";
-    } catch { /* storage unavailable */ }
-    return typeof window !== "undefined" && window.innerWidth < 1280;
-  });
   const closeRef = useRef(null);
+  const menuBtnRef = useRef(null);
+  const drawerRef = useRef(null);
 
   const links = NAV.filter((l) => !l.auth || user);
-  const mainLinks = links.filter((l) => l.group !== "cr");
-  const crLinks = links.filter((l) => l.group === "cr");
+  // Guests only have two links, so show both inline instead of hiding one under "More".
+  const barLinks = user ? links.filter((l) => !l.more) : links;
+  const moreLinks = user ? links.filter((l) => l.more) : [];
   const displayName = user?.displayName || user?.fullName || user?.username || user?.email || "Student";
   const isStaff = user?.role === "admin" || user?.role === "moderator";
-  const isActive = (l) => (l.end ? location.pathname === "/" : location.pathname.startsWith(l.to));
-  const onProfile = location.pathname === "/profile";
-
-  useLayoutEffect(() => {
-    document.documentElement.style.setProperty("--oc-side-w", `${collapsed ? SIDE_RAIL : SIDE_OPEN}px`);
-    document.body.classList.add("oc-has-side");
-    return () => document.body.classList.remove("oc-has-side");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useLayoutEffect(() => {
-    document.documentElement.style.setProperty("--oc-side-w", `${collapsed ? SIDE_RAIL : SIDE_OPEN}px`);
-  }, [collapsed]);
-
-  const toggleCollapsed = () =>
-    setCollapsed((v) => {
-      const next = !v;
-      try { localStorage.setItem(SIDE_KEY, next ? "1" : "0"); } catch { /* ignore */ }
-      return next;
-    });
+  const role = isStaff ? user.role : "Student";
+  const isActive = (l) => pathname === l.to || (l.to !== "/" && pathname.startsWith(`${l.to}/`));
+  const moreActive = moreLinks.some(isActive);
+  const onProfile = pathname === "/profile";
 
   useEffect(() => {
     let raf = 0;
@@ -201,11 +211,23 @@ const Navbar = () => {
     };
   }, []);
 
-  useEffect(() => setMenuOpen(false), [location.pathname]);
+  useEffect(() => setMenuOpen(false), [pathname]);
 
   useEffect(() => {
     if (!menuOpen) return undefined;
-    const onKey = (e) => { if (e.key === "Escape") setMenuOpen(false); };
+    const opener = menuBtnRef.current;
+    const onKey = (e) => {
+      if (e.key === "Escape") return setMenuOpen(false);
+      if (e.key !== "Tab") return undefined;
+      // Keep keyboard focus inside the open drawer
+      const items = drawerRef.current?.querySelectorAll("a[href], button:not([disabled])");
+      if (!items?.length) return undefined;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      return undefined;
+    };
     const onResize = () => { if (window.innerWidth >= 1024) setMenuOpen(false); };
     document.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
@@ -216,6 +238,7 @@ const Navbar = () => {
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
       document.body.style.overflow = prev;
+      opener?.focus();
     };
   }, [menuOpen]);
 
@@ -224,117 +247,95 @@ const Navbar = () => {
     await logout();
   };
 
-  /* ---------- sidebar (desktop >=1024px) ---------- */
-  const sidebar = (
-    <aside
-      aria-label="Sidebar"
-      data-collapsed={collapsed}
-      className={cx(
-        "hidden lg:flex fixed inset-y-0 left-0 z-40 flex-col overflow-hidden oc-glass border-r border-y-0 border-l-0 transition-[width] motion-reduce:transition-none",
-        DUR,
-        EASE
+  /* ---------- inline links + account (desktop >=1024px) ---------- */
+  const pill = (active) =>
+    cx(
+      "flex items-center gap-2 h-10 px-3 rounded-xl border text-[13.5px] font-semibold whitespace-nowrap transition-colors",
+      active
+        ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-line)] text-[color:var(--brand-fg)]"
+        : "border-transparent text-[color:var(--body)] hover:bg-[color:var(--inset)] hover:text-[color:var(--ink)]",
+      FOCUS
+    );
+
+  const desktopNav = (
+    <nav aria-label="Primary" className="hidden lg:flex items-center justify-center gap-1">
+      {authLoading ? (
+        <span aria-hidden="true" className="block h-10 w-80 rounded-xl bg-[color:var(--inset)] animate-pulse" />
+      ) : (
+        <>
+          {barLinks.map(({ to, label, icon: Icon, ...rest }) => {
+            const active = isActive({ to, ...rest });
+            return (
+              <Link key={to} to={to} aria-current={active ? "page" : undefined} className={pill(active)}>
+                <Icon className="hidden xl:block w-4 h-4 shrink-0" aria-hidden="true" />
+                {label}
+              </Link>
+            );
+          })}
+          {moreLinks.length > 0 && (
+            <Dropdown
+              width="w-72"
+              buttonClass={(open) => pill(open || moreActive)}
+              button={(open) => (
+                <>
+                  More
+                  <ChevronDown className={cx("w-4 h-4 transition-transform", open && "rotate-180")} aria-hidden="true" />
+                </>
+              )}
+            >
+              <div className="space-y-1">{moreLinks.map((l) => <MenuLink key={l.to} l={l} active={isActive(l)} />)}</div>
+            </Dropdown>
+          )}
+        </>
       )}
-      style={{ width: collapsed ? SIDE_RAIL : SIDE_OPEN }}
-    >
-      <div className="h-16 shrink-0 flex items-center px-5">
-        <Brand rail={collapsed} />
-      </div>
+    </nav>
+  );
 
-      <nav aria-label="Primary" className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-2">
-        {authLoading ? (
-          <div className="space-y-2" aria-hidden="true">
-            {[0, 1, 2, 3].map((i) => <span key={i} className="block h-11 rounded-xl bg-[color:var(--inset)] animate-pulse" />)}
-          </div>
-        ) : (
-          <>
-            <div className="space-y-1">{mainLinks.map((l) => <SideItem key={l.to} l={l} active={isActive(l)} collapsed={collapsed} />)}</div>
-            {crLinks.length > 0 && (
-              <div className="mt-3 pt-3 border-t border-[color:var(--line-soft)]">
-                <div className={cx("grid transition-[grid-template-rows,opacity] motion-reduce:transition-none", DUR, EASE, collapsed ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100")} aria-hidden={collapsed || undefined}>
-                  <p className="overflow-hidden px-4 text-[11.5px] font-bold uppercase tracking-wider text-[color:var(--muted)] whitespace-nowrap"><span className="block pb-1.5">Class rep</span></p>
-                </div>
-                <div className="space-y-1">{crLinks.map((l) => <SideItem key={l.to} l={l} active={isActive(l)} collapsed={collapsed} />)}</div>
-              </div>
-            )}
-          </>
-        )}
-      </nav>
-
-      <div className="shrink-0 border-t border-[color:var(--line-soft)] p-3 space-y-2">
-        {collapsed ? (
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-            title={dark ? "Light mode" : "Dark mode"}
-            className={cx("flex items-center gap-3 h-10 w-full px-4 rounded-xl overflow-hidden text-[13.5px] font-medium text-[color:var(--muted)] hover:bg-[color:var(--inset)] hover:text-[color:var(--ink)] transition-colors active:scale-[0.98]", FOCUS)}
-          >
-            {dark ? <Sun className="w-[19px] h-[19px] shrink-0" aria-hidden="true" /> : <Moon className="w-[19px] h-[19px] shrink-0" aria-hidden="true" />}
-          </button>
-        ) : (
-          <ModeStrip mode={mode} setMode={setMode} compact />
-        )}
-
-        <button
-          type="button"
-          onClick={toggleCollapsed}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className={cx("flex items-center gap-3 h-10 w-full px-4 rounded-xl overflow-hidden text-[13.5px] font-medium text-[color:var(--muted)] hover:bg-[color:var(--inset)] hover:text-[color:var(--ink)] transition-colors active:scale-[0.98]", FOCUS)}
+  const desktopAccount = !authLoading && (
+    <div className="hidden lg:flex items-center gap-2">
+      {user ? (
+        <Dropdown
+          label="Account menu"
+          width="w-64"
+          buttonClass={(open) =>
+            cx(
+              "flex items-center gap-2 h-11 pl-1 pr-2.5 rounded-full border transition-colors",
+              open || onProfile ? "bg-[color:var(--inset)] border-[color:var(--line)]" : "border-transparent hover:bg-[color:var(--inset)]",
+              FOCUS
+            )
+          }
+          button={(open) => (
+            <>
+              <Avatar name={displayName} />
+              <span className="hidden xl:block max-w-[110px] truncate text-[13.5px] font-semibold text-[color:var(--ink)]">{displayName}</span>
+              <ChevronDown className={cx("w-4 h-4 text-[color:var(--muted)] transition-transform", open && "rotate-180")} aria-hidden="true" />
+            </>
+          )}
         >
-          <PanelLeftClose className={cx("w-[19px] h-[19px] shrink-0 transition-transform motion-reduce:transition-none", DUR, EASE, collapsed && "rotate-180")} aria-hidden="true" />
-          <Fade hide={collapsed}>Collapse</Fade>
-        </button>
-
-        {authLoading ? null : user ? (
-          <div className={cx("rounded-2xl p-1.5 transition-colors border border-transparent", DUR, collapsed ? "bg-transparent" : "bg-[color:var(--inset)] border-[color:var(--line-soft)]")}>
-            <Link
-              to="/profile"
-              aria-label="Your profile"
-              title={collapsed ? displayName : undefined}
-              className={cx("flex items-center gap-2.5 h-10 rounded-xl overflow-hidden transition-colors", onProfile ? "bg-[color:var(--surface)] sh-card" : "hover:bg-[color:var(--surface)]", FOCUS)}
-            >
-              <Avatar name={displayName} size="w-10 h-10" text="text-[14px]" />
-              <Fade hide={collapsed} className="min-w-0 pr-2">
-                <span className="block text-[13.5px] font-semibold text-[color:var(--ink)] truncate max-w-[140px]">{displayName}</span>
-                <span className="block text-[11.5px] text-[color:var(--muted)] capitalize">{isStaff ? user.role : "Student"}</span>
-              </Fade>
+          <div className="px-3 py-2">
+            <p className="text-[14px] font-semibold text-[color:var(--ink)] truncate">{displayName}</p>
+            <p className="text-[12px] text-[color:var(--muted)] capitalize">{role}</p>
+          </div>
+          <div className="py-1.5 border-y border-[color:var(--line-soft)]">
+            <ModeStrip mode={mode} setMode={setMode} />
+          </div>
+          <div className="pt-1.5">
+            <Link to="/profile" className={cx(MENU_ITEM, "text-[color:var(--ink)] hover:bg-[color:var(--inset)]")}>
+              <User className="w-4 h-4" aria-hidden="true" />Your account
             </Link>
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="Log out"
-              title={collapsed ? "Log out" : undefined}
-              className={cx("mt-1 w-full flex items-center gap-2.5 h-9 px-3 rounded-xl overflow-hidden text-[13px] font-medium text-[color:var(--muted)] hover:bg-[color:var(--bad-bg)] hover:text-[color:var(--bad-fg)] transition-colors", FOCUS)}
-            >
-              <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <Fade hide={collapsed}>Log out</Fade>
+            <button type="button" onClick={handleLogout} className={cx(MENU_ITEM, "text-[color:var(--bad-fg)] hover:bg-[color:var(--bad-bg)]")}>
+              <LogOut className="w-4 h-4" aria-hidden="true" />Log out
             </button>
           </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <Link
-              to="/register"
-              aria-label="Create account"
-              title={collapsed ? "Create account" : undefined}
-              className={cx("flex items-center gap-2.5 h-10 px-[18px] rounded-xl overflow-hidden bg-[color:var(--accent)] text-white text-[13.5px] font-semibold hover:bg-[color:var(--accent-hover)] transition-colors active:scale-[0.98]", FOCUS)}
-            >
-              <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <Fade hide={collapsed}>Create account</Fade>
-            </Link>
-            <Link
-              to="/login"
-              aria-label="Log in"
-              title={collapsed ? "Log in" : undefined}
-              className={cx("flex items-center gap-2.5 h-10 px-[18px] rounded-xl overflow-hidden border border-[color:var(--line)] bg-[color:var(--surface)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--inset)] transition-colors active:scale-[0.98]", FOCUS)}
-            >
-              <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <Fade hide={collapsed}>Log in</Fade>
-            </Link>
-          </div>
-        )}
-      </div>
-    </aside>
+        </Dropdown>
+      ) : (
+        <>
+          <ThemeToggle />
+          <Link to="/login" className={pill(false)}>Log in</Link>
+          <Link to="/register" className={cx("flex items-center h-10 px-4 rounded-xl bg-[color:var(--accent)] text-white text-[13.5px] font-semibold whitespace-nowrap hover:bg-[color:var(--accent-hover)] transition-colors", FOCUS)}>Get started</Link>
+        </>
+      )}
+    </div>
   );
 
   /* ---------- drawer body (small screens <1024px) ---------- */
@@ -383,14 +384,14 @@ const Navbar = () => {
               <Avatar name={displayName} size="w-10 h-10" text="text-[14px]" />
               <div className="min-w-0">
                 <p className="text-[14px] font-semibold text-[color:var(--ink)] truncate">{displayName}</p>
-                <p className="text-[12px] text-[color:var(--muted)] capitalize">{isStaff ? user.role : "Student"}</p>
+                <p className="text-[12px] text-[color:var(--muted)] capitalize">{role}</p>
               </div>
             </div>
             <div className="p-1.5 border-t border-[color:var(--line)]">
-              <Link to="/profile" onClick={() => setMenuOpen(false)} className={cx("flex items-center gap-2.5 px-3 h-11 rounded-xl text-[14px] font-medium text-[color:var(--ink)] hover:bg-[color:var(--surface)] transition-colors", FOCUS)}>
+              <Link to="/profile" onClick={() => setMenuOpen(false)} className={cx(MENU_ITEM, "text-[color:var(--ink)] hover:bg-[color:var(--surface)]")}>
                 <User className="w-4 h-4" aria-hidden="true" />Your account
               </Link>
-              <button type="button" onClick={handleLogout} className={cx("w-full flex items-center gap-2.5 text-left px-3 h-11 rounded-xl text-[14px] font-medium text-[color:var(--bad-fg)] hover:bg-[color:var(--bad-bg)] transition-colors", FOCUS)}>
+              <button type="button" onClick={handleLogout} className={cx(MENU_ITEM, "text-[color:var(--bad-fg)] hover:bg-[color:var(--bad-bg)]")}>
                 <LogOut className="w-4 h-4" aria-hidden="true" />Log out
               </button>
             </div>
@@ -412,62 +413,78 @@ const Navbar = () => {
   return (
     <>
       <style>{`
-        @media (min-width: 1024px) {
-          body.oc-has-side { padding-left: var(--oc-side-w, ${SIDE_OPEN}px); transition: padding-left 340ms cubic-bezier(0.32, 0.72, 0, 1); }
-        }
-        @media (prefers-reduced-motion: reduce) { body.oc-has-side { transition: none; } }
+        :root { --nav-h: calc(72px + env(safe-area-inset-top, 0px)); }
+        html { scroll-padding-top: var(--nav-h); }
       `}</style>
 
-      {sidebar}
-
-      {/* Small screens: floating top bar (NO bottom navigator) */}
-      <header className="lg:hidden fixed inset-x-0 top-0 z-50 px-3 sm:px-5 pointer-events-none" style={{ paddingTop: "calc(8px + env(safe-area-inset-top, 0px))" }}>
+      <header
+        className="fixed inset-x-0 top-0 z-50 pointer-events-none"
+        style={{
+          paddingTop: "calc(8px + env(safe-area-inset-top, 0px))",
+          paddingLeft: "max(12px, env(safe-area-inset-left, 0px))",
+          paddingRight: "max(12px, env(safe-area-inset-right, 0px))",
+        }}
+      >
         <div
           className={cx(
-            "pointer-events-auto mx-auto max-w-5xl flex items-center justify-between gap-3 rounded-2xl oc-glass px-2.5 sm:px-3 transition-all duration-300 motion-reduce:transition-none",
-            scrolled ? "h-[52px] sh-float" : "h-14 sh-card"
+            "pointer-events-auto relative isolate mx-auto max-w-7xl flex items-center justify-between gap-3 px-2.5 sm:px-3 transition-[height] duration-300 motion-reduce:transition-none lg:grid lg:grid-cols-[1fr_auto_1fr]",
+            scrolled ? "h-[52px]" : "h-14"
           )}
         >
-          <Brand onClick={() => setMenuOpen(false)} />
+          {/* Glass is its own layer so the dropdowns can blur the page behind them too */}
+          <div aria-hidden="true" className={cx("absolute inset-0 -z-10 rounded-2xl oc-glass transition-shadow", scrolled ? "sh-float" : "sh-card")} />
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <ThemeToggle />
-            {!authLoading && !user && (
-              <>
-                <Link to="/login" className={cx("hidden md:flex items-center h-10 px-4 rounded-xl text-[13.5px] font-semibold text-[color:var(--body)] hover:bg-[color:var(--inset)] hover:text-[color:var(--ink)] transition-colors", FOCUS)}>Log in</Link>
-                <Link to="/register" className={cx("hidden md:flex items-center h-10 px-4 rounded-xl bg-[color:var(--accent)] text-white text-[13.5px] font-semibold hover:bg-[color:var(--accent-hover)] transition-colors", FOCUS)}>Get started</Link>
-              </>
-            )}
-            {!authLoading && user && (
-              <Link to="/profile" aria-label="Your profile" className={cx("w-10 h-10 flex items-center justify-center rounded-full active:scale-95 transition-transform", onProfile && "ring-2 ring-[color:var(--brand-ring)]", FOCUS)}>
-                <Avatar name={displayName} size="w-9 h-9" text="text-[13px]" />
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={() => setMenuOpen((v) => !v)}
-              aria-label={menuOpen ? "Close menu" : "Open menu"}
-              aria-expanded={menuOpen}
-              aria-controls="site-menu"
-              className={cx("flex items-center justify-center gap-2.5 h-10 min-w-10 px-3 sm:px-4 rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--ink)] text-[13.5px] font-semibold hover:bg-[color:var(--inset)] active:scale-95 transition", FOCUS)}
-            >
-              <MenuIcon open={menuOpen} />
-              <span className="hidden sm:block">Menu</span>
-            </button>
+          <div className="flex min-w-0 justify-start">
+            <Brand onClick={() => setMenuOpen(false)} />
+          </div>
+
+          {desktopNav}
+
+          <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+            {desktopAccount}
+
+            <div className="flex lg:hidden items-center gap-1.5 sm:gap-2">
+              {/* Hidden on very narrow phones; the drawer has the same control */}
+              <div className="max-[359px]:hidden"><ThemeToggle /></div>
+              {!authLoading && !user && (
+                <>
+                  <Link to="/login" className={cx(pill(false), "hidden md:flex")}>Log in</Link>
+                  <Link to="/register" className={cx("hidden md:flex items-center h-10 px-4 rounded-xl bg-[color:var(--accent)] text-white text-[13.5px] font-semibold hover:bg-[color:var(--accent-hover)] transition-colors", FOCUS)}>Get started</Link>
+                </>
+              )}
+              {!authLoading && user && (
+                <Link to="/profile" aria-label="Your profile" className={cx("w-10 h-10 flex items-center justify-center rounded-full active:scale-95 transition-transform", onProfile && "ring-2 ring-[color:var(--brand-ring)]", FOCUS)}>
+                  <Avatar name={displayName} />
+                </Link>
+              )}
+              <button
+                ref={menuBtnRef}
+                type="button"
+                onClick={() => setMenuOpen((v) => !v)}
+                aria-label={menuOpen ? "Close menu" : "Open menu"}
+                aria-expanded={menuOpen}
+                aria-controls="site-menu"
+                className={cx("flex items-center justify-center gap-2.5 h-10 min-w-10 px-3 sm:px-4 rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--ink)] text-[13.5px] font-semibold hover:bg-[color:var(--inset)] active:scale-95 transition", FOCUS)}
+              >
+                <MenuIcon open={menuOpen} />
+                <span className="hidden sm:block">Menu</span>
+              </button>
+            </div>
           </div>
         </div>
       </header>
 
-      <div aria-hidden="true" className="lg:hidden h-[calc(70px+env(safe-area-inset-top,0px))]" />
+      {/* Reserves the bar's space so page content never starts underneath it */}
+      <div aria-hidden="true" className="h-[var(--nav-h)]" />
 
-      {/* Drawer (small screens) */}
+      {/* Drawer (small screens). `invisible` when closed keeps its links out of the tab order */}
       <div
         id="site-menu"
-        className={cx("fixed inset-0 z-[70] lg:hidden", menuOpen ? "pointer-events-auto" : "pointer-events-none")}
+        ref={drawerRef}
+        className={cx("fixed inset-0 z-[70] lg:hidden", menuOpen ? "visible" : "invisible pointer-events-none transition-[visibility] duration-[420ms] motion-reduce:transition-none")}
         role="dialog"
         aria-modal="true"
         aria-label="Menu"
-        aria-hidden={!menuOpen}
       >
         <div onClick={() => setMenuOpen(false)} className={cx("absolute inset-0 bg-[color:var(--overlay)] backdrop-blur-sm transition-opacity duration-[420ms]", menuOpen ? "opacity-100" : "opacity-0")} />
         <aside

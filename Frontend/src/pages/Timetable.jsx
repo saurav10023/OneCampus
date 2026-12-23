@@ -128,7 +128,7 @@ const NowCard = ({ days = [] }) => {
             </p>
           </div>
         </div>
-        <div className="text-right text-[12.5px] font-semibold text-[color:var(--body)] tabular-nums">
+        <div className="text-left sm:text-right text-[12.5px] font-semibold text-[color:var(--body)] tabular-nums">
           {target.plannedStartTime} – {target.plannedEndTime}
           {target.room ? ` · ${target.room}` : ""}
         </div>
@@ -137,7 +137,7 @@ const NowCard = ({ days = [] }) => {
   );
 };
 
-/* The whole week on one screen: days across, start times down. No sideways scrolling. */
+/* The whole week on one screen for Mon-Fri; adds horizontal scroll only on narrow phones if 6-7 days. */
 const WeeklyGrid = ({ rules = [], now, onSelectRule }) => {
   const [focus, setFocus] = useState(null);
 
@@ -154,7 +154,7 @@ const WeeklyGrid = ({ rules = [], now, onSelectRule }) => {
   const names = Object.keys(subjects);
   const active = focus && subjects[focus] ? focus : null; // ignore a removed subject
 
-  const columns = { gridTemplateColumns: `2rem repeat(${days.length}, minmax(0, 1fr))` };
+  const columns = { gridTemplateColumns: `2.45rem repeat(${days.length}, minmax(0, 1fr))` };
 
   return (
     <Card className="p-2 sm:p-4">
@@ -166,80 +166,84 @@ const WeeklyGrid = ({ rules = [], now, onSelectRule }) => {
           </p>
         </div>
 
-        <div className="grid gap-0.5 @xs:gap-[3px] @xl:gap-1.5" style={columns}>
-          <span />
-          {days.map((wd) => (
-            <div
-              key={wd}
-              aria-current={wd === today ? "date" : undefined}
-              className={cx(
-                "rounded-lg py-1 text-center text-[11px] @xl:text-[12px] font-extrabold",
-                wd === today ? "text-white" : "text-[color:var(--ink)]"
-              )}
-              style={{ backgroundColor: wd === today ? DAY_COLORS[wd] : tint(DAY_COLORS[wd], 16) }}
-            >
-              {LONG_DAYS[wd].slice(0, 3)}
+        <div className="overflow-x-auto">
+          <div className={days.length > 5 ? "min-w-[440px] sm:min-w-0" : undefined}>
+            <div className="grid gap-0.5 @xs:gap-[3px] @xl:gap-1.5" style={columns}>
+              <span />
+              {days.map((wd) => (
+                <div
+                  key={wd}
+                  aria-current={wd === today ? "date" : undefined}
+                  className={cx(
+                    "rounded-lg py-1 text-center text-[11px] @xl:text-[12px] font-extrabold",
+                    wd === today ? "text-white" : "text-[color:var(--ink)]"
+                  )}
+                  style={{ backgroundColor: wd === today ? DAY_COLORS[wd] : tint(DAY_COLORS[wd], 16) }}
+                >
+                  {LONG_DAYS[wd].slice(0, 3)}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
 
-        {slots.map((slot) => (
-          <div
-            key={slot}
-            className="grid gap-0.5 @xs:gap-[3px] @xl:gap-1.5 border-t border-[color:var(--line-soft)] py-[3px] @xl:py-1.5 first-of-type:mt-1"
-            style={columns}
-          >
-            <span className="pt-1 text-[10.5px] @xl:text-[11.5px] font-bold tabular-nums text-[color:var(--accent-soft)]">{slot}</span>
-            {days.map((wd) => (
+            {slots.map((slot) => (
               <div
-                key={wd}
-                className={cx("flex min-w-0 flex-col gap-[3px] rounded-lg", wd === today && "bg-[color:var(--inset)]")}
+                key={slot}
+                className="grid gap-0.5 @xs:gap-[3px] @xl:gap-1.5 border-t border-[color:var(--line-soft)] py-[3px] @xl:py-1.5 first-of-type:mt-1"
+                style={columns}
               >
-                {rules
-                  .filter((r) => Number(r.weekday) === wd && r.startTime === slot)
-                  .map((r, i) => {
-                    const name = subjectName(r);
-                    const color = colorOf(r);
-                    const live = wd === today && toMin(r.startTime) <= now && now < toMin(r.endTime);
-                    const length = fmtMins(toMin(r.endTime) - toMin(r.startTime));
-                    return (
-                      <button
-                        key={r._id || r.id || i}
-                        type="button"
-                        onClick={() => onSelectRule(r)}
-                        title={`${name} (${r.startTime}–${r.endTime})`}
-                        aria-label={`${name}, ${LONG_DAYS[wd]} ${r.startTime} to ${r.endTime}${live ? ", happening now" : ""}`}
-                        className={cx(
-                          "flex min-h-[54px] w-full min-w-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-lg border border-t-[3px] px-0 py-1 @xs:px-0.5 @3xl:px-1.5",
-                          "transition-all hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand-ring)]",
-                          live && "ring-2 ring-offset-1 ring-offset-[color:var(--surface)]",
-                          active && active !== name && "opacity-25"
-                        )}
-                        style={{
-                          backgroundColor: tint(color, live ? 24 : 14),
-                          borderColor: tint(color, 40),
-                          borderTopColor: color,
-                          "--tw-ring-color": live ? color : undefined,
-                        }}
-                      >
-                        {/* Narrow cards show the short code, wide ones the full name */}
-                        <span className="max-w-full truncate text-[9px] tracking-tighter @xs:text-[10.5px] @xs:tracking-normal @md:text-[12px] font-extrabold text-[color:var(--ink)] @3xl:hidden">
-                          {shortName(r)}
-                        </span>
-                        <span className="hidden max-w-full text-center text-[12px] font-bold leading-tight text-[color:var(--ink)] line-clamp-2 @3xl:[display:-webkit-box]">
-                          {name}
-                        </span>
-                        {r.room && (
-                          <span className="max-w-full truncate text-[8.5px] tracking-tighter @xs:text-[9.5px] @xs:tracking-normal @md:text-[11px] text-[color:var(--body)]">{r.room}</span>
-                        )}
-                        <span className="max-w-full truncate text-[8.5px] tracking-tighter @xs:text-[9.5px] @xs:tracking-normal @md:text-[11px] text-[color:var(--muted)]">{length}</span>
-                      </button>
-                    );
-                  })}
+                <span className="pt-1 text-[10.5px] @xl:text-[11.5px] font-bold tabular-nums text-[color:var(--accent-soft)]">{slot}</span>
+                {days.map((wd) => (
+                  <div
+                    key={wd}
+                    className={cx("flex min-w-0 flex-col gap-[3px] rounded-lg", wd === today && "bg-[color:var(--inset)]")}
+                  >
+                    {rules
+                      .filter((r) => Number(r.weekday) === wd && r.startTime === slot)
+                      .map((r, i) => {
+                        const name = subjectName(r);
+                        const color = colorOf(r);
+                        const live = wd === today && toMin(r.startTime) <= now && now < toMin(r.endTime);
+                        const length = fmtMins(toMin(r.endTime) - toMin(r.startTime));
+                        return (
+                          <button
+                            key={r._id || r.id || i}
+                            type="button"
+                            onClick={() => onSelectRule(r)}
+                            title={`${name} (${r.startTime}–${r.endTime})`}
+                            aria-label={`${name}, ${LONG_DAYS[wd]} ${r.startTime} to ${r.endTime}${live ? ", happening now" : ""}`}
+                            className={cx(
+                              "flex min-h-[54px] w-full min-w-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-lg border border-t-[3px] px-0.5 py-1 @3xl:px-1.5",
+                              "transition-all hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand-ring)]",
+                              live && "ring-2 ring-offset-1 ring-offset-[color:var(--surface)]",
+                              active && active !== name && "opacity-25"
+                            )}
+                            style={{
+                              backgroundColor: tint(color, live ? 24 : 14),
+                              borderColor: tint(color, 40),
+                              borderTopColor: color,
+                              "--tw-ring-color": live ? color : undefined,
+                            }}
+                          >
+                            {/* Narrow cards show the short code, wide ones the full name */}
+                            <span className="max-w-full truncate text-[10.5px] @xs:text-[11px] @md:text-[12px] font-extrabold text-[color:var(--ink)] @3xl:hidden">
+                              {shortName(r)}
+                            </span>
+                            <span className="hidden max-w-full text-center text-[12px] font-bold leading-tight text-[color:var(--ink)] line-clamp-2 @3xl:[display:-webkit-box]">
+                              {name}
+                            </span>
+                            {r.room && (
+                              <span className="max-w-full truncate text-[10px] @xs:text-[10.5px] @md:text-[11px] text-[color:var(--body)]">{r.room}</span>
+                            )}
+                            <span className="max-w-full truncate text-[10px] @xs:text-[10.5px] @md:text-[11px] text-[color:var(--muted)]">{length}</span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                ))}
               </div>
             ))}
           </div>
-        ))}
+        </div>
 
         <p className="mt-3 mb-1.5 px-1 text-[10.5px] font-extrabold uppercase tracking-wider text-[color:var(--muted)]">
           Tap a subject to highlight it

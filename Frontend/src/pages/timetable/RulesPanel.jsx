@@ -357,10 +357,12 @@ export default function RulesPanel({ setup, onChanged }) {
           <Field label="Start time" type="time" value={form.startTime} onChange={set("startTime")} required />
           <Field label="End time" type="time" value={form.endTime} onChange={set("endTime")} required />
         </div>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <Field label="Units" type="number" min="1" max="5" value={form.attendanceUnits} onChange={set("attendanceUnits")} />
           <Field label="Room" value={form.room} onChange={set("room")} placeholder="LH-201" />
-          <Field label="Professor" value={form.professor} onChange={set("professor")} placeholder="Optional" />
+          <div className="col-span-2 sm:col-span-1">
+            <Field label="Professor" value={form.professor} onChange={set("professor")} placeholder="Optional" />
+          </div>
         </div>
       </FormModal>
 

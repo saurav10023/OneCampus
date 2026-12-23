@@ -117,7 +117,7 @@ const Footer = () => {
 
   return (
     // Extra bottom space below lg keeps the last row clear of a bottom navbar.
-    <footer ref={ref} className="relative z-10 w-full mt-auto px-3 sm:px-6 lg:px-8 pt-6 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-5">
+    <footer ref={ref} className="relative z-10 w-full mt-auto px-3 sm:px-6 lg:px-8 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] lg:pb-5">
       <div
         className={`oc-card mx-auto max-w-6xl transition-all duration-500 ease-out motion-reduce:transition-none ${
           shown ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"

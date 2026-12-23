@@ -72,7 +72,7 @@ const EventRow = ({ ev, today, past, readOnly, onEdit, onRemove, onConfirm }) =>
       <div className="flex items-center gap-2 py-1.5 pl-3 pr-2">
         <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={cx("flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left", FOCUS)}>
           <span className="w-9 shrink-0 rounded-md py-0.5 text-center" style={soft(info.color)}>
-            <span className="block text-[9.5px] font-semibold leading-tight">{monthShort(ev.startDate)}</span>
+            <span className="block text-[10.5px] font-semibold leading-tight">{monthShort(ev.startDate)}</span>
             <span className="block text-[14px] font-bold leading-tight tabular-nums">{dayNum(ev.startDate)}</span>
           </span>
 
@@ -395,7 +395,7 @@ const CalendarTab = ({ setupId, readOnly }) => {
 
           <div>
             <span className="block text-[13px] font-medium text-[color:var(--body)] mb-2">What kind of event?</span>
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
               {TYPES.map((t) => {
                 const on = form.type === t.key;
                 const Icon = t.icon;

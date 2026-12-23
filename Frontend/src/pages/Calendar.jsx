@@ -475,12 +475,12 @@ export default function Calendar() {
             <button
               type="button"
               onClick={() => setMonthPickerOpen(true)}
-              className="min-w-[210px] h-11 px-3 rounded-xl inline-flex items-center justify-center gap-2 hover:bg-[color:var(--hover)]"
+              className="min-w-0 flex-1 sm:flex-none sm:min-w-[200px] h-11 px-3 rounded-xl inline-flex items-center justify-center gap-1.5 hover:bg-[color:var(--hover)]"
             >
-              <span aria-live="polite" className="text-[20px] sm:text-[22px] font-bold tracking-tight text-[color:var(--ink)] tabular-nums">
+              <span aria-live="polite" className="text-[18px] sm:text-[22px] font-bold tracking-tight text-[color:var(--ink)] truncate tabular-nums">
                 {view === "year" ? cursor.y : at(F_MONTH, `${monthKey(cursor.y, cursor.m)}-01`)}
               </span>
-              <ChevronDown className="w-4 h-4 text-[color:var(--muted)]" />
+              <ChevronDown className="w-4 h-4 shrink-0 text-[color:var(--muted)]" />
             </button>
             <button type="button" onClick={() => shiftNav(1)} aria-label="Next" className={arrowCls}>
               <ChevronRight className="w-5 h-5" />
@@ -560,7 +560,7 @@ export default function Calendar() {
 
                         <div className="w-full space-y-0.5 mt-1">
                           {dayEv.slice(0, 2).map((e) => (
-                            <div key={e.id} className={cx("truncate rounded px-1 py-0.5 text-[10px] font-semibold border hidden sm:block", evTone(e).pill)}>
+                            <div key={e.id} className={cx("truncate rounded px-1 py-0.5 text-[10.5px] font-semibold border hidden sm:block", evTone(e).pill)}>
                               {e.title}
                             </div>
                           ))}
@@ -581,7 +581,7 @@ export default function Calendar() {
                               />
                             ))}
                             {dayCl.length > 0 && (
-                              <span className="text-[10px] font-semibold text-[color:var(--muted)] ml-auto hidden sm:inline tabular-nums">{dayCl.length}c</span>
+                              <span className="text-[10.5px] font-semibold text-[color:var(--muted)] ml-auto hidden sm:inline tabular-nums">{dayCl.length}c</span>
                             )}
                           </div>
                         </div>
@@ -647,7 +647,7 @@ export default function Calendar() {
                                 className="absolute inset-x-1 rounded-lg bg-[color:var(--surface)] border border-[color:var(--line)] border-l-[3px] px-1.5 py-0.5 text-left overflow-hidden shadow-xs hover:z-10"
                               >
                                 <p className="text-[11px] font-bold text-[color:var(--ink)] truncate">{c.code || c.name}</p>
-                                <p className="text-[9.5px] text-[color:var(--muted)] truncate tabular-nums">{c.start}</p>
+                                <p className="text-[10.5px] text-[color:var(--muted)] truncate tabular-nums">{c.start}</p>
                               </button>
                             );
                           })}

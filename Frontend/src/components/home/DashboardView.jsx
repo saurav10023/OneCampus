@@ -11,7 +11,7 @@ export default function DashboardView({ vm, remaining, note, onMark, onBulkMark,
       <StudentBriefBar vm={vm} note={note} onBulkMark={onBulkMark} onReadAll={onReadAll} />
 
       <div className="grid lg:grid-cols-12 gap-3 sm:gap-4 items-start">
-        <div className="lg:col-span-7">
+        <div className="lg:col-span-7 min-w-0">
           {vm.today ? (
             <ScheduleCard
               today={vm.today}
@@ -29,7 +29,7 @@ export default function DashboardView({ vm, remaining, note, onMark, onBulkMark,
             <Card className="p-5 text-[13.5px] text-[color:var(--muted)]">Today&apos;s classes could not be loaded.</Card>
           )}
         </div>
-        <div className="lg:col-span-5 space-y-3 sm:space-y-4">
+        <div className="lg:col-span-5 min-w-0 space-y-3 sm:space-y-4">
           <AttendanceCard att={vm.att} target={vm.target} demo={vm.demo} />
           <SkipPlanner att={vm.att} target={vm.target} remaining={remaining} defaultOpen={!!vm.demo} />
         </div>
@@ -37,7 +37,7 @@ export default function DashboardView({ vm, remaining, note, onMark, onBulkMark,
 
       {vm.week?.length > 0 && <WeekCard week={vm.week} demo={vm.demo} />}
 
-      <div className="grid md:grid-cols-2 gap-3 sm:gap-4">
+      <div className="grid md:grid-cols-2 gap-3 sm:gap-4 [&>*]:min-w-0">
         <EventsCard events={vm.events || []} today={vm.today?.date || toIso(new Date())} demo={vm.demo} />
         <OfficialCard official={vm.official} onReadAll={onReadAll} demo={vm.demo} />
       </div>

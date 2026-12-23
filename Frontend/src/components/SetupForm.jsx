@@ -91,7 +91,7 @@ const Choice = ({ label, value, options, onChange, disabled, hint }) => (
 
 // One tap per option. Used for short lists such as the semester.
 const Chips = ({ label, value, options, onChange, disabled }) => (
-  <div role="radiogroup" aria-label={label} className="grid grid-cols-4 gap-1.5">
+  <div role="radiogroup" aria-label={label} className="grid grid-cols-2 @xs:grid-cols-4 gap-1.5">
     {options.map((o) => {
       const on = value === o;
       return (

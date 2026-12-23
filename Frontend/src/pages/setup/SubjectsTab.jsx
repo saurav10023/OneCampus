@@ -349,7 +349,7 @@ const SubjectsTab = ({ setupId, readOnly }) => {
             archive it instead. History is kept.
           </Alert>
           {impactRows.length > 0 && (
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2">
               {impactRows.map(([k, v]) => (
                 <div key={k} className="rounded-xl bg-[color:var(--inset)] px-3 py-2">
                   <p className="text-[17px] font-semibold text-[color:var(--ink)] leading-none tabular-nums">{v}</p>

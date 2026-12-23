@@ -218,7 +218,7 @@ export default function Register() {
 
                   <div>
                     <span className="block text-[13px] font-medium text-[color:var(--body)] mb-1.5">Branch</span>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 min-[380px]:grid-cols-4 gap-2">
                       {BRANCHES.map((b) => (
                         <button
                           key={b}
@@ -239,7 +239,7 @@ export default function Register() {
 
                   <div>
                     <span className="block text-[13px] font-medium text-[color:var(--body)] mb-1.5">Section</span>
-                    <div className="grid grid-cols-6 gap-2">
+                    <div className="grid grid-cols-4 gap-2">
                       {SECTIONS.map((sec) => (
                         <button
                           key={sec}
