@@ -524,7 +524,7 @@ const CRStudio = () => {
 
   const extraFilters = [ownerFilter, semFilter].filter((v) => v !== "all").length;
 
-  if (loading) return <PageSpinner />;
+  if (loading) return <PageSpinner message="Loading CR Studio..." />;
 
   const requestsCard = isAdmin && (
     <Card className={PANEL}>

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, Outlet } from "react-router-dom";
 import { errMsg, getCachedActiveSetup, hydrateActiveSetup, resolveActiveSetup } from "../api/endpoints";
-import { Alert, Button, PageSpinner } from "./Ui";
+import { Alert, Button } from "./Ui";
+import PageLoader from "./PageLoader";
 
 const REVALIDATE_MS = 15000;
 
@@ -72,7 +73,9 @@ const ActiveSetupRoute = () => {
     return () => clearTimeout(id);
   }, [load]);
 
-  if (state.loading && !state.setup && !state.redirect) return <PageSpinner />;
+  if (state.loading && !state.setup && !state.redirect) {
+    return <PageLoader message="Loading your active setup..." />;
+  }
   if (state.redirect) return <Navigate to={state.redirect} replace />;
 
   if (state.error || !state.setup) {

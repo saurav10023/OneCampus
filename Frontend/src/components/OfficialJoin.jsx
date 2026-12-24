@@ -527,7 +527,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
     if (!linked && !selected && schedules.length === 1) setSelected(schedules[0]);
   }, [linked, selected, schedules]);
 
-  if (loading) return <PageSpinner />;
+  if (loading) return <PageSpinner message="Checking official schedule..." compact />;
 
   const step = !selected ? 0 : !preview ? 1 : 2;
   // What the folded preview header says, so the important part is visible without opening it.

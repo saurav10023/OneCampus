@@ -268,7 +268,7 @@ const CRSchedule = () => {
     }
   };
 
-  if (loading) return <PageSpinner />;
+  if (loading) return <PageSpinner message="Loading CR schedule..." />;
 
   if (!schedule) {
     return (

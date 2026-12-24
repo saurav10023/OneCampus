@@ -28,6 +28,7 @@ import {
 import BrandLogo from "./BrandLogo";
 import { useAuth } from "../context/AuthContext";
 import ThemeToggle, { useTheme } from "./ThemeToggle";
+import { prefetchRoute } from "../lib/routeChunks";
 
 // `more: true` items live in the desktop "More" menu. The drawer lists everything.
 const NAV = [
@@ -152,6 +153,9 @@ const MenuLink = ({ l, active }) => {
   return (
     <Link
       to={l.to}
+      onMouseEnter={() => prefetchRoute(l.to)}
+      onFocus={() => prefetchRoute(l.to)}
+      onTouchStart={() => prefetchRoute(l.to)}
       aria-current={active ? "page" : undefined}
       className={cx(
         "flex items-center gap-3 px-2.5 py-2 rounded-xl transition-colors",
@@ -266,7 +270,15 @@ const Navbar = () => {
           {barLinks.map(({ to, label, icon: Icon, ...rest }) => {
             const active = isActive({ to, ...rest });
             return (
-              <Link key={to} to={to} aria-current={active ? "page" : undefined} className={pill(active)}>
+              <Link
+                key={to}
+                to={to}
+                onMouseEnter={() => prefetchRoute(to)}
+                onFocus={() => prefetchRoute(to)}
+                onTouchStart={() => prefetchRoute(to)}
+                aria-current={active ? "page" : undefined}
+                className={pill(active)}
+              >
                 <Icon className="hidden xl:block w-4 h-4 shrink-0" aria-hidden="true" />
                 {label}
               </Link>
@@ -349,6 +361,9 @@ const Navbar = () => {
             <Link
               key={l.to}
               to={l.to}
+              onMouseEnter={() => prefetchRoute(l.to)}
+              onFocus={() => prefetchRoute(l.to)}
+              onTouchStart={() => prefetchRoute(l.to)}
               onClick={() => setMenuOpen(false)}
               aria-current={active ? "page" : undefined}
               className={cx(

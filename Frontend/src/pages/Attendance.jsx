@@ -221,7 +221,7 @@ const Attendance = () => {
     }
   };
 
-  if (loading && !data) return <PageSpinner />;
+  if (loading && !data) return <PageSpinner message="Loading attendance overview..." />;
 
   const names = critical.slice(0, 2).map((c) => c.r.name).join(", ");
   const extra = critical.length - 2;

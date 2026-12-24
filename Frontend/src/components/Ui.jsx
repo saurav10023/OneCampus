@@ -219,10 +219,23 @@ export const Modal = ({ open, onClose, title, children, footer, size = "lg" }) =
   );
 };
 
-export const PageSpinner = () => (
-  <div className="min-h-[40vh] flex items-center justify-center text-[color:var(--accent-soft)]" role="status">
-    <Spinner className="w-8 h-8" />
-    <span className="sr-only">Loading...</span>
+export const PageSpinner = ({ message = "Loading...", subtext = "Just a moment", compact = false }) => (
+  <div
+    role="status"
+    aria-live="polite"
+    aria-busy="true"
+    className={cx("w-full flex items-center justify-center px-4", compact ? "min-h-[36vh]" : "min-h-[50vh]")}
+  >
+    <div className="inline-flex flex-col items-center gap-3.5 rounded-[22px] bg-[color:var(--surface)] border border-[color:var(--line)] sh-card px-7 py-6 text-center max-w-xs w-full">
+      <span
+        aria-hidden="true"
+        className="w-9 h-9 rounded-full border-[3px] border-[color:var(--brand-line)] border-t-[color:var(--accent-soft)] animate-spin motion-reduce:animate-none"
+      />
+      <div className="space-y-1">
+        <p className="text-[14.5px] font-semibold text-[color:var(--ink)] leading-snug">{message}</p>
+        {subtext && <p className="text-[12.5px] text-[color:var(--muted)]">{subtext}</p>}
+      </div>
+    </div>
   </div>
 );
 
