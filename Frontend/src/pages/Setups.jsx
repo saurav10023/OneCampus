@@ -3,8 +3,10 @@ import { Link } from "react-router-dom";
 import { Archive, ArrowRight, CalendarDays, CheckCircle2, ChevronRight, ClipboardCheck, Layers, Link2, Plus } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { setupsApi, errMsg } from "../api/endpoints";
+import { isScheduleEnded } from "../lib/dates";
 import { Alert, Badge, Button, Card, PageHeader, cx, fmtDate } from "../components/Ui";
 import OfficialConnectPrompt from "../components/OfficialConnectPrompt";
+import SetupEndedPrompt from "../components/SetupEndedPrompt";
 import { ConfirmDialog, FadeIn, Flash, SemesterBar, SkeletonCards, Tabs, useFlash } from "../components/Ux";
 import "../styles/tones";
 
@@ -62,6 +64,10 @@ const Setups = () => {
   }, [load]);
 
   const current = useMemo(() => all.find((s) => s._id === user?.activeSetupId && s.status !== "archived"), [all, user]);
+  const endedSetups = useMemo(() => {
+    const list = all.filter((s) => isScheduleEnded({ endDate: s.endDate, timezone: s.timezone, status: s.status }));
+    return current ? [...list.filter((s) => s._id === current._id), ...list.filter((s) => s._id !== current._id)] : list;
+  }, [all, current]);
   const counts = useMemo(
     () => ({
       all: all.length,
@@ -140,6 +146,20 @@ const Setups = () => {
         ) : (
           <>
             {current && <OfficialConnectPrompt setup={current} onJoined={load} />}
+            {endedSetups[0] && (
+              <SetupEndedPrompt
+                setup={endedSetups[0]}
+                extraEndedCount={Math.max(0, endedSetups.length - 1)}
+                onArchived={async (s) => {
+                  await load();
+                  flash(`"${s.name}" archived`);
+                }}
+                onDeleted={async (s) => {
+                  await load();
+                  flash(`"${s.name}" deleted`);
+                }}
+              />
+            )}
 
             {/* ---------- current setup ---------- */}
             {showHero && (

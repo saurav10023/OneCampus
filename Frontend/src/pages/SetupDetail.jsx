@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -23,6 +23,7 @@ import CalendarTab from "./setup/CalendarTab";
 import SettingsTab from "./setup/SettingsTab";
 import OfficialJoin from "../components/OfficialJoin";
 import OfficialConnectPrompt from "../components/OfficialConnectPrompt";
+import SetupEndedPrompt from "../components/SetupEndedPrompt";
 import ImportToSetup from "../components/ImportToSetup";
 import { BetaBadge, ImportBetaModal } from "../components/ImportBetaWarning";
 import { FadeIn, Flash, SemesterBar, Skeleton, useFlash } from "../components/Ux";
@@ -136,6 +137,7 @@ const Chip = ({ children, tone = "brand" }) => (
 
 const SetupDetail = () => {
   const { setupId } = useParams();
+  const navigate = useNavigate();
   const { user, refreshUser } = useAuth();
   const [params, setParams] = useSearchParams();
 
@@ -308,6 +310,17 @@ const SetupDetail = () => {
           setupsApi.get(setupId).then(setSetup).catch(() => {});
           refreshUser();
         }}
+      />
+
+      <SetupEndedPrompt
+        setup={setup}
+        className="mb-3"
+        onExtend={() => setTab("settings")}
+        onArchived={() => {
+          setupsApi.get(setupId).then(setSetup).catch(() => {});
+          flash("Setup archived");
+        }}
+        onDeleted={() => navigate("/setups", { replace: true })}
       />
 
       <SectionTabs value={tab} onChange={setTab} />

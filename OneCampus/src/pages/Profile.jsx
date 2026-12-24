@@ -28,6 +28,7 @@ import { profileApi, errMsg } from '@/api/endpoints';
 import { Alert, Badge, Button, Modal, fmtDate } from '@/components/Ui';
 import { AuthInput, FadeIn } from '@/components/AuthKit';
 import { useThemeTokens } from '@/styles/darkTheme';
+import { BRANCHES, SECTIONS } from '@/lib/academic';
 // Namespace import works with both default and named exports
 import * as GlassModule from '@/components/Glass';
 
@@ -206,9 +207,6 @@ const Req = ({ ok, label }) => {
   );
 };
 
-
-const BRANCHES = ['CSE', 'AIML', 'IT', 'ECE', 'EEE', 'ME', 'CE', 'CHE'];
-const SECTIONS = ['A', 'B', 'C', 'D'];
 
 // Text fields only. Branch and section are chip pickers below.
 const FIELDS = [
@@ -851,8 +849,8 @@ const styles = StyleSheet.create({
   lockedText: { flex: 1, fontSize: 14 },
 
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chipSm: { minHeight: 36, minWidth: 52, paddingHorizontal: 12, borderRadius: 12 },
-  sectionRow: { flexDirection: 'row', gap: 6 },
+  chipSm: { minHeight: 36, minWidth: 46, paddingHorizontal: 12, borderRadius: 12 },
+  sectionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 
   actions: { flexDirection: 'row', gap: 8, marginTop: 2 },
   primaryBtn: { flex: 1, minHeight: 44 },

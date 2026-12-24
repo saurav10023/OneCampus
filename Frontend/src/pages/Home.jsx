@@ -9,6 +9,7 @@ import { useLive } from "../components/home/useHomeData";
 import DashboardView from "../components/home/DashboardView";
 import HomeLoader from "../components/home/HomeLoader";
 import Landing from "../components/home/Landing";
+import SetupEndedPrompt from "../components/SetupEndedPrompt";
 
 const DayIcon = ({ className = "w-4 h-4" }) => {
   const h = new Date().getHours();
@@ -98,6 +99,14 @@ const LiveHome = ({ user }) => {
           </div>
         )}
       </Card>
+
+      {vm?.setup && (
+        <SetupEndedPrompt
+          setup={vm.setup}
+          onArchived={forceReload}
+          onDeleted={forceReload}
+        />
+      )}
 
       {live.loading && !vm ? (
         <HomeLoader />

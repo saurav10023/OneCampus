@@ -22,10 +22,11 @@ import { attendanceApi, errMsg, getCachedSetupOverview, occurrencesApi } from ".
 import { normAttendance, normOcc } from "../api/home";
 import { getCached, setCached } from "../lib/appCache";
 import { adviceOf, round1, shiftCounts, statusDelta } from "../lib/attendance";
-import { addDays, dayLabel } from "../lib/dates";
+import { addDays, dayLabel, isVisibleClass, todayInZone } from "../lib/dates";
 import { useRemainingClasses } from "../lib/useRemainingClasses";
 import { AttendanceClassRow, AdviceLine, MarkButtons, projectAttendance } from "../components/AttendanceClassRow";
 import OfficialConnectPrompt from "../components/OfficialConnectPrompt";
+import SetupEndedPrompt from "../components/SetupEndedPrompt";
 import Ring from "../components/Ring";
 import { Alert, Badge, Button, Card, EmptyState, Modal, PageHeader, cx } from "../components/Ui";
 import { SkeletonCards } from "../components/Ux";
@@ -43,9 +44,12 @@ const occList = (res) => {
 
 const occDate = (o) => String(o?.date ?? o?.occurrenceDate ?? o?.day ?? "").slice(0, 10);
 
-const normalizeDay = (res) => ({
+const normalizeDay = (res, setup = null) => ({
   date: res?.date || "",
-  classes: (res?.classes || []).map(normOcc).sort((a, b) => String(a.start || "").localeCompare(String(b.start || ""))),
+  classes: (res?.classes || [])
+    .map(normOcc)
+    .filter((c) => isVisibleClass(c, setup, res?.date))
+    .sort((a, b) => String(a.start || "").localeCompare(String(b.start || ""))),
 });
 
 export default function Dashboard() {
@@ -54,8 +58,9 @@ export default function Dashboard() {
   const target = setup.targetPercentage ?? 75;
 
   const [today, setToday] = useState(() => {
-    const c = getCached(`setup:${setupId}:today`, 180000)?.value;
-    return c ? normalizeDay(c) : null;
+    const c = getCached(`setup:${setupId}:today`, 180000);
+    if (!c || c.stale || c.value?.date !== todayInZone(setup.timezone)) return null;
+    return normalizeDay(c.value, setup);
   });
   const [att, setAtt] = useState(() => {
     const c = getCachedSetupOverview(setupId, false, 180000);
@@ -106,13 +111,13 @@ export default function Dashboard() {
 
         if (tRes.status === "fulfilled" && tRes.value) {
           setCached(`setup:${setupId}:today`, tRes.value);
-          setToday(normalizeDay(tRes.value));
+          setToday(normalizeDay(tRes.value, setup));
         } else if (tRes.status === "rejected" && aRes.status === "rejected") {
           throw tRes.reason;
         }
 
         if (tomRes.status === "fulfilled" && tomRes.value) {
-          setTomorrow(normalizeDay(tomRes.value));
+          setTomorrow(normalizeDay(tomRes.value, setup));
         }
 
         if (aRes.status === "fulfilled" && aRes.value) {
@@ -130,6 +135,7 @@ export default function Dashboard() {
             const d = occDate(raw);
             if (!d) continue;
             const o = normOcc(raw);
+            if (!isVisibleClass(o, setup, d)) continue;
             if (!byD[d]) byD[d] = [];
             byD[d].push(o);
 
@@ -191,7 +197,12 @@ export default function Dashboard() {
 
   const applyOptimistic = (c, nextStatus) => {
     const prevStatus = c.status || "pending";
-    const { dAtt, dHeld, dLeft } = statusDelta(prevStatus, nextStatus, c.attendanceUnits || 1);
+    const rawDelta = statusDelta(prevStatus, nextStatus, c.attendanceUnits || 1);
+    const liveToday = today?.date || todayInZone(setup.timezone);
+    const classDate = c.date || liveToday;
+    const dAtt = rawDelta.dAtt;
+    const dHeld = rawDelta.dHeld;
+    const dLeft = classDate >= liveToday ? rawDelta.dLeft : 0;
 
     setToday((prev) =>
       prev
@@ -308,6 +319,7 @@ export default function Dashboard() {
       />
 
       <OfficialConnectPrompt setup={setup} onJoined={() => { reloadSetup?.(); loadAll(); }} />
+      <SetupEndedPrompt setup={setup} onArchived={() => reloadSetup?.()} onDeleted={() => reloadSetup?.()} />
 
       {error && <Alert type="error">{error}</Alert>}
       {note && <Alert type="error">{note}</Alert>}

@@ -18,3 +18,37 @@ export const dayLabel = (iso, long = false) =>
         timeZone: "UTC",
       })
     : "";
+
+const ymd = (v) => (v ? String(v).slice(0, 10) : "");
+
+export const todayInZone = (tz) => {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz || "Asia/Kolkata" }).format(new Date());
+  } catch {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  }
+};
+
+export const isWithinSetupDates = (isoDate, setup) => {
+  const d = ymd(isoDate);
+  if (!d || !setup) return true;
+  const s = ymd(setup.startDate);
+  const e = ymd(setup.endDate);
+  if (s && d < s) return false;
+  if (e && d > e) return false;
+  return true;
+};
+
+export const isVisibleClass = (c, setup = null, fallbackDate = null) => {
+  if (!c || c.status === "not_counted") return false;
+  const d = ymd(c.date || fallbackDate);
+  return d ? isWithinSetupDates(d, setup) : true;
+};
+
+export const isScheduleEnded = ({ endDate, timezone, status } = {}) => {
+  if (status === "archived") return false;
+  const end = ymd(endDate);
+  if (!end) return false;
+  return todayInZone(timezone) > end;
+};

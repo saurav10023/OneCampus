@@ -97,7 +97,7 @@ const applyStartDateChange = async (setup, newStart, oldStart, userId) => {
     await generateOccurrences(setup._id, newStart, dayBefore(oldStart));
   }
 
-  const from = shrinking ? oldStart : newStart;
+  const from = shrinking ? new Date('1970-01-01T00:00:00.000Z') : newStart;
   const to = dayBefore(shrinking ? newStart : oldStart);
   const occurrenceIds = await getOccurrenceIdsInRange(setup._id, from, to);
 
@@ -139,7 +139,7 @@ const applyEndDateChange = async (setup, newEnd, oldEnd, userId) => {
   }
 
   const from = dayAfter(shrinking ? newEnd : oldEnd);
-  const to = shrinking ? oldEnd : newEnd;
+  const to = shrinking ? new Date('9999-12-31T00:00:00.000Z') : newEnd;
   const occurrenceIds = await getOccurrenceIdsInRange(setup._id, from, to);
 
   const result = await reconcileRangeStatuses({

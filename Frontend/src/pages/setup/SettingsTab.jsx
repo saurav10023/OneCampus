@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, ChevronDown, Lock, Pencil, SlidersHorizontal, Trash2 } from "lucide-react";
+import { AlertTriangle, Archive, ChevronDown, Lock, Pencil, SlidersHorizontal, Trash2 } from "lucide-react";
 import { setupsApi, errMsg, pick, toDateInput } from "../../api/endpoints";
 import { useAuth } from "../../context/AuthContext";
-import { Alert, Button, Card, Modal, Warnings, cx } from "../../components/Ui";
+import { Alert, Button, Card, Warnings, cx } from "../../components/Ui";
 import SetupForm from "../../components/SetupForm";
-import { FadeIn, Skeleton } from "../../components/Ux";
-
-const DELETE_DELAY = 5; // seconds the user has to stop a confirmed delete
+import DeleteSetupModal from "../../components/DeleteSetupModal";
+import { ConfirmDialog, FadeIn, Skeleton } from "../../components/Ux";
 
 const pretty = (k) => k.replace(/([A-Z])/g, " $1").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
@@ -59,16 +58,14 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
 
   const [impact, setImpact] = useState(null);
   const [impactError, setImpactError] = useState("");
-  const [alsoUnpublish, setAlsoUnpublish] = useState(null); // true | false | null (not chosen)
-  const [step, setStep] = useState(null); // null | "confirm" | "counting" | "deleting"
-  const [countdown, setCountdown] = useState(DELETE_DELAY);
-  const [deleteError, setDeleteError] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveError, setArchiveError] = useState("");
   const [dangerOpen, setDangerOpen] = useState(false);
 
   const detailsRef = useRef(null);
   const dangerRef = useRef(null);
-
-  const published = Boolean(setup.publishedAs);
 
   useEffect(() => {
     let alive = true;
@@ -120,43 +117,20 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
     await send(changes, false);
   };
 
-  const askDelete = () => {
-    setDeleteError("");
-    setAlsoUnpublish(null);
-    setStep("confirm");
-  };
-
-  const startCountdown = () => {
-    setDeleteError("");
-    setCountdown(DELETE_DELAY);
-    setStep("counting");
-  };
-
-  // Closing the dialog stops the timer. Once the request is sent it cannot be stopped.
-  const cancelDelete = () => setStep((s) => (s === "deleting" ? s : null));
-
-  const remove = async () => {
-    setStep("deleting");
+  const archive = async () => {
+    setArchiveBusy(true);
+    setArchiveError("");
     try {
-      await setupsApi.remove(setup._id, setup.name, published ? alsoUnpublish : undefined);
+      const data = await setupsApi.archive(setup._id);
       await refreshUser();
-      navigate("/setups", { replace: true });
+      setArchiveOpen(false);
+      onUpdated({ ...setup, ...pick(data, "setup"), status: "archived" });
     } catch (e) {
-      setDeleteError(errMsg(e, "Could not delete the setup"));
-      setStep("confirm");
+      setArchiveError(errMsg(e, "Could not archive the setup"));
+    } finally {
+      setArchiveBusy(false);
     }
   };
-
-  // Leaving this tab unmounts the component, which also stops the timer.
-  useEffect(() => {
-    if (step !== "counting") return undefined;
-    const t = setTimeout(() => {
-      if (countdown <= 1) remove();
-      else setCountdown(countdown - 1);
-    }, 1000);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, countdown]);
 
   const scrollTo = (ref) => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -243,6 +217,36 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
         </Card>
       </div>
 
+      {/* ---------- archive (when active) ---------- */}
+      {!readOnly && (
+        <Card className="p-4 sm:p-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-xl bg-[color:var(--warn-bg)] text-[color:var(--warn-icon)] flex items-center justify-center shrink-0">
+                <Archive className="w-5 h-5" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-[16px] sm:text-[17px] font-semibold text-[color:var(--ink)]">Archive setup</h2>
+                <p className="text-[13.5px] text-[color:var(--muted)] mt-0.5">
+                  When the semester is over, archive it to keep attendance read-only without deleting your history.
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="glass"
+              className="w-full sm:w-auto shrink-0"
+              onClick={() => {
+                setArchiveError("");
+                setArchiveOpen(true);
+              }}
+            >
+              <Archive className="w-4 h-4" aria-hidden="true" />
+              Archive setup
+            </Button>
+          </div>
+        </Card>
+      )}
+
       {/* ---------- danger zone (collapsed by default) ---------- */}
       <div ref={dangerRef} tabIndex={-1} className="scroll-mt-20 focus:outline-none">
         <Card className="p-0 overflow-hidden !border-rose-200">
@@ -287,7 +291,7 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
                   </div>
                 )}
 
-                <Button variant="danger" className="w-full sm:w-auto" onClick={askDelete}>
+                <Button variant="danger" className="w-full sm:w-auto" onClick={() => setDeleteOpen(true)}>
                   <Trash2 className="w-4 h-4" aria-hidden="true" />Delete setup permanently
                 </Button>
               </div>
@@ -296,56 +300,28 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
         </Card>
       </div>
 
-      {/* ---------- confirm, then count down ---------- */}
-      <Modal open={step !== null} onClose={cancelDelete} title={step === "confirm" ? "Delete this setup?" : "Deleting setup"}>
-        {step === "confirm" ? (
-          <div className="space-y-4">
-            <p className="text-[13.5px] text-[color:var(--body)] break-words">
-              <span className="font-semibold text-[color:var(--ink)]">{setup.name}</span> and everything inside it will be permanently deleted. This cannot be undone.
-            </p>
+      <ConfirmDialog
+        open={archiveOpen}
+        title="Archive this setup?"
+        confirmLabel="Archive setup"
+        tone="primary"
+        busy={archiveBusy}
+        onConfirm={archive}
+        onClose={() => setArchiveOpen(false)}
+      >
+        <p>
+          <span className="font-semibold text-[color:var(--ink)]">{setup.name}</span> becomes read-only: you can still look at its attendance and classes, but changes are turned off.
+        </p>
+        <Alert type="error" className="mt-3">{archiveError}</Alert>
+      </ConfirmDialog>
 
-            {published && (
-              <fieldset className="space-y-2.5 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-3">
-                <legend className="px-1 text-[12.5px] font-semibold text-[color:var(--ink)]">This setup is published. What should happen to the listing?</legend>
-                {[
-                  [true, "Take the listing down (copies people already made keep working)"],
-                  [false, "Keep it listed (it can no longer be refreshed)"],
-                ].map(([value, label]) => (
-                  <label key={String(value)} className="flex items-start gap-2.5 text-[13px] text-[color:var(--ink)] cursor-pointer">
-                    <input type="radio" name="alsoUnpublish" checked={alsoUnpublish === value} onChange={() => setAlsoUnpublish(value)} className="mt-0.5 accent-indigo-600" />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </fieldset>
-            )}
-
-            <Alert type="error">{deleteError}</Alert>
-
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button variant="glass" className="w-full sm:w-auto" onClick={cancelDelete}>Cancel</Button>
-              <Button variant="danger" className="w-full sm:w-auto" disabled={published && alsoUnpublish === null} onClick={startCountdown}>
-                Yes, delete
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-4 text-center">
-            <div
-              role="timer"
-              aria-label={step === "counting" ? `${countdown} seconds left` : "Deleting"}
-              className="mx-auto flex h-20 w-20 items-center justify-center rounded-full border-4 border-rose-500 text-[30px] font-bold tabular-nums text-rose-600"
-            >
-              {step === "counting" ? countdown : "…"}
-            </div>
-            <p aria-live="polite" className="text-[13.5px] text-[color:var(--body)]">
-              {step === "counting" ? `Deletes in ${DELETE_DELAY} seconds unless you stop it.` : "Deleting now. Please wait."}
-            </p>
-            {step === "counting" && (
-              <Button variant="glass" className="w-full" onClick={cancelDelete} autoFocus>Stop, keep my setup</Button>
-            )}
-          </div>
-        )}
-      </Modal>
+      <DeleteSetupModal
+        setup={setup}
+        impact={impact}
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onDeleted={() => navigate("/setups", { replace: true })}
+      />
     </div>
   );
 };

@@ -16,9 +16,10 @@ import {
   User,
 } from "lucide-react";
 import { errMsg, occurrencesApi, rulesApi } from "../api/endpoints";
-import { addDays, dayLabel } from "../lib/dates";
+import { addDays, dayLabel, isVisibleClass } from "../lib/dates";
 import { dayNum } from "../lib/dateui";
 import OfficialConnectPrompt from "../components/OfficialConnectPrompt";
+import SetupEndedPrompt from "../components/SetupEndedPrompt";
 import { Alert, Badge, Button, Card, EmptyState, Modal, PageHeader, cx } from "../components/Ui";
 import { Skeleton, Tabs } from "../components/Ux";
 import RulesPanel from "./timetable/RulesPanel";
@@ -296,7 +297,10 @@ export default function Timetable() {
         occurrencesApi.week(setupId, date || undefined, 1),
         rulesApi.list(setupId).catch(() => []),
       ]);
-      const d = weekRes?.days || [];
+      const d = (weekRes?.days || []).map((day) => ({
+        ...day,
+        classes: (day.classes || []).filter((c) => isVisibleClass(c, setup, day.date)),
+      }));
       setDays(d);
       setRules(rulesRes);
       if (d.length) {
@@ -309,7 +313,7 @@ export default function Timetable() {
     } finally {
       setLoading(false);
     }
-  }, [setupId]);
+  }, [setupId, setup]);
 
   useEffect(() => {
     load(anchor);
@@ -362,6 +366,7 @@ export default function Timetable() {
       />
 
       <OfficialConnectPrompt setup={setup} onJoined={() => { reloadSetup?.(); load(anchor); }} />
+      <SetupEndedPrompt setup={setup} onArchived={() => reloadSetup?.()} onDeleted={() => reloadSetup?.()} />
 
       {error && <Alert type="error">{error}</Alert>}
 

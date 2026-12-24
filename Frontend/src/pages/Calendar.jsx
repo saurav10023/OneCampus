@@ -8,9 +8,11 @@ import {
 import { attendanceApi, errMsg, eventsApi, extraApi, occurrencesApi, toDateInput } from "../api/endpoints";
 import { normAttendance, normOcc } from "../api/home";
 import { adviceOf, round1 } from "../lib/attendance";
+import { isVisibleClass } from "../lib/dates";
 import { AttendanceClassRow, projectAttendance } from "../components/AttendanceClassRow";
 import { Alert, Badge, Button, Card, Field, Modal, PageHeader, cx } from "../components/Ui";
 import { SkeletonCards } from "../components/Ux";
+import SetupEndedPrompt from "../components/SetupEndedPrompt";
 
 const DAY = 86400000;
 const toUtc = (iso) => {
@@ -86,7 +88,7 @@ const evTone = (e) => EV[e.type] || EV.other;
 const HOURS = Array.from({ length: 12 }, (_, i) => i + 8); // 08:00 -> 19:00
 
 export default function Calendar() {
-  const { setup } = useOutletContext();
+  const { setup, reload: reloadSetup } = useOutletContext();
   const location = useLocation();
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
@@ -144,8 +146,10 @@ export default function Calendar() {
       for (const raw of occList(occRes)) {
         const d = occDate(raw);
         if (!d) continue;
+        const o = normOcc(raw);
+        if (!isVisibleClass(o, setup, d)) continue;
         if (!map[d]) map[d] = [];
-        map[d].push(normOcc(raw));
+        map[d].push(o);
       }
       Object.values(map).forEach((arr) => arr.sort(byStart));
 
@@ -165,7 +169,7 @@ export default function Calendar() {
     } finally {
       setLoading(false);
     }
-  }, [cells, setupId, target]);
+  }, [cells, setupId, target, setup]);
 
   useEffect(() => {
     loadMonth();
@@ -441,6 +445,8 @@ export default function Calendar() {
 
       {error && <Alert type="error">{error}</Alert>}
       {note && <Alert type="error">{note}</Alert>}
+
+      <SetupEndedPrompt setup={setup} onArchived={() => reloadSetup?.()} onDeleted={() => reloadSetup?.()} />
 
       {/* View selector + month navigator */}
       <Card className="p-3.5 sm:p-4 space-y-3">

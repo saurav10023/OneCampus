@@ -31,6 +31,7 @@ export const initials = (s = "") => s.split(/\s+/).filter(Boolean).slice(0, 3).m
 
 export const normOcc = (o) => ({
   id: o.id ?? o._id,
+  date: o.date ? String(o.date).slice(0, 10) : null,
   subjectId: o.subject?.id ?? o.subject?._id,
   name: o.subject?.name || "Class",
   code: o.subject?.code || initials(o.subject?.name),
@@ -60,7 +61,10 @@ export const normEvent = (e) => ({
 });
 
 export const normAttendance = (a, setupTarget = 75) => {
-  const subjects = asList(a, "subjects").map((s) => {
+  const includeArchived = Boolean(a?.includesArchived);
+  const subjects = asList(a, "subjects")
+    .filter((s) => includeArchived || ((s.subject?.isActive ?? s.isActive) !== false))
+    .map((s) => {
     const t = s.timetable ?? {};
     const att = num(s.attendedUnits, s.attended, s.present, t.attendedUnits, t.attended, 0);
     const held = num(s.heldUnits, s.held, s.conducted, s.total, t.heldUnits, t.held, 0);

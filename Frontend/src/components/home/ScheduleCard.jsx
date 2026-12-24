@@ -64,10 +64,10 @@ export default function ScheduleCard({
   }, [days, today]);
 
   const stripDays = useMemo(() => {
-    const base = local(todayIso);
+    const base = local(selectedIso || todayIso);
     const mon = addDays(base, -((base.getDay() + 6) % 7));
     return Array.from({ length: 7 }, (_, i) => toIso(addDays(mon, i)));
-  }, [todayIso]);
+  }, [selectedIso, todayIso]);
 
   const pickDay = useCallback(
     async (iso) => {
@@ -103,11 +103,27 @@ export default function ScheduleCard({
     [events, selectedIso]
   );
 
+  const [nowMin, setNowMin] = useState(() => {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  });
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      const d = new Date();
+      setNowMin(d.getHours() * 60 + d.getMinutes());
+    }, 30000);
+    return () => clearInterval(t);
+  }, []);
+
   const isToday = selectedIso === todayIso;
-  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
   const nextId = useMemo(() => {
     if (!isToday) return null;
-    const up = classes.find((c) => c.status === "pending" && c.end && mins(c.end) > nowMin);
+    const up = classes.find((c) => {
+      if (c.status !== "pending") return false;
+      const endMin = c.end ? mins(c.end) : c.start ? mins(c.start) + 60 : 0;
+      return endMin > nowMin;
+    });
     return up?.id || null;
   }, [classes, isToday, nowMin]);
 
@@ -181,7 +197,10 @@ export default function ScheduleCard({
             </button>
             <button
               type="button"
-              onClick={() => setCalOpen(true)}
+              onClick={() => {
+                setCalMonth(new Date(`${(selectedIso || todayIso).slice(0, 7)}-01T00:00:00`));
+                setCalOpen(true);
+              }}
               aria-label="Pick a date"
               className="h-9 px-3 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--hover)]"
             >

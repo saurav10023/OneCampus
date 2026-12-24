@@ -4,6 +4,7 @@ import { CheckCheck, ChevronDown, Megaphone, RefreshCw, RotateCcw } from "lucide
 import { useAuth } from "../context/AuthContext";
 import { Badge, cx } from "../components/Ui";
 import OfficialJoin from "../components/OfficialJoin";
+import SetupEndedPrompt from "../components/SetupEndedPrompt";
 import { homeApi, msg } from "../api/home";
 import { officialApi } from "../api/official";
 
@@ -135,7 +136,7 @@ const Skeleton = () => (
 );
 
 const Official = () => {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, refreshUser } = useAuth();
   const [st, setSt] = useState({ loading: true, error: "", noSetup: false, setup: null, status: null, joined: false, updates: [], optOuts: [] });
   const [busy, setBusy] = useState("");
   const [flash, setFlash] = useState(null);
@@ -222,6 +223,20 @@ const Official = () => {
               <p className="text-[14px] text-[color:var(--muted)] mt-1.5 max-w-md mx-auto">Official schedules are matched to your semester, branch and section.</p>
               <Link to={ROUTES.setup} className={cx(btnPrimary, "mt-5 px-6")}>Create a setup</Link>
             </Card>
+          )}
+
+          {setup && (
+            <SetupEndedPrompt
+              setup={setup}
+              onArchived={async () => {
+                await refreshUser();
+                await load();
+              }}
+              onDeleted={async () => {
+                await refreshUser();
+                await load();
+              }}
+            />
           )}
 
           {setup && joined && (

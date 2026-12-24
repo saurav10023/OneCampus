@@ -172,16 +172,43 @@ const annotateLocks = async (rows) => {
   return rows;
 };
 
+// ---------- Range visibility helpers ----------
+
+const isWithinSetupRange = (date, setup) => {
+  if (!date) return false;
+  if (setup?.startDate && date < setup.startDate) return false;
+  if (setup?.endDate && date > setup.endDate) return false;
+  return true;
+};
+
+const filterVisibleOccurrences = (occurrences, rowByOccurrence, setup, { includeNotCounted = false } = {}) => {
+  if (includeNotCounted) return occurrences;
+  return occurrences.filter((o) => {
+    if (!isWithinSetupRange(o.date, setup)) return false;
+    const row = rowByOccurrence.get(String(o._id));
+    return row?.status !== ATTENDANCE_STATUS.NOT_COUNTED;
+  });
+};
+
 // ---------- Read ----------
 
 const computeRangeData = async ({ setup, userId, from, to, subjectId, status }) => {
-  const filter = { setupId: setup._id, date: { $gte: from, $lte: to } };
+  const includeNotCounted = status === ATTENDANCE_STATUS.NOT_COUNTED;
+  const rangeStart = !includeNotCounted && setup?.startDate && setup.startDate > from ? setup.startDate : from;
+  const rangeEnd = !includeNotCounted && setup?.endDate && setup.endDate < to ? setup.endDate : to;
+
+  if (!includeNotCounted && rangeStart > rangeEnd) {
+    return { occurrences: [], count: 0, summary: {} };
+  }
+
+  const filter = { setupId: setup._id, date: { $gte: rangeStart, $lte: rangeEnd } };
   if (subjectId) filter.subjectId = subjectId;
 
   const occurrences = await Occurrence.find(filter).sort({ date: 1, plannedStartTime: 1, _id: 1 }).lean();
   const { rowByOccurrence, subjectById } = await loadRowsAndSubjects(userId, occurrences);
+  const visible = filterVisibleOccurrences(occurrences, rowByOccurrence, setup, { includeNotCounted });
 
-  let items = occurrences.map((o) =>
+  let items = visible.map((o) =>
     shapeOccurrence(o, rowByOccurrence.get(String(o._id)), subjectById.get(String(o.subjectId)))
   );
   if (status) items = items.filter((item) => item.status === status);
@@ -495,16 +522,24 @@ const computeDayData = async ({ setup, userId, date: requestedDate = null }) => 
   const date = requestedDate ?? fromDateText(now.date);
   const dateText = toDateText(date);
   const isToday = dateText === now.date;
+  const withinSetup = isWithinSetupRange(date, setup);
 
-  const occurrences = await Occurrence.find({ setupId: setup._id, date })
-    .sort({ plannedStartTime: 1, _id: 1 })
-    .lean();
-  const { rowByOccurrence, subjectById } = await loadRowsAndSubjects(userId, occurrences);
+  const rawOccurrences = withinSetup
+    ? await Occurrence.find({ setupId: setup._id, date })
+        .sort({ plannedStartTime: 1, _id: 1 })
+        .lean()
+    : [];
+  const { rowByOccurrence, subjectById } = await loadRowsAndSubjects(userId, rawOccurrences);
+  const occurrences = filterVisibleOccurrences(rawOccurrences, rowByOccurrence, setup);
   const classes = occurrences.map((o) =>
     shapeOccurrence(o, rowByOccurrence.get(String(o._id)), subjectById.get(String(o.subjectId)))
   );
 
-  const [events, following] = await Promise.all([
+  const nextDayStart =
+    setup.startDate && addDays(date, 1) < setup.startDate ? setup.startDate : addDays(date, 1);
+  const canHaveNextDay = !setup.endDate || nextDayStart <= setup.endDate;
+
+  const [events, notCountedIds] = await Promise.all([
     CalendarEvent.find({
       setupId: setup._id,
       confirmedAt: { $ne: null },
@@ -513,19 +548,37 @@ const computeDayData = async ({ setup, userId, date: requestedDate = null }) => 
     })
       .select('title type startDate endDate affectsClasses')
       .lean(),
-    Occurrence.findOne({ setupId: setup._id, date: { $gt: date } }).sort({ date: 1 }).select('date').lean(),
+    canHaveNextDay
+      ? OccurrenceStatus.distinct('occurrenceId', {
+          userId,
+          setupId: setup._id,
+          status: ATTENDANCE_STATUS.NOT_COUNTED,
+        })
+      : Promise.resolve([]),
   ]);
 
   let nextDay = null;
-  if (following) {
-    const classCount = await Occurrence.countDocuments({ setupId: setup._id, date: following.date });
-    nextDay = { date: toDateText(following.date), classCount };
+  if (canHaveNextDay) {
+    const nextFilter = {
+      setupId: setup._id,
+      date: { $gte: nextDayStart, ...(setup.endDate ? { $lte: setup.endDate } : {}) },
+      ...(notCountedIds.length ? { _id: { $nin: notCountedIds } } : {}),
+    };
+    const following = await Occurrence.findOne(nextFilter).sort({ date: 1 }).select('date').lean();
+    if (following) {
+      const classCount = await Occurrence.countDocuments({
+        setupId: setup._id,
+        date: following.date,
+        ...(notCountedIds.length ? { _id: { $nin: notCountedIds } } : {}),
+      });
+      nextDay = { date: toDateText(following.date), classCount };
+    }
   }
 
   return {
     date: dateText,
     isToday,
-    isWithinSetup: date >= setup.startDate && date <= setup.endDate,
+    isWithinSetup: withinSetup,
     now: isToday ? now.time : null,
     classes,
     count: classes.length,
@@ -552,12 +605,17 @@ const getDay = asyncHandler(async (req, res) => {
 const computeWeekData = async ({ setup, userId, date = null, weekStart = 1 }) => {
   const now = nowInZone(setup.timezone);
   const { start, end } = weekBounds(date ?? fromDateText(now.date), weekStart);
+  const rangeStart = setup.startDate && setup.startDate > start ? setup.startDate : start;
+  const rangeEnd = setup.endDate && setup.endDate < end ? setup.endDate : end;
 
-  const occurrences = await Occurrence.find({ setupId: setup._id, date: { $gte: start, $lte: end } })
-    .sort({ date: 1, plannedStartTime: 1, _id: 1 })
-    .lean();
+  const rawOccurrences =
+    rangeStart <= rangeEnd
+      ? await Occurrence.find({ setupId: setup._id, date: { $gte: rangeStart, $lte: rangeEnd } })
+          .sort({ date: 1, plannedStartTime: 1, _id: 1 })
+          .lean()
+      : [];
   const [{ rowByOccurrence, subjectById }, events] = await Promise.all([
-    loadRowsAndSubjects(userId, occurrences),
+    loadRowsAndSubjects(userId, rawOccurrences),
     CalendarEvent.find({
       setupId: setup._id,
       confirmedAt: { $ne: null },
@@ -568,6 +626,8 @@ const computeWeekData = async ({ setup, userId, date = null, weekStart = 1 }) =>
       .sort({ startDate: 1 })
       .lean(),
   ]);
+
+  const occurrences = filterVisibleOccurrences(rawOccurrences, rowByOccurrence, setup);
 
   const byDate = new Map();
   for (const o of occurrences) {
@@ -624,4 +684,6 @@ export {
   computeDayData,
   computeWeekData,
   computeRangeData,
+  isWithinSetupRange,
+  filterVisibleOccurrences,
 };

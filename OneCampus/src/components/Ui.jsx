@@ -460,7 +460,7 @@ export const Modal = ({ open, onClose, title, children, footer }) => {
 
   return (
     <RNModal visible={Boolean(open)} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end' }}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Pressable
           onPress={onClose}
           accessibilityRole="button"
@@ -1057,7 +1057,7 @@ export const PageHeader = ({ title, subtitle, action }) => {
   const { colors } = useThemeTokens();
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginBottom: 18 }}>
-      <View style={{ flex: 1, minWidth: 200 }}>
+      <View style={{ flex: 1, minWidth: 180 }}>
         <Text accessibilityRole="header" style={{ fontSize: 27, fontWeight: '800', letterSpacing: -0.7, color: colors.ink }}>{title}</Text>
         {subtitle ? <Text style={{ fontSize: 14, lineHeight: 20, color: colors.muted, marginTop: 4 }}>{subtitle}</Text> : null}
       </View>

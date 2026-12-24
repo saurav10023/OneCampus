@@ -18,9 +18,11 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { officialSchedulesApi, scheduleRolesApi, errMsg } from "../api/endpoints";
 import { cleanGroups } from "../lib/groups";
+import { isScheduleEnded } from "../lib/dates";
 import { Alert, Badge, Button, Card, EmptyState, Field, PageSpinner, cx, fmtDate } from "../components/Ui";
 import { FormModal, focusFirstInvalid } from "../components/FormKit";
 import ActionDialog from "../components/ActionDialog";
+import OfficialScheduleEndedPrompt from "../components/OfficialScheduleEndedPrompt";
 import GroupsEditor from "../components/GroupsEditor";
 import SemesterMeter from "../components/SemesterMeter";
 import Choice from "../components/Choice";
@@ -441,7 +443,31 @@ const CRStudio = () => {
     }
   };
 
+  /* ---- archive ended schedule from prompt ---- */
+  const [archiveTarget, setArchiveTarget] = useState(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveError, setArchiveError] = useState("");
+
+  const runArchive = async (note) => {
+    if (!archiveTarget) return;
+    setArchiveBusy(true);
+    setArchiveError("");
+    try {
+      await officialSchedulesApi.archive(idOf(archiveTarget), note);
+      setArchiveTarget(null);
+      await load();
+    } catch (e) {
+      setArchiveError(errMsg(e, "We couldn't archive this schedule. Please try again."));
+    } finally {
+      setArchiveBusy(false);
+    }
+  };
+
   /* ---- list: counts, semester options, filtered and sorted view ---- */
+  const endedSchedules = useMemo(
+    () => schedules.filter((s) => isScheduleEnded({ endDate: s.semesterEnd, status: s.status })),
+    [schedules]
+  );
   const live = schedules.filter((s) => s.status === "published").length;
   const drafts = schedules.filter((s) => s.status === "draft").length;
   const archivedCount = schedules.filter((s) => s.status === "archived").length;
@@ -552,6 +578,18 @@ const CRStudio = () => {
       </header>
 
       <Alert type="error" className="mb-2.5">{error}</Alert>
+
+      {canManage && endedSchedules[0] && (
+        <OfficialScheduleEndedPrompt
+          schedule={endedSchedules[0]}
+          extraEndedCount={Math.max(0, endedSchedules.length - 1)}
+          className="mb-2.5"
+          onArchive={(s) => {
+            setArchiveError("");
+            setArchiveTarget(s);
+          }}
+        />
+      )}
 
       {/* admins see waiting requests (or a load error) first: it is the thing that needs action */}
       {(requests.length > 0 || reqLoadError) && requestsCard}
@@ -862,6 +900,21 @@ const CRStudio = () => {
         onClose={() => setDialog(null)}
       >
         {dialogCfg.text}
+      </ActionDialog>
+
+      <ActionDialog
+        open={Boolean(archiveTarget)}
+        title="Archive this schedule?"
+        noteLabel="Note for your history (optional)"
+        notePlaceholder="For example: end of semester"
+        confirmLabel="Archive"
+        tone="danger"
+        busy={archiveBusy}
+        error={archiveError}
+        onConfirm={runArchive}
+        onClose={() => setArchiveTarget(null)}
+      >
+        Use this at the end of the semester. This schedule becomes read-only and attached students&apos; setups are automatically archived.
       </ActionDialog>
     </div>
   );

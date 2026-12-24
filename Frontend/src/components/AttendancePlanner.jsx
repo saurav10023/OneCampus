@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Info, Minus, Plus, TrendingDown, TrendingUp, XCircle } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { AlertTriangle, ArrowRight, CalendarClock, Check, CheckCircle2, ChevronDown, Info, Minus, Plus, TrendingDown, TrendingUp, XCircle } from "lucide-react";
 import { Badge, Card, ProgressBar, cx } from "./Ui";
 import {
   STATUS_META,
@@ -20,27 +20,132 @@ import {
 const MAX = 10;
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)] focus-visible:ring-offset-1";
 
-// Selected = solid indigo. Unselected = white with a hairline border.
-const SELECTED = "bg-[color:var(--accent)] border-[color:var(--accent)] text-white";
-const UNSELECTED = "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--body)] hover:bg-[color:var(--inset)]";
-
 const fmtPct = (n) => (n == null ? "-" : `${round1(n)}%`);
 const clamp = (v) => Math.max(0, Math.min(100, v));
 
 // Inset tile: grey block, no border.
 const Stat = ({ label, value, hint, tone = "ink", loading }) => (
-  <div className="rounded-xl bg-[color:var(--inset)] px-3.5 py-3 min-w-0">
-    <p className="text-[12.5px] text-[color:var(--muted)]">{label}</p>
-    <div className={cx("text-[24px] font-semibold leading-tight mt-0.5 tabular-nums", toneText[tone])}>
+  <div className="rounded-xl bg-[color:var(--inset)] px-3 py-2.5 min-w-0">
+    <p className="text-[12px] leading-snug text-[color:var(--muted)]">{label}</p>
+    <div className={cx("text-[20px] font-semibold leading-tight mt-0.5 tabular-nums", toneText[tone])}>
       {loading ? (
-        <span className="inline-block h-6 w-12 rounded-lg bg-[color:var(--line-soft)] animate-pulse align-middle motion-reduce:animate-none" />
+        <span className="inline-block h-5 w-10 rounded-lg bg-[color:var(--line-soft)] animate-pulse align-middle motion-reduce:animate-none" />
       ) : (
         value
       )}
     </div>
-    {hint && <p className="text-[12px] text-[color:var(--muted)] mt-0.5">{hint}</p>}
+    {hint && <p className="text-[11.5px] leading-snug text-[color:var(--muted)]">{hint}</p>}
   </div>
 );
+
+// Collapsible subject menu. Opens in the page flow, so nothing gets clipped on small screens.
+const SubjectSelect = ({ options, current, target, onSelect }) => {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const triggerRef = useRef(null);
+  const listId = useId();
+
+  const toneFor = (o) => STATUS_META[statusOf(o.pct, Number(o.target ?? target ?? 75))].tone;
+  const isOn = (o) => String(o.id) === String(current.id);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    rootRef.current?.querySelector('[data-option][aria-pressed="true"]')?.focus();
+    const onOutside = (e) => {
+      if (!rootRef.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onOutside);
+    return () => document.removeEventListener("pointerdown", onOutside);
+  }, [open]);
+
+  const close = () => {
+    setOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === "Escape" && open) {
+      e.preventDefault();
+      close();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    if (!open) return setOpen(true);
+    const items = Array.from(rootRef.current.querySelectorAll("[data-option]"));
+    const i = items.indexOf(document.activeElement);
+    const step = e.key === "ArrowDown" ? 1 : -1;
+    items[(i + step + items.length) % items.length]?.focus();
+  };
+
+  const dot = (o) => (
+    <span
+      className={cx("w-2.5 h-2.5 rounded-full shrink-0", !o.color && toneDot[toneFor(o)])}
+      style={o.color ? { background: o.color } : undefined}
+      aria-hidden="true"
+    />
+  );
+
+  return (
+    <div ref={rootRef} onKeyDown={onKeyDown} className="min-w-0">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((v) => !v)}
+        className={cx(
+          "w-full min-h-12 flex items-center gap-2.5 rounded-xl border bg-[color:var(--surface)] px-3.5 py-2 text-left transition-colors hover:bg-[color:var(--inset)] motion-reduce:transition-none",
+          open ? "border-[color:var(--accent)]" : "border-[color:var(--line)]",
+          FOCUS
+        )}
+      >
+        {dot(current)}
+        <span className="min-w-0 flex-1">
+          <span className="block text-[11.5px] leading-tight text-[color:var(--muted)]">Subject</span>
+          <span className="block truncate text-[14.5px] font-semibold text-[color:var(--ink)]">{current.name}</span>
+        </span>
+        <span className={cx("shrink-0 text-[14px] font-semibold tabular-nums", toneText[toneFor(current)])}>
+          {current.pct == null ? "-" : `${Math.round(current.pct)}%`}
+        </span>
+        <ChevronDown className={cx("w-4 h-4 shrink-0 text-[color:var(--muted)] transition-transform motion-reduce:transition-none", open && "rotate-180")} aria-hidden="true" />
+      </button>
+
+      <div id={listId} hidden={!open} className="mt-1.5 rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)]">
+        <ul className="grid grid-cols-1 @lg:grid-cols-2 @4xl:grid-cols-3 gap-1 max-h-72 overflow-y-auto overscroll-contain p-1.5" aria-label="Subjects">
+          {options.map((o) => {
+            const on = isOn(o);
+            return (
+              <li key={o.id || "all"} className="min-w-0">
+                <button
+                  type="button"
+                  data-option
+                  aria-pressed={on}
+                  onClick={() => {
+                    onSelect(o.id);
+                    close();
+                  }}
+                  className={cx(
+                    "w-full min-h-11 flex items-center gap-2.5 rounded-lg px-3 text-left text-[13.5px] transition-colors motion-reduce:transition-none",
+                    FOCUS,
+                    on ? "bg-[color:var(--accent)] text-white font-semibold" : "text-[color:var(--body)] hover:bg-[color:var(--inset)]"
+                  )}
+                >
+                  {dot(o)}
+                  <span className="min-w-0 flex-1 truncate">{o.name}</span>
+                  <span className={cx("shrink-0 tabular-nums", on ? "text-white" : toneText[toneFor(o)])}>
+                    {o.pct == null ? "-" : `${Math.round(o.pct)}%`}
+                  </span>
+                  <Check className={cx("w-4 h-4 shrink-0", !on && "invisible")} aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+};
 
 // Where you are now, where the target sits, and the range you can still finish in.
 const Outlook = ({ plan, now, t }) => {
@@ -234,233 +339,211 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
     ? { label: "Safe skips left", value: budget === Infinity ? "Any" : budget }
     : { label: "Classes to recover", value: Number.isFinite(need) ? need : "-" };
 
+  const stepBtn = cx("w-11 h-11 rounded-full flex items-center justify-center hover:bg-[color:var(--inset)] disabled:opacity-40", FOCUS);
+
   return (
-    // @container: every layout switch below follows the width of this card, not the screen
-    <Card className="@container p-4 sm:p-5 min-w-0">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 basis-56">
-          <h2 className="text-[18px] font-semibold tracking-tight text-[color:var(--ink)]">Attendance planner</h2>
-          <p className="text-[13.5px] text-[color:var(--muted)] mt-1 max-w-xl">
-            Thinking of skipping a class? Pick a subject and see what happens to your percentage, now and by the end of the semester.
-          </p>
-        </div>
-        <Badge tone="brand">Target {t}%</Badge>
-      </div>
-
-      {/* step 1: subject (a real sequence, so the numbers stay) */}
-      <p className="text-[14px] font-semibold text-[color:var(--ink)] mt-6 mb-2">1. Choose a subject</p>
-      <div className="flex gap-2 overflow-x-auto @lg:flex-wrap pb-1 -mx-1 px-1">
-        {options.map((o) => {
-          const on = String(o.id) === String(cur.id);
-          const tone = STATUS_META[statusOf(o.pct, Number(o.target ?? target ?? 75))].tone;
-          return (
-            <button
-              key={o.id || "all"}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onSelect(o.id)}
-              className={cx(
-                "h-11 @lg:h-9 px-3.5 rounded-full text-[13px] font-medium border transition-colors inline-flex items-center gap-2 shrink-0 max-w-full motion-reduce:transition-none active:scale-[0.98]",
-                FOCUS,
-                on ? SELECTED : UNSELECTED
-              )}
-            >
-              {o.color && <span className="w-2 h-2 rounded-full shrink-0" style={{ background: o.color }} />}
-              <span className="truncate max-w-[160px]">{o.name}</span>
-              {o.pct != null && (
-                <span className={cx("inline-flex items-center gap-1 text-[12px] tabular-nums", on ? "text-white/85" : "text-[color:var(--muted)]")}>
-                  <span className={cx("w-1.5 h-1.5 rounded-full", on ? "bg-[color-mix(in_srgb,var(--surface)_85%,transparent)]" : toneDot[tone])} />
-                  {Math.round(o.pct)}%
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* where you stand */}
-      <div className="grid grid-cols-2 @2xl:grid-cols-4 gap-2.5 sm:gap-3 mt-5">
-        <Stat label="Right now" value={fmtPct(now)} tone={STATUS_META[nowStatus].tone === "neutral" ? "ink" : STATUS_META[nowStatus].tone} />
-        <Stat
-          label="Classes counted"
-          value={
-            <>
-              {a}
-              <span className="text-[15px] text-[color:var(--muted)] font-medium"> of {h}</span>
-            </>
-          }
-        />
-        <Stat
-          label="Classes left"
-          value={known ? left : "-"}
-          hint={known ? "holidays excluded" : remainingStatus === "error" ? "couldn't load" : undefined}
-          loading={remainingStatus === "loading" && !known}
-        />
-        <Stat label={thirdStat.label} value={thirdStat.value} hint={thirdStat.hint} />
-      </div>
-
-      {remainingStatus === "error" && (
-        <p className="text-[12.5px] text-[color:var(--warn-fg)] mt-3 inline-flex items-start gap-1.5">
-          <AlertTriangle className="w-4 h-4 mt-px shrink-0" aria-hidden="true" />
-          <span className="min-w-0">
-            Couldn't load your upcoming classes{remainingMessage ? ` (${remainingMessage})` : ""}, so these predictions only use your current numbers.
-          </span>
-        </p>
-      )}
-
-      <div className={cx("mt-4 rounded-xl border px-4 py-3.5 flex gap-3 min-w-0", toneBox[verdict.tone])} role="status">
-        <VerdictIcon className="w-5 h-5 mt-0.5 shrink-0" aria-hidden="true" />
+    // @container: every layout switch below follows the width of its container, not the screen
+    <Card className="@container p-3.5 sm:p-5 min-w-0">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[15px] font-semibold">{verdict.title}</p>
-          <p className="text-[13.5px] mt-1 leading-relaxed">{verdict.text}</p>
+          <h2 className="text-[18px] font-semibold tracking-tight text-[color:var(--ink)]">Attendance planner</h2>
+          <p className="text-[13px] text-[color:var(--muted)] mt-0.5">See how skipping or attending changes your percentage.</p>
         </div>
+        <span className="shrink-0"><Badge tone="brand">Target {t}%</Badge></span>
       </div>
 
-      {/* the rest of the semester */}
-      {plan && left > 0 && (
-        <div className="mt-4 rounded-xl bg-[color:var(--inset)] px-4 py-4 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <p className="text-[14px] font-semibold text-[color:var(--ink)] inline-flex items-center gap-2">
-              <CalendarClock className="w-4 h-4 text-[color:var(--accent-soft)]" aria-hidden="true" />The rest of the semester
-            </p>
-            <p className="text-[13px] text-[color:var(--muted)] tabular-nums">
-              {plural(left, "class")} left, finishing between <b className="text-[color:var(--ink)]">{fmtPct(plan.worst)}</b> and <b className="text-[color:var(--ink)]">{fmtPct(plan.best)}</b>
-            </p>
-          </div>
-          <Outlook plan={plan} now={now} t={t} />
-        </div>
-      )}
+      <div className="mt-4">
+        <SubjectSelect options={options} current={cur} target={target} onSelect={onSelect} />
+      </div>
 
-      {/* step 2: simulator */}
-      {showSim && (
-        <>
-          <p className="text-[14px] font-semibold text-[color:var(--ink)] mt-7 mb-2">2. Try a scenario</p>
-
-          {/* Scenario switch: grey track, active segment solid indigo */}
-          <div className="inline-flex p-1 rounded-full bg-[color:var(--inset)] border border-[color:var(--line)] max-w-full" role="group" aria-label="Scenario type">
-            {[
-              { k: "skip", l: "If I skip", icon: TrendingDown },
-              { k: "attend", l: "If I attend", icon: TrendingUp },
-            ].map(({ k, l, icon: Icon }) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={mode === k}
-                onClick={() => setMode(k)}
-                className={cx(
-                  "h-11 @lg:h-9 px-4 rounded-full text-[13.5px] font-medium inline-flex items-center gap-2 transition-colors motion-reduce:transition-none active:scale-[0.98]",
-                  FOCUS,
-                  mode === k ? "bg-[color:var(--accent)] text-white" : "text-[color:var(--body)] hover:bg-[color:var(--surface)]"
-                )}
-              >
-                <Icon className="w-4 h-4" aria-hidden="true" />
-                {l}
-              </button>
-            ))}
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3">
-            <div className="inline-flex items-center gap-1 rounded-full bg-[color:var(--surface)] border border-[color:var(--line)] p-1 shrink-0">
-              <button type="button" aria-label="One less" onClick={() => setCountSafe(count - 1)} disabled={count <= 1} className={cx("w-11 h-11 @lg:w-9 @lg:h-9 rounded-full flex items-center justify-center hover:bg-[color:var(--inset)] disabled:opacity-40", FOCUS)}>
-                <Minus className="w-4 h-4" />
-              </button>
-              <span className="min-w-[88px] text-center text-[14px] font-semibold text-[color:var(--ink)] tabular-nums" aria-live="polite">{plural(count, "class")}</span>
-              <button type="button" aria-label="One more" onClick={() => setCountSafe(count + 1)} disabled={count >= cap} className={cx("w-11 h-11 @lg:w-9 @lg:h-9 rounded-full flex items-center justify-center hover:bg-[color:var(--inset)] disabled:opacity-40", FOCUS)}>
-                <Plus className="w-4 h-4" />
-              </button>
+      {/* one column on small cards, two side by side on wide ones */}
+      <div className={cx("mt-3 grid grid-cols-1 items-start gap-4", showSim && "@4xl:grid-cols-2 @4xl:gap-6")}>
+        {/* ---------------- where you stand ---------------- */}
+        <div className="@container min-w-0 space-y-3">
+          <div className={cx("rounded-xl border px-3.5 py-3 flex gap-3 min-w-0", toneBox[verdict.tone])} role="status">
+            <VerdictIcon className="w-5 h-5 mt-0.5 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-[15px] font-semibold leading-snug">{verdict.title}</p>
+              <p className="text-[13px] mt-1 leading-relaxed">{verdict.text}</p>
             </div>
-            <input
-              type="range"
-              min="1"
-              max={cap}
-              value={count}
-              disabled={cap === 1}
-              onChange={(e) => setCountSafe(Number(e.target.value))}
-              aria-label="Number of classes"
-              className="flex-1 min-w-[140px] accent-[color:var(--accent-soft)]"
-            />
           </div>
-          {known && left > MAX && (
-            <p className="text-[12px] text-[color:var(--muted)] mt-2">Scenarios go up to {MAX} classes. Your whole semester outlook is shown above.</p>
+
+          <div className="grid grid-cols-2 @lg:grid-cols-4 gap-2">
+            <Stat label="Right now" value={fmtPct(now)} tone={STATUS_META[nowStatus].tone === "neutral" ? "ink" : STATUS_META[nowStatus].tone} />
+            <Stat
+              label="Classes counted"
+              value={
+                <>
+                  {a}
+                  <span className="text-[13px] text-[color:var(--muted)] font-medium"> of {h}</span>
+                </>
+              }
+            />
+            <Stat
+              label="Classes left"
+              value={known ? left : "-"}
+              hint={known ? "holidays excluded" : remainingStatus === "error" ? "couldn't load" : undefined}
+              loading={remainingStatus === "loading" && !known}
+            />
+            <Stat label={thirdStat.label} value={thirdStat.value} hint={thirdStat.hint} />
+          </div>
+
+          {remainingStatus === "error" && (
+            <p className="text-[12.5px] text-[color:var(--warn-fg)] flex items-start gap-1.5">
+              <AlertTriangle className="w-4 h-4 mt-px shrink-0" aria-hidden="true" />
+              <span className="min-w-0">
+                Couldn't load your upcoming classes{remainingMessage ? ` (${remainingMessage})` : ""}, so these predictions only use your current numbers.
+              </span>
+            </p>
           )}
 
-          <div className="mt-5 rounded-xl bg-[color:var(--inset)] p-4 sm:p-5 min-w-0">
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-              <div>
-                <p className="text-[12.5px] text-[color:var(--muted)]">Before</p>
-                <p className="text-[28px] font-semibold text-[color:var(--ink)] leading-tight tabular-nums">{fmtPct(now)}</p>
-              </div>
-              <ArrowRight className="w-6 h-6 text-[color:var(--faint)] shrink-0" aria-hidden="true" />
-              <div>
-                <p className="text-[12.5px] text-[color:var(--muted)]">After</p>
-                <p className={cx("text-[28px] font-semibold leading-tight tabular-nums", toneText[afterTone])}>{fmtPct(after)}</p>
-              </div>
-              {delta != null && (
-                <Badge tone={delta < 0 ? "red" : delta > 0 ? "green" : "neutral"}>
-                  <span className="tabular-nums">
-                    {delta > 0 ? "+" : ""}
-                    {round1(delta)} pts
-                  </span>
-                </Badge>
-              )}
-            </div>
-
-            <div className="mt-4">
-              <ProgressBar value={after || 0} target={t} />
-              <p className="text-[12px] text-[color:var(--muted)] mt-1.5">The dark tick marks your {t}% target.</p>
-            </div>
-
-            <p className="text-[14px] text-[color:var(--ink)] mt-4 leading-relaxed tabular-nums">
-              {mode === "skip" ? (
-                <>If you skip the next {plural(count, "class")}, you will have attended <b>{a}</b> of <b>{h + count}</b> = <b>{fmtPct(after)}</b>. </>
-              ) : (
-                <>If you attend the next {plural(count, "class")}, you will have attended <b>{a + count}</b> of <b>{h + count}</b> = <b>{fmtPct(after)}</b>. </>
-              )}
-              {after >= t ? `That is ${round1(after - t)} points above your target.` : `That is ${round1(t - after)} points below your target.`}
-            </p>
-
-            {planAfter && (
-              <p className="text-[13px] text-[color:var(--body)] mt-2 leading-relaxed">
-                {left - count === 0
-                  ? "That would use up every remaining class."
-                  : planAfter.canReach
-                  ? `After that, ${plural(left - count, "class")} would be left. You would need to attend ${planAfter.mustAttend} of them and could skip ${planAfter.canSkip}.`
-                  : `After that, even attending all ${plural(left - count, "remaining class")} would leave you at ${fmtPct(planAfter.best)}, below ${t}%.`}
+          {/* the rest of the semester */}
+          {plan && left > 0 && (
+            <div className="rounded-xl bg-[color:var(--inset)] px-3.5 py-3 min-w-0">
+              <p className="text-[14px] font-semibold text-[color:var(--ink)] flex items-center gap-2">
+                <CalendarClock className="w-4 h-4 text-[color:var(--accent-soft)]" aria-hidden="true" />The rest of the semester
               </p>
+              <p className="text-[12.5px] text-[color:var(--muted)] mt-0.5 tabular-nums">
+                {plural(left, "class")} left, finishing between <b className="text-[color:var(--ink)]">{fmtPct(plan.worst)}</b> and <b className="text-[color:var(--ink)]">{fmtPct(plan.best)}</b>
+              </p>
+              <Outlook plan={plan} now={now} t={t} />
+            </div>
+          )}
+        </div>
+
+        {/* ---------------- simulator ---------------- */}
+        {showSim && (
+          <div className="@container min-w-0 rounded-xl border border-[color:var(--line)] p-3 sm:p-4">
+            <p className="text-[14px] font-semibold text-[color:var(--ink)] mb-2">Try a scenario</p>
+
+            {/* Scenario switch: full width, two equal segments */}
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-[color:var(--inset)] border border-[color:var(--line)]" role="group" aria-label="Scenario type">
+              {[
+                { k: "skip", l: "If I skip", icon: TrendingDown },
+                { k: "attend", l: "If I attend", icon: TrendingUp },
+              ].map(({ k, l, icon: Icon }) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={mode === k}
+                  onClick={() => setMode(k)}
+                  className={cx(
+                    "h-10 @lg:h-9 px-3 rounded-full text-[13.5px] font-medium inline-flex items-center justify-center gap-2 transition-colors motion-reduce:transition-none active:scale-[0.98]",
+                    FOCUS,
+                    mode === k ? "bg-[color:var(--accent)] text-white" : "text-[color:var(--body)] hover:bg-[color:var(--surface)]"
+                  )}
+                >
+                  <Icon className="w-4 h-4" aria-hidden="true" />
+                  {l}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="flex w-full @sm:w-auto items-center justify-between gap-1 rounded-full bg-[color:var(--surface)] border border-[color:var(--line)] p-0.5 shrink-0">
+                <button type="button" aria-label="One less" onClick={() => setCountSafe(count - 1)} disabled={count <= 1} className={stepBtn}>
+                  <Minus className="w-4 h-4" />
+                </button>
+                <span className="min-w-[88px] text-center text-[14px] font-semibold text-[color:var(--ink)] tabular-nums" aria-live="polite">{plural(count, "class")}</span>
+                <button type="button" aria-label="One more" onClick={() => setCountSafe(count + 1)} disabled={count >= cap} className={stepBtn}>
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+              <input
+                type="range"
+                min="1"
+                max={cap}
+                value={count}
+                disabled={cap === 1}
+                onChange={(e) => setCountSafe(Number(e.target.value))}
+                aria-label="Number of classes"
+                className="h-8 flex-1 min-w-[140px] accent-[color:var(--accent-soft)]"
+              />
+            </div>
+            {known && left > MAX && (
+              <p className="text-[12px] text-[color:var(--muted)] mt-1">Scenarios go up to {MAX} classes. The semester outlook covers the rest.</p>
             )}
-          </div>
 
-          {/* quick glance strip */}
-          <p className="text-[14px] font-semibold text-[color:var(--ink)] mt-6 mb-2">{mode === "skip" ? "What each extra skip costs" : "How fast attending helps"}</p>
-          <div className="grid grid-cols-5 @2xl:grid-cols-10 gap-2">
-            {strip.map(({ k, p, s }) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setCountSafe(k)}
-                className={cx(
-                  "rounded-xl border px-1 py-2 text-center min-w-0 transition-colors motion-reduce:transition-none",
-                  FOCUS,
-                  toneBox[STATUS_META[s].tone],
-                  k === count ? "ring-2 ring-[color:var(--ring)]" : "hover:brightness-95"
+            <div className="mt-3 rounded-xl bg-[color:var(--inset)] p-3.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <div>
+                  <p className="text-[12px] text-[color:var(--muted)]">Before</p>
+                  <p className="text-[24px] font-semibold text-[color:var(--ink)] leading-tight tabular-nums">{fmtPct(now)}</p>
+                </div>
+                <ArrowRight className="w-5 h-5 text-[color:var(--faint)] shrink-0" aria-hidden="true" />
+                <div>
+                  <p className="text-[12px] text-[color:var(--muted)]">After</p>
+                  <p className={cx("text-[24px] font-semibold leading-tight tabular-nums", toneText[afterTone])}>{fmtPct(after)}</p>
+                </div>
+                {delta != null && (
+                  <span className="ml-auto">
+                    <Badge tone={delta < 0 ? "red" : delta > 0 ? "green" : "neutral"}>
+                      <span className="tabular-nums">
+                        {delta > 0 ? "+" : ""}
+                        {round1(delta)} pts
+                      </span>
+                    </Badge>
+                  </span>
                 )}
-                aria-label={`${plural(k, "class")}: ${fmtPct(p)}`}
-                aria-pressed={k === count}
-              >
-                <span className="block text-[11px] opacity-75 tabular-nums">{k}</span>
-                <span className="block text-[13px] font-semibold tabular-nums">{p == null ? "-" : `${Math.round(p)}%`}</span>
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2.5 text-[12px] text-[color:var(--muted)]">
-            <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-[color:var(--ok-solid)] mr-1.5" />At or above target</span>
-            <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-[color:var(--warn-solid)] mr-1.5" />Within 3 points of it</span>
-            <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-[color:var(--bad-solid)] mr-1.5" />Below target</span>
-          </div>
-        </>
-      )}
+              </div>
 
-      <details className="mt-6 group">
+              <div className="mt-3">
+                <ProgressBar value={after || 0} target={t} />
+                <p className="text-[11.5px] text-[color:var(--muted)] mt-1">The dark tick marks your {t}% target.</p>
+              </div>
+
+              <p className="text-[13.5px] text-[color:var(--ink)] mt-3 leading-relaxed tabular-nums">
+                {mode === "skip" ? (
+                  <>If you skip the next {plural(count, "class")}, you will have attended <b>{a}</b> of <b>{h + count}</b> = <b>{fmtPct(after)}</b>. </>
+                ) : (
+                  <>If you attend the next {plural(count, "class")}, you will have attended <b>{a + count}</b> of <b>{h + count}</b> = <b>{fmtPct(after)}</b>. </>
+                )}
+                {after >= t ? `That is ${round1(after - t)} points above your target.` : `That is ${round1(t - after)} points below your target.`}
+              </p>
+
+              {planAfter && (
+                <p className="text-[12.5px] text-[color:var(--body)] mt-1.5 leading-relaxed">
+                  {left - count === 0
+                    ? "That would use up every remaining class."
+                    : planAfter.canReach
+                    ? `After that, ${plural(left - count, "class")} would be left. You would need to attend ${planAfter.mustAttend} of them and could skip ${planAfter.canSkip}.`
+                    : `After that, even attending all ${plural(left - count, "remaining class")} would leave you at ${fmtPct(planAfter.best)}, below ${t}%.`}
+                </p>
+              )}
+            </div>
+
+            {/* quick glance strip */}
+            <p className="text-[13.5px] font-semibold text-[color:var(--ink)] mt-4 mb-2">{mode === "skip" ? "What each extra skip costs" : "How fast attending helps"}</p>
+            <div className="grid grid-cols-5 @lg:grid-cols-10 gap-1.5">
+              {strip.map(({ k, p, s }) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setCountSafe(k)}
+                  className={cx(
+                    "rounded-lg border px-0.5 py-1.5 text-center min-w-0 transition-colors motion-reduce:transition-none",
+                    FOCUS,
+                    toneBox[STATUS_META[s].tone],
+                    k === count ? "ring-2 ring-[color:var(--ring)]" : "hover:brightness-95"
+                  )}
+                  aria-label={`${plural(k, "class")}: ${fmtPct(p)}`}
+                  aria-pressed={k === count}
+                >
+                  <span className="block text-[11px] opacity-75 tabular-nums">{k}</span>
+                  <span className="block text-[12.5px] font-semibold tabular-nums">{p == null ? "-" : `${Math.round(p)}%`}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-[11.5px] text-[color:var(--muted)]">
+              <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-[color:var(--ok-solid)] mr-1.5" />At or above target</span>
+              <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-[color:var(--warn-solid)] mr-1.5" />Within 3 points of it</span>
+              <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-[color:var(--bad-solid)] mr-1.5" />Below target</span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <details className="mt-3 group">
         <summary className={cx("cursor-pointer min-h-11 text-[13px] font-medium text-[color:var(--accent-soft)] inline-flex items-center gap-1.5 select-none rounded-lg", FOCUS)}>
           <Info className="w-4 h-4" aria-hidden="true" />How is this calculated?
         </summary>

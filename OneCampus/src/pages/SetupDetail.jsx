@@ -262,7 +262,14 @@ const SectionTabs = ({ value, onChange }) => {
             style={[styles.tab, on && (dark ? tinted(colors.accent, true) : { backgroundColor: colors.accent })]}
           >
             <Icon size={16} color={fg} />
-            <Text numberOfLines={1} style={[styles.tabText, { color: fg, fontWeight: on ? '700' : '600' }]}>{label}</Text>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              style={[styles.tabText, { color: fg, fontWeight: on ? '700' : '600' }]}
+            >
+              {label}
+            </Text>
           </Pressable>
         );
       })}

@@ -145,7 +145,7 @@ const AttentionTab = ({ subjects = [], target, defaultOpen = false }) => {
                   </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <View style={{ paddingHorizontal: 7, minHeight: 18, borderRadius: 9, justifyContent: 'center', backgroundColor: t.bg }}>
-                      <Text style={{ fontSize: 9.5, fontWeight: '800', letterSpacing: 0.5, color: t.fg }}>
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', letterSpacing: 0.5, color: t.fg }}>
                         {s.level === 'critical' ? 'CRITICAL' : s.level === 'risk' ? 'AT RISK' : 'ON TRACK'}
                       </Text>
                     </View>

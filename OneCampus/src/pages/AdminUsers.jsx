@@ -572,7 +572,7 @@ const styles = StyleSheet.create({
   statRow: { flexDirection: 'row', gap: 5 },
   stat: { flex: 1, borderRadius: 14, paddingVertical: 5, alignItems: 'center' },
   statValue: { fontSize: 15, fontWeight: '800' },
-  statLabel: { fontSize: 10, fontWeight: '600' },
+  statLabel: { fontSize: 10.5, fontWeight: '600' },
   filters: { borderTopWidth: HAIR, paddingTop: 8, gap: 6 },
   chips: { gap: 6 },
   chip: { height: 28, paddingHorizontal: 11, borderRadius: 999, flexDirection: 'row', alignItems: 'center', gap: 4 },

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import {
   CalendarDays,
   CalendarPlus,
@@ -591,6 +591,7 @@ const WeekList = ({ days, now, onPick, onOpenDay }) => {
 /* ═════════ Weekly grid: the whole week on one screen ═════════ */
 const WeeklyGrid = ({ days, now, onPick }) => {
   const { colors, dark } = useThemeTokens();
+  const { width } = useWindowDimensions();
   const [focus, setFocus] = useState(null);
 
   const slots = [...new Set(days.flatMap((d) => d.classes.map((c) => c.plannedStartTime)))].sort((a, b) => toMin(a) - toMin(b));
@@ -615,63 +616,72 @@ const WeeklyGrid = ({ days, now, onPick }) => {
         </Text>
       </View>
 
-      <View style={styles.gridRow}>
-        <View style={styles.gridTime} />
-        {days.map((d) => (
-          <View
-            key={d.date}
-            style={[
-              styles.gridHead,
-              d.isToday ? { backgroundColor: dayColor(d.date) } : vivid(dayColor(d.date), dark),
-            ]}
-          >
-            <Text style={[styles.gridHeadText, { color: d.isToday ? '#FFFFFF' : colors.ink }]}>
-              {weekdayShort(d.date)}
-            </Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        bounces={false}
+        contentContainerStyle={days.length > 5 && width < 520 ? { minWidth: 430 } : styles.gridFull}
+      >
+        <View style={styles.gridInner}>
+          <View style={styles.gridRow}>
+            <View style={styles.gridTime} />
+            {days.map((d) => (
+              <View
+                key={d.date}
+                style={[
+                  styles.gridHead,
+                  d.isToday ? { backgroundColor: dayColor(d.date) } : vivid(dayColor(d.date), dark),
+                ]}
+              >
+                <Text style={[styles.gridHeadText, { color: d.isToday ? '#FFFFFF' : colors.ink }]}>
+                  {weekdayShort(d.date)}
+                </Text>
+              </View>
+            ))}
           </View>
-        ))}
-      </View>
 
-      {slots.map((slot) => (
-        <View key={slot} style={[styles.gridRow, styles.gridSlot, { borderTopColor: dark ? LINE : colors.line }]}>
-          <View style={styles.gridTime}>
-            <Text style={[styles.gridTimeText, { color: colors.accent }]}>{slot}</Text>
-          </View>
-          {days.map((d) => (
-            <View
-              key={d.date}
-              style={[styles.gridCol, d.isToday && { backgroundColor: dark ? FILL : alpha(colors.accent, 0.06, colors.inset) }]}
-            >
-              {d.classes
-                .filter((c) => c.plannedStartTime === slot)
-                .map((c) => {
-                  const live = d.isToday && !isCancelled(c) && toMin(c.plannedStartTime) <= now && now < toMin(c.plannedEndTime);
-                  return (
-                    <Pressable
-                      key={c.id}
-                      onPress={() => onPick(c, d)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${subjectKey(c)}, ${weekdayShort(d.date)} ${c.plannedStartTime} to ${c.plannedEndTime}`}
-                      style={({ pressed }) => [
-                        styles.gridCell,
-                        vivid(colorOf(c), dark, pressed),
-                        { borderTopWidth: 3, borderTopColor: colorOf(c) },
-                        live && { borderWidth: 1.5, borderColor: colorOf(c), borderTopColor: colorOf(c) },
-                        active && active !== subjectKey(c) && { opacity: 0.25 },
-                      ]}
-                    >
-                      <Text numberOfLines={1} style={[styles.gridName, { color: colors.ink }]}>{shortName(c)}</Text>
-                      {c.room ? <Text numberOfLines={1} style={[styles.gridMeta, { color: colors.body }]}>{c.room}</Text> : null}
-                      <Text numberOfLines={1} style={[styles.gridMeta, { color: colors.muted }]}>
-                        {duration(c.plannedStartTime, c.plannedEndTime)}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+          {slots.map((slot) => (
+            <View key={slot} style={[styles.gridRow, styles.gridSlot, { borderTopColor: dark ? LINE : colors.line }]}>
+              <View style={styles.gridTime}>
+                <Text style={[styles.gridTimeText, { color: colors.accent }]}>{slot}</Text>
+              </View>
+              {days.map((d) => (
+                <View
+                  key={d.date}
+                  style={[styles.gridCol, d.isToday && { backgroundColor: dark ? FILL : alpha(colors.accent, 0.06, colors.inset) }]}
+                >
+                  {d.classes
+                    .filter((c) => c.plannedStartTime === slot)
+                    .map((c) => {
+                      const live = d.isToday && !isCancelled(c) && toMin(c.plannedStartTime) <= now && now < toMin(c.plannedEndTime);
+                      return (
+                        <Pressable
+                          key={c.id}
+                          onPress={() => onPick(c, d)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${subjectKey(c)}, ${weekdayShort(d.date)} ${c.plannedStartTime} to ${c.plannedEndTime}`}
+                          style={({ pressed }) => [
+                            styles.gridCell,
+                            vivid(colorOf(c), dark, pressed),
+                            { borderTopWidth: 3, borderTopColor: colorOf(c) },
+                            live && { borderWidth: 1.5, borderColor: colorOf(c), borderTopColor: colorOf(c) },
+                            active && active !== subjectKey(c) && { opacity: 0.25 },
+                          ]}
+                        >
+                          <Text numberOfLines={1} style={[styles.gridName, { color: colors.ink }]}>{shortName(c)}</Text>
+                          {c.room ? <Text numberOfLines={1} style={[styles.gridMeta, { color: colors.body }]}>{c.room}</Text> : null}
+                          <Text numberOfLines={1} style={[styles.gridMeta, { color: colors.muted }]}>
+                            {duration(c.plannedStartTime, c.plannedEndTime)}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                </View>
+              ))}
             </View>
           ))}
         </View>
-      ))}
+      </ScrollView>
 
       <Text style={[styles.eyebrow, styles.keyLabel, { color: colors.muted }]}>TAP A SUBJECT TO HIGHLIGHT IT</Text>
       <View style={styles.keyRow}>
@@ -1175,21 +1185,23 @@ const styles = StyleSheet.create({
   weekBar: { width: 3, alignSelf: 'stretch', borderRadius: 999 },
   weekSubj: { fontSize: 13.5, fontWeight: '600' },
   weekMeta: { fontSize: 11 },
-  weekTag: { fontSize: 9.5, fontWeight: '800', letterSpacing: 0.4 },
+  weekTag: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.4 },
   weekEmptyDay: { fontSize: 12.5, paddingVertical: 8, paddingHorizontal: 8 },
 
   /* weekly grid */
+  gridFull: { width: '100%' },
+  gridInner: { width: '100%' },
   gridTitleRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingHorizontal: 4, marginBottom: 8 },
   gridRow: { flexDirection: 'row', gap: 3 },
   gridSlot: { borderTopWidth: HAIR, paddingVertical: 3 },
-  gridTime: { width: 36 },
+  gridTime: { width: 40 },
   gridTimeText: { fontSize: 11, fontWeight: '700', marginTop: 4 },
   gridHead: { flex: 1, alignItems: 'center', borderRadius: 8, paddingVertical: 4, marginBottom: 4 },
   gridHeadText: { fontSize: 11, fontWeight: '800' },
   gridCol: { flex: 1, minWidth: 0, gap: 3, borderRadius: 8 },
   gridCell: { flexGrow: 1, minHeight: 52, borderRadius: 8, paddingHorizontal: 3, paddingVertical: 4, alignItems: 'center', justifyContent: 'center' },
   gridName: { fontSize: 11.5, fontWeight: '800' },
-  gridMeta: { fontSize: 9.5 },
+  gridMeta: { fontSize: 10.5 },
   keyLabel: { marginTop: 10, marginBottom: 6, paddingHorizontal: 4 },
   keyRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   keyChip: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 9, minHeight: 28 },

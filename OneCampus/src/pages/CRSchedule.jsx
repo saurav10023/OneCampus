@@ -356,7 +356,7 @@ const st = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 7 },
   tile: { width: '49%', minHeight: 46, borderRadius: 14, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 7 },
   tileIcon: { width: 28, height: 28, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  tag: { fontSize: 9.5, fontWeight: '800' },
+  tag: { fontSize: 10.5, fontWeight: '800' },
   groups: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
   tabs: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 14 },
   tab: { flex: 1, height: 36, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },

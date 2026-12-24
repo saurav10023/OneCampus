@@ -1,5 +1,5 @@
 import API from "./axios";
-import { dedupeInflight, getCached, hydrateCached, invalidateCachePrefix, setCached } from "../lib/appCache";
+import { dedupeInflight, getCached, getFreshCached, hydrateCached, invalidateCachePrefix, setCached } from "../lib/appCache";
 
 const V1 = "/api/v1";
 const S = (setupId) => `${V1}/setup/${setupId}`;
@@ -55,7 +55,8 @@ export const errDetails = (e, fallback = "Something went wrong") => {
 // Setups  (/setup)
 // ---------------------------------------------------------------------------
 
-export const getCachedActiveSetup = (maxAgeMs = 120000) => getCached("activeSetup", maxAgeMs)?.value || null;
+export const getCachedActiveSetup = (maxAgeMs = 120000, { freshOnly = false } = {}) =>
+  (freshOnly ? getFreshCached("activeSetup", maxAgeMs) : getCached("activeSetup", maxAgeMs)?.value) || null;
 export const hydrateActiveSetup = async () => (await hydrateCached("activeSetup")) || null;
 
 export const invalidateSetupData = (id) => {

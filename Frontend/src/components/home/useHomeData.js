@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { homeApi, normOcc, normEvent, normAttendance, msg } from "../../api/home";
 import { occurrencesApi, resolveActiveSetup } from "../../api/endpoints";
-import { getCached, hydrateCached, setCached } from "../../lib/appCache";
+import { getCached, getFreshCached, hydrateCached, setCached } from "../../lib/appCache";
 import { shiftCounts, statusDelta } from "../../lib/attendance";
+import { isVisibleClass, todayInZone } from "../../lib/dates";
 import { toIso, addDays, pad } from "./Shared";
 
 const mergeDays = (...lists) => {
@@ -10,7 +11,12 @@ const mergeDays = (...lists) => {
   lists.forEach((l) => (l || []).forEach((d) => d && d.date && m.set(d.date, d)));
   return [...m.values()].sort((a, b) => a.date.localeCompare(b.date));
 };
-const normDays = (res) => (res?.days || []).map((d) => ({ date: d.date, isToday: d.isToday, classes: (d.classes || []).map(normOcc) }));
+const normDays = (res, setup = null) =>
+  (res?.days || []).map((d) => ({
+    date: d.date,
+    isToday: d.isToday,
+    classes: (d.classes || []).map(normOcc).filter((c) => isVisibleClass(c, setup, d.date)),
+  }));
 
 const DAY_MS = 86400000;
 const WINDOW_DAYS = 14;
@@ -196,8 +202,12 @@ const HOME_VM_KEY = "home:vm";
 const HOME_FOCUS_FRESH_MS = 20000;
 const HOME_STALE_MS = 300000;
 
+const isCurrentDayVm = (vm) =>
+  Boolean(vm?.today?.date && vm.today.date === todayInZone(vm?.setup?.timezone));
+
 export const useLive = (enabled) => {
-  const initialVm = enabled ? getCached(HOME_VM_KEY, HOME_STALE_MS)?.value || null : null;
+  const rawInitial = enabled ? getCached(HOME_VM_KEY, HOME_STALE_MS)?.value || null : null;
+  const initialVm = isCurrentDayVm(rawInitial) ? rawInitial : null;
   const [st, setSt] = useState({
     loading: Boolean(enabled && !initialVm),
     vm: initialVm,
@@ -216,7 +226,7 @@ export const useLive = (enabled) => {
     aliveRef.current = true;
     if (enabled && !vmRef.current) {
       hydrateCached(HOME_VM_KEY).then((entry) => {
-        if (aliveRef.current && entry && !vmRef.current) {
+        if (aliveRef.current && isCurrentDayVm(entry) && !vmRef.current) {
           setSt({
             loading: false,
             vm: entry,
@@ -234,7 +244,8 @@ export const useLive = (enabled) => {
   }, [enabled]);
 
   const load = useCallback(async ({ force = false } = {}) => {
-    if (!force && vmRef.current && getCached(HOME_VM_KEY, HOME_FOCUS_FRESH_MS)) {
+    const freshVm = !force ? getFreshCached(HOME_VM_KEY, HOME_FOCUS_FRESH_MS) : null;
+    if (freshVm && vmRef.current && isCurrentDayVm(freshVm)) {
       return;
     }
     const mine = ++seqRef.current;
@@ -317,7 +328,7 @@ export const useLive = (enabled) => {
         const d = occDate(rawOcc);
         if (!d || d >= liveTodayIso || d < toIso(addDays(new Date(`${liveTodayIso}T00:00:00`), -7))) continue;
         const occ = normOcc(rawOcc);
-        if (occ.status !== "pending" || occ.lock) continue;
+        if (!isVisibleClass(occ, setup, d) || occ.status !== "pending" || occ.lock) continue;
         if (!backlogByDate.has(d)) backlogByDate.set(d, []);
         backlogByDate.get(d).push(occ);
       }
@@ -329,9 +340,13 @@ export const useLive = (enabled) => {
         demo: false,
         target,
         setup,
-        today: t && { ...t, classes: (t.classes || []).map(normOcc), nextClass: t.nextClass ? normOcc(t.nextClass) : null },
-        week: normDays(weekRes),
-        days: normDays(weekRes),
+        today: t && {
+          ...t,
+          classes: (t.classes || []).map(normOcc).filter((c) => isVisibleClass(c, setup, t.date)),
+          nextClass: t.nextClass ? normOcc(t.nextClass) : null,
+        },
+        week: normDays(weekRes, setup),
+        days: normDays(weekRes, setup),
         att: attRes && normAttendance(attRes, target),
         events: (evList || []).map(normEvent),
         backlog,
@@ -359,13 +374,28 @@ export const useLive = (enabled) => {
   }, []);
 
   useEffect(() => {
-    if (enabled) load();
+    if (!enabled) return undefined;
+    load();
+    const onFocus = () => load();
+    const onVis = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [enabled, load]);
 
   const loadDay = useCallback(async (date) => {
     const sid = vmRef.current?.setup?._id;
+    const setup = vmRef.current?.setup;
     if (!sid) throw new Error("No setup");
-    const got = await fetchDay(sid, date);
+    const got = (await fetchDay(sid, date)).map((d) => ({
+      ...d,
+      classes: (d.classes || []).filter((c) => isVisibleClass(c, setup, d.date)),
+    }));
     setSt((p) => (p.vm ? { ...p, vm: { ...p.vm, days: mergeDays(got, p.vm.days) } } : p));
     return got.find((d) => d.date === date);
   }, []);
@@ -373,7 +403,12 @@ export const useLive = (enabled) => {
   const patch = (id, status, c, dAtt = 0, dHeld = 0, dLeft = 0) =>
     setSt((p) => {
       if (!p.vm) return p;
-      const nextClasses = p.vm.today.classes.map((x) => (x.id === id ? { ...x, status } : x));
+      const mapClasses = (list = []) => list.map((x) => (x.id === id ? { ...x, status } : x));
+      const nextClasses = mapClasses(p.vm.today?.classes);
+      const nextDays = (p.vm.days || []).map((d) => ({
+        ...d,
+        classes: mapClasses(d.classes),
+      }));
       let nextAtt = p.vm.att;
       if (nextAtt && (dAtt || dHeld || dLeft) && c) {
         const sid = String(c.subjectId ?? "");
@@ -391,16 +426,29 @@ export const useLive = (enabled) => {
       }
       return {
         ...p,
-        vm: { ...p.vm, today: { ...p.vm.today, classes: nextClasses }, att: nextAtt },
+        vm: {
+          ...p.vm,
+          today: p.vm.today ? { ...p.vm.today, classes: nextClasses } : p.vm.today,
+          days: nextDays,
+          att: nextAtt,
+        },
       };
     });
 
   const mark = async (c, status, override = false) => {
-    const sid = st.vm.setup._id;
+    const curVm = vmRef.current;
+    const sid = curVm?.setup?._id;
+    if (!sid) return;
     const prevStatus = c.status || "pending";
     const clearing = prevStatus === status;
     const nextStatus = clearing ? "pending" : status;
-    const { dAtt, dHeld, dLeft } = statusDelta(prevStatus, nextStatus, c.attendanceUnits || 1);
+    const todayIso = curVm?.today?.date || todayInZone(curVm?.setup?.timezone);
+    const classDate = c.date || todayIso;
+    const rawDelta = statusDelta(prevStatus, nextStatus, c.attendanceUnits || 1);
+    const dAtt = rawDelta.dAtt;
+    const dHeld = rawDelta.dHeld;
+    const dLeft = classDate >= todayIso ? rawDelta.dLeft : 0;
+
     setNote("");
     patch(c.id, nextStatus, c, dAtt, dHeld, dLeft);
     try {
@@ -408,11 +456,14 @@ export const useLive = (enabled) => {
       const [a, w] = await Promise.all([homeApi.attendance(sid), homeApi.week(sid).catch(() => null)]);
       setSt((p) => {
         if (!p.vm) return p;
+        const wDays = w ? normDays(w, p.vm.setup) : null;
+        const refreshedToday = wDays?.find((d) => d.date === p.vm.today?.date);
         const nextVm = {
           ...p.vm,
+          today: refreshedToday ? { ...p.vm.today, classes: refreshedToday.classes } : p.vm.today,
           att: normAttendance(a, p.vm.target),
-          week: w ? normDays(w) : p.vm.week,
-          days: w ? mergeDays(p.vm.days, normDays(w)) : p.vm.days,
+          week: wDays || p.vm.week,
+          days: wDays ? mergeDays(p.vm.days, wDays) : p.vm.days,
         };
         setCached(HOME_VM_KEY, nextVm, { persist: true });
         return { ...p, vm: nextVm };
@@ -441,10 +492,16 @@ export const useLive = (enabled) => {
         if (!p.vm) return p;
         const nextVm = {
           ...p.vm,
-          today: t ? { ...t, classes: (t.classes || []).map(normOcc), nextClass: t.nextClass ? normOcc(t.nextClass) : null } : p.vm.today,
+          today: t
+            ? {
+                ...t,
+                classes: (t.classes || []).map(normOcc).filter((c) => isVisibleClass(c, p.vm.setup, t.date)),
+                nextClass: t.nextClass ? normOcc(t.nextClass) : null,
+              }
+            : p.vm.today,
           att: a ? normAttendance(a, p.vm.target) : p.vm.att,
-          week: w ? normDays(w) : p.vm.week,
-          days: w ? mergeDays(p.vm.days, normDays(w)) : p.vm.days,
+          week: w ? normDays(w, p.vm.setup) : p.vm.week,
+          days: w ? mergeDays(p.vm.days, normDays(w, p.vm.setup)) : p.vm.days,
         };
         setCached(HOME_VM_KEY, nextVm, { persist: true });
         return { ...p, vm: nextVm };

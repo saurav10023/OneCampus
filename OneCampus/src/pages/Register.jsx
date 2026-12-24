@@ -11,6 +11,7 @@ import { AuthHero, AuthInput, AuthTabs, FadeIn, useShake } from '@/components/Au
 import { errMsg } from '@/api/endpoints';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { useScroll } from '@/ScrollToTop';
+import { BRANCHES, SECTIONS } from '@/lib/academic';
 
 /* ---------- Glass theme (same as Login) ---------- */
 
@@ -180,8 +181,6 @@ const strengthOf = (pw) => {
 };
 
 const COLLEGES = ['BIT Mesra, Ranchi'];
-const BRANCHES = ['CSE', 'AIML', 'IT', 'ECE', 'EEE', 'ME', 'CE', 'CHE'];
-const SECTIONS = ['A', 'B', 'C', 'D'];
 
 const STEPS = [
   { label: 'About you', title: 'Create account', sub: 'Start with the basics.' },
@@ -537,8 +536,8 @@ const styles = StyleSheet.create({
 
   sectionLabel: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { minHeight: 34, minWidth: 52, paddingHorizontal: 12, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
-  chipFlex: { flex: 1, minWidth: 0 },
+  chip: { minHeight: 34, minWidth: 48, paddingHorizontal: 12, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  chipFlex: { flexGrow: 1, minWidth: 48 },
   chipText: { fontSize: 12.5, fontWeight: '700' },
 
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16 },

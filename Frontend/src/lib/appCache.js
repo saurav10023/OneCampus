@@ -44,6 +44,11 @@ export const getCached = (key, maxAgeMs = Infinity) => {
   };
 };
 
+export const getFreshCached = (key, maxAgeMs = Infinity) => {
+  const entry = getCached(key, maxAgeMs);
+  return entry && !entry.stale ? entry.value : null;
+};
+
 export const setCached = (key, value, { persist = false } = {}) => {
   const full = scopedKey(key);
   const entry = { v: value, t: Date.now() };

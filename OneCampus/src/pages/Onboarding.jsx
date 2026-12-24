@@ -208,7 +208,7 @@ const st = StyleSheet.create({
   tile: { flex: 1, minWidth: 140, borderRadius: 16, padding: 11, gap: 4 },
   tileIcon: { width: 28, height: 28, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   tileTitle: { fontSize: 13, fontWeight: '700' },
-  tag: { fontSize: 9.5, fontWeight: '800' },
+  tag: { fontSize: 10.5, fontWeight: '800' },
   skip: { alignSelf: 'center', paddingVertical: 4 },
 });
 

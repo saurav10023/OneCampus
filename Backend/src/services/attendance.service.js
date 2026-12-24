@@ -2,7 +2,7 @@ import Subject from '../models/TimeTable/subject.model.js';
 import Occurrence from '../models/Schedule/occurrence.model.js';
 import OccurrenceStatus from '../models/Attendance/occurrenceStatus.model.js';
 import ExtraClassAdjustment from '../models/Attendance/extraClassAdjustment.model.js';
-import { DEFAULT_TARGET_PERCENTAGE } from '../utils/constants.js';
+import { ATTENDANCE_STATUS, DEFAULT_TARGET_PERCENTAGE } from '../utils/constants.js';
 import {
   createBucket,
   tallyClass,
@@ -47,8 +47,13 @@ const getAttendance = async ({ setup, userId, includeArchived = false }) => {
   for (const occurrence of occurrences) {
     const bucket = bucketBySubject.get(String(occurrence.subjectId));
     if (!bucket) continue; // a class whose subject is gone is ignored
+    const outOfRange =
+      (setup.startDate && occurrence.date < setup.startDate) ||
+      (setup.endDate && occurrence.date > setup.endDate);
     tallyClass(bucket, {
-      status: statusByOccurrence.get(String(occurrence._id)) ?? 'pending',
+      status: outOfRange
+        ? ATTENDANCE_STATUS.NOT_COUNTED
+        : (statusByOccurrence.get(String(occurrence._id)) ?? ATTENDANCE_STATUS.PENDING),
       units: occurrence.attendanceUnits ?? 1,
       isUpcoming: occurrence.date.toISOString().slice(0, 10) >= today,
     });

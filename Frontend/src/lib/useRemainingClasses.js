@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { errMsg, occurrencesApi } from "../api/endpoints";
-import { dedupeInflight, getCached, setCached } from "./appCache";
+import { dedupeInflight, getCached, getFreshCached, setCached } from "./appCache";
 
 const DAY = 86400000;
 const REMAINING_TTL_MS = 60000;
@@ -79,7 +79,7 @@ export const useRemainingClasses = (setup, { subjects = null, enabled = true } =
     const info = cacheKeyFor({ _id: setupId, startDate, endDate, timezone });
     if (!info) return undefined;
 
-    const cached = getCached(info.key, REMAINING_TTL_MS)?.value;
+    const cached = getFreshCached(info.key, REMAINING_TTL_MS);
     if (cached) return undefined;
 
     let dead = false;

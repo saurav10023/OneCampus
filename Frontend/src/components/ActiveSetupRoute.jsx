@@ -42,7 +42,7 @@ const ActiveSetupRoute = () => {
   }, []);
 
   const load = useCallback(async ({ force = false } = {}) => {
-    const freshCached = !force ? getCachedActiveSetup(REVALIDATE_MS) : null;
+    const freshCached = !force ? getCachedActiveSetup(REVALIDATE_MS, { freshOnly: true }) : null;
     if (freshCached?.setup && setupRef.current?._id === freshCached.setup._id) {
       return freshCached.setup;
     }

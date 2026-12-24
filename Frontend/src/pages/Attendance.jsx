@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
-import { AlertTriangle, ArrowRight, CalendarClock, CalendarRange, Calculator, CheckCircle2, ChevronDown, RefreshCw, Undo2 } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowRight, CalendarClock, CalendarRange, Calculator, CheckCircle2, ChevronDown, RefreshCw, Undo2 } from "lucide-react";
 import { attendanceApi, extraApi, errMsg, getCachedSetupOverview } from "../api/endpoints";
 import { STATUS_META, overallOf, plural, readRow, rowsOf, semesterPlan, statusOf, toneBox, toneText } from "../lib/attendance";
 import { useRemainingClasses } from "../lib/useRemainingClasses";
-import { Alert, Button, Card, EmptyState, Field, Modal, PageHeader, PageSpinner, ProgressBar, cx } from "../components/Ui";
+import { Alert, Button, Card, EmptyState, Field, Modal, PageSpinner, ProgressBar, cx } from "../components/Ui";
 import Ring from "../components/Ring";
 import AttendancePlanner from "../components/AttendancePlanner";
+import SetupEndedPrompt from "../components/SetupEndedPrompt";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1";
 
@@ -64,7 +65,7 @@ const CSS = `
 `;
 
 const Attendance = () => {
-  const { setup } = useOutletContext();
+  const { setup, reload: reloadSetup } = useOutletContext();
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
 
@@ -158,9 +159,13 @@ const Attendance = () => {
   const toggleAll = () => setOpenIds(allOpen ? new Set() : new Set(visible.map((c) => c.key)));
 
   const calm = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const scrollToPlanner = () => {
+    plannerRef.current?.focus({ preventScroll: true });
+    plannerRef.current?.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" });
+  };
   const planSubject = (id) => {
     setPlannerSubject(id);
-    plannerRef.current?.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" });
+    scrollToPlanner();
   };
 
   // opening the critical section brings it into view
@@ -220,21 +225,34 @@ const Attendance = () => {
   const statsLoading = remaining.status === "loading";
 
   return (
-    <div className="mx-auto max-w-6xl px-3 py-6 min-[380px]:px-3.5 sm:px-6 sm:py-10 xl:max-w-7xl">
+    <div className="mx-auto max-w-6xl px-3 py-3 min-[380px]:px-3.5 sm:px-6 sm:py-5 xl:max-w-7xl">
       <style>{CSS}</style>
 
-      <PageHeader
-        title="Attendance"
-        subtitle={`Target ${target}% - ${setup.name}`}
-        action={
-          <label className={cx("inline-flex min-h-11 items-center gap-2 rounded-lg text-[13px] text-[color:var(--body)]", FOCUS)}>
-            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="h-4 w-4 accent-indigo-600" />
-            Include archived subjects
-          </label>
-        }
-      />
+      {/* ---------------- compact heading ---------------- */}
+      <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[20px] font-semibold leading-tight text-[color:var(--ink)] sm:text-[22px]">Attendance</h1>
+          <p className="truncate text-[12.5px] text-[color:var(--muted)]">Target {target}% - {setup.name}</p>
+        </div>
+        <label className="order-last inline-flex min-h-9 w-full cursor-pointer items-center gap-2 text-[12.5px] text-[color:var(--body)] sm:order-none sm:w-auto">
+          <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="h-4 w-4 accent-indigo-600" />
+          Include archived subjects
+        </label>
+        <Button size="sm" variant="glass" onClick={scrollToPlanner} aria-controls="planner-section" className="min-h-11 shrink-0 sm:min-h-9">
+          <Calculator className="h-4 w-4" aria-hidden="true" />
+          Planner
+          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+        </Button>
+      </header>
 
       <Alert type="error" className="mb-4 sm:mb-5">{error}</Alert>
+
+      <SetupEndedPrompt
+        setup={setup}
+        className="mb-4 sm:mb-5"
+        onArchived={() => reloadSetup?.()}
+        onDeleted={() => reloadSetup?.()}
+      />
 
       {erpResult && (
         <Alert type="success" className="mb-4 flex flex-wrap items-center justify-between gap-3 sm:mb-5">
@@ -309,8 +327,8 @@ const Attendance = () => {
         </Card>
       )}
 
-          {/* ---------------- critical subjects ---------------- */}
-          {showCritical && critical.length > 0 && (
+      {/* ---------------- critical subjects ---------------- */}
+      {showCritical && critical.length > 0 && (
         <section id="critical-section" ref={criticalRef} className="att-in mb-3 scroll-mt-6 sm:mb-4" aria-label="Critical subjects">
           <Card className="p-3.5 min-[380px]:p-4 sm:p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -340,58 +358,58 @@ const Attendance = () => {
         </section>
       )}
 
-          {/* ---------------- mark previous classes on Calendar ---------------- */}
-          <Card className="mb-3 sm:mb-4 p-3.5 min-[380px]:p-4">
-            <button
-              type="button"
-              onClick={() => setShowPastPrompt((v) => !v)}
-              aria-expanded={showPastPrompt}
-              className="flex w-full items-center justify-between gap-3 text-left"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] text-[color:var(--accent-soft)] flex items-center justify-center shrink-0">
-                  <CalendarRange className="w-4 h-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[14px] font-semibold text-[color:var(--ink)]">Missed marking previous classes?</p>
-                  <p className="text-[12.5px] text-[color:var(--muted)] truncate">
-                    Jump to past dates on Calendar to mark or fix earlier lectures.
-                  </p>
-                </div>
-              </div>
-              <ChevronDown className={cx("w-4 h-4 text-[color:var(--muted)] shrink-0 transition-transform duration-200", showPastPrompt && "rotate-180")} />
-            </button>
+      {/* ---------------- mark previous classes on Calendar ---------------- */}
+      <Card className="mb-3 sm:mb-4 p-3.5 min-[380px]:p-4">
+        <button
+          type="button"
+          onClick={() => setShowPastPrompt((v) => !v)}
+          aria-expanded={showPastPrompt}
+          className="flex w-full items-center justify-between gap-3 text-left"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] text-[color:var(--accent-soft)] flex items-center justify-center shrink-0">
+              <CalendarRange className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[14px] font-semibold text-[color:var(--ink)]">Missed marking previous classes?</p>
+              <p className="text-[12.5px] text-[color:var(--muted)] truncate">
+                Jump to past dates on Calendar to mark or fix earlier lectures.
+              </p>
+            </div>
+          </div>
+          <ChevronDown className={cx("w-4 h-4 text-[color:var(--muted)] shrink-0 transition-transform duration-200", showPastPrompt && "rotate-180")} />
+        </button>
 
-            {showPastPrompt && (
-              <div className="mt-3 pt-3 border-t border-[color:var(--line-soft)] space-y-3">
-                {erpSubjects.length > 0 && (
-                  <Alert type="warning">
-                    Note: {erpSubjects.length} subject{erpSubjects.length === 1 ? " uses" : "s use"} college ERP matching adjustments. If you also backfill old dates manually, re-run &quot;Match college ERP&quot; afterwards to stay aligned.
-                  </Alert>
-                )}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[13px] text-[color:var(--body)]">
-                    Every past lecture since the start of your semester can be marked Present, Absent, or Excluded in Calendar.
-                  </p>
-                  <Link
-                    to="/calendar"
-                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[color:var(--accent)] text-white text-[13px] font-semibold"
-                  >
-                    Open Calendar <ArrowRight className="w-4 h-4" />
-                  </Link>
-                </div>
-              </div>
+        {showPastPrompt && (
+          <div className="mt-3 pt-3 border-t border-[color:var(--line-soft)] space-y-3">
+            {erpSubjects.length > 0 && (
+              <Alert type="warning">
+                Note: {erpSubjects.length} subject{erpSubjects.length === 1 ? " uses" : "s use"} college ERP matching adjustments. If you also backfill old dates manually, re-run &quot;Match college ERP&quot; afterwards to stay aligned.
+              </Alert>
             )}
-          </Card>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[13px] text-[color:var(--body)]">
+                Every past lecture since the start of your semester can be marked Present, Absent, or Excluded in Calendar.
+              </p>
+              <Link
+                to="/calendar"
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[color:var(--accent)] text-white text-[13px] font-semibold"
+              >
+                Open Calendar <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+          </div>
+        )}
+      </Card>
 
       {/* ---------------- subjects ---------------- */}
       {rows.length === 0 ? (
         <EmptyState icon={Calculator} title="Nothing to show yet" text="Add subjects and weekly classes, then mark attendance from your dashboard." />
       ) : (
         <>
-          <div className="mb-3 flex flex-wrap items-center gap-2 sm:mb-4">
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
             {rows.length > 1 && (
-              <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter subjects">
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter subjects">
                 {[
                   { k: "all", l: `All (${rows.length})` },
                   ...(critical.length > 0 ? [{ k: "critical", l: `Critical (${critical.length})` }] : []),
@@ -402,7 +420,7 @@ const Attendance = () => {
                     aria-pressed={filter === k}
                     onClick={() => setFilter(k)}
                     className={cx(
-                      "min-h-11 rounded-full border px-4 text-[13px] font-medium tabular-nums transition-colors active:scale-[0.98] motion-reduce:transition-none sm:min-h-9",
+                      "h-9 rounded-full border px-3 text-[12.5px] font-medium tabular-nums transition-colors active:scale-[0.98] motion-reduce:transition-none sm:h-8",
                       FOCUS,
                       filter === k
                         ? "border-[#4F46E5] bg-[#4F46E5] text-white"
@@ -418,7 +436,7 @@ const Attendance = () => {
               <button
                 type="button"
                 onClick={toggleAll}
-                className={cx("ml-auto inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-[13px] font-medium text-[color:var(--body)] hover:text-[color:var(--ink)] sm:min-h-9", FOCUS)}
+                className={cx("ml-auto inline-flex h-9 items-center gap-1 rounded-lg px-2 text-[12.5px] font-medium text-[color:var(--body)] hover:text-[color:var(--ink)] sm:h-8", FOCUS)}
               >
                 {allOpen ? "Collapse all" : "Expand all"}
               </button>
@@ -431,7 +449,7 @@ const Attendance = () => {
               <p className="mt-1 text-[13.5px] text-[color:var(--muted)]">Nothing is below target or out of reach.</p>
             </Card>
           ) : (
-            <div className="grid grid-cols-1 items-start gap-2 sm:gap-3 md:grid-cols-2">
+            <div className="grid grid-cols-1 items-start gap-2 md:grid-cols-2">
               {visible.map(({ key, r, t, status, plan, critical: isCritical }) => {
                 const meta = STATUS_META[status];
                 const info = shortInfo(r, plan);
@@ -445,28 +463,26 @@ const Attendance = () => {
                       onClick={() => toggle(key)}
                       aria-expanded={isOpen}
                       aria-controls={panelId}
-                      className={cx("flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-[color:var(--inset)] motion-reduce:transition-none sm:px-4", FOCUS)}
+                      className={cx("flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-[color:var(--inset)] motion-reduce:transition-none", FOCUS)}
                     >
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2">
-                          {r.color && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.color }} />}
-                          <span className="truncate text-[15px] font-semibold text-[color:var(--ink)]">{r.name}</span>
+                          {r.color && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: r.color }} />}
+                          <span className="truncate text-[14px] font-semibold leading-tight text-[color:var(--ink)]">{r.name}</span>
                         </span>
-                        <span className={cx("mt-0.5 block truncate text-[12.5px]", toneText[info.tone])}>
+                        <span className={cx("block truncate text-[11.5px]", toneText[info.tone])}>
                           {info.text}
                           {r.code ? <span className="text-[color:var(--muted)]"> · {r.code}</span> : null}
                         </span>
                       </span>
-                      <span className="flex shrink-0 flex-col items-end gap-1">
-                        <span className={cx("text-[20px] font-semibold leading-none tabular-nums", toneText[meta.tone])}>{r.pct == null ? "-" : `${r.pct}%`}</span>
-                        {r.held > 0 && <Pill tone={meta.tone} className="h-5 px-2 text-[11px]">{meta.label}</Pill>}
-                      </span>
-                      <ChevronDown className={cx("h-5 w-5 shrink-0 text-[color:var(--muted)] transition-transform motion-reduce:transition-none", isOpen && "rotate-180")} aria-hidden="true" />
+                      {r.held > 0 && <Pill tone={meta.tone} className="hidden h-5 shrink-0 px-2 text-[10.5px] min-[380px]:inline-flex">{meta.label}</Pill>}
+                      <span className={cx("shrink-0 text-[16px] font-semibold tabular-nums", toneText[meta.tone])}>{r.pct == null ? "-" : `${r.pct}%`}</span>
+                      <ChevronDown className={cx("h-4 w-4 shrink-0 text-[color:var(--muted)] transition-transform motion-reduce:transition-none", isOpen && "rotate-180")} aria-hidden="true" />
                     </button>
 
                     {/* thin progress line stays visible when collapsed */}
                     {!isOpen && (
-                      <div className="px-3.5 pb-3 sm:px-4">
+                      <div className="px-3 pb-2">
                         <ProgressBar value={r.pct || 0} target={t} />
                       </div>
                     )}
@@ -518,7 +534,7 @@ const Attendance = () => {
       )}
 
       {/* attendance planner */}
-      <div ref={plannerRef} className="mt-6 scroll-mt-6 sm:mt-8">
+      <div id="planner-section" ref={plannerRef} tabIndex={-1} className="mt-6 scroll-mt-20 focus:outline-none sm:mt-8">
         <AttendancePlanner
           rows={rows}
           overall={overall}

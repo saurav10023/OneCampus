@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Archive, ArrowLeft, BookOpen, CalendarClock, CalendarRange, History, ImagePlus, Layers, Pencil, RefreshCw, Rocket, Undo2 } from "lucide-react";
+import { Archive, ArrowLeft, BookOpen, CalendarClock, CalendarRange, ChevronDown, History, ImagePlus, Layers, Pencil, RefreshCw, Rocket, Undo2, User, Users } from "lucide-react";
 import { officialSchedulesApi, scheduleRolesApi, errMsg, toDateInput } from "../api/endpoints";
 import { useAuth } from "../context/AuthContext";
 import { fromApiGroups, cleanGroups } from "../lib/groups";
@@ -10,21 +10,26 @@ import ActionDialog from "../components/ActionDialog";
 import GroupsEditor from "../components/GroupsEditor";
 import SemesterMeter from "../components/SemesterMeter";
 import ImportFromImages from "../components/ImportFromImages";
+import OfficialScheduleEndedPrompt from "../components/OfficialScheduleEndedPrompt";
 import { BetaBadge, ImportBetaModal } from "../components/ImportBetaWarning";
 import SubjectsPanel from "./cr/SubjectsPanel";
 import OfficialRules from "./cr/OfficialRules";
 import ItemsPanel from "./cr/ItemsPanel";
 import HistoryPanel from "./cr/HistoryPanel";
 
-// `short` is the label on phones and tablets, `label` from lg up.
+// `short` is the label below xl, `label` from xl up. `hint` explains the open section.
 const TABS = [
-  { key: "subjects", label: "Subjects", short: "Subjects", icon: BookOpen },
-  { key: "rules", label: "Weekly and makeup classes", short: "Weekly", icon: CalendarClock },
-  { key: "items", label: "Exams, holidays and cancellations", short: "Calendar", icon: CalendarRange },
-  { key: "history", label: "History", short: "History", icon: History },
+  { key: "subjects", label: "Subjects", short: "Subjects", hint: "Subjects taught in this class.", icon: BookOpen },
+  { key: "rules", label: "Weekly and makeup classes", short: "Weekly", hint: "Weekly timetable and makeup classes.", icon: CalendarClock },
+  { key: "items", label: "Exams, holidays and cancellations", short: "Calendar", hint: "Exams, holidays and cancelled classes.", icon: CalendarRange },
+  { key: "history", label: "History", short: "History", hint: "Changes made to this schedule.", icon: History },
 ];
 const tone = { published: "green", draft: "amber", archived: "neutral" };
 const statusText = { published: "Live", draft: "Draft", archived: "Archived" };
+const statusHint = {
+  published: "Students can join. Saved changes sync to them automatically.",
+  draft: "Students can't see this schedule until you publish it.",
+};
 
 const LIFECYCLE = {
   publish: {
@@ -53,18 +58,18 @@ const PANEL = "oc-card";
 const ACTION = "relative w-full !h-12 flex-col !gap-0.5 !px-1 !text-[11px] leading-tight sm:w-auto sm:!h-10 sm:flex-row sm:!gap-2 sm:!px-3.5 sm:!text-[13px]";
 
 // Inset block: grey, no border.
-const Fact = ({ icon: Icon, label, children }) => (
-  <div className="rounded-xl bg-[color:var(--inset)] px-3.5 py-3 min-w-0">
+const Fact = ({ icon: Icon, label, children, className }) => (
+  <div className={cx("rounded-xl bg-[color:var(--inset)] px-3 py-2.5 min-w-0", className)}>
     <p className="flex items-center gap-1.5 text-[12px] text-[color:var(--muted)]">
-      <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+      <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
       {label}
     </p>
-    <div className="text-[14px] font-semibold text-[color:var(--ink)] mt-1 break-words">{children}</div>
+    <div className="text-[13.5px] sm:text-[14px] font-semibold text-[color:var(--ink)] mt-1 break-words">{children}</div>
   </div>
 );
 
-// Normal in-flow tab bar (not sticky). Equal-width icon tabs on phones, pill row from sm.
-// Long labels only from lg, so four tabs never run out of room. Arrow keys, Home and End move between tabs.
+// Normal in-flow tab bar (not sticky). Four equal tabs, icon over label on phones.
+// Long labels only from xl, so they never run out of room. Arrow keys, Home and End move between tabs.
 const SectionTabs = ({ value, onChange }) => {
   const refs = useRef({});
   const onKeyDown = (e) => {
@@ -85,7 +90,7 @@ const SectionTabs = ({ value, onChange }) => {
       role="tablist"
       aria-label="Schedule sections"
       onKeyDown={onKeyDown}
-      className="grid grid-cols-4 sm:flex gap-1 p-1 mb-3 rounded-2xl sm:rounded-full bg-[color:var(--inset)] border border-[color:var(--line)] sm:w-fit max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line)]"
     >
       {TABS.map(({ key, label, short, icon: Icon }) => {
         const on = value === key;
@@ -102,14 +107,14 @@ const SectionTabs = ({ value, onChange }) => {
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(key)}
             className={cx(
-              "flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 h-12 sm:h-10 min-w-0 px-1 sm:px-4 sm:shrink-0 rounded-xl sm:rounded-full text-[11px] min-[380px]:text-[11.5px] sm:text-[13.5px] font-medium transition-colors motion-reduce:transition-none whitespace-nowrap",
+              "flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 h-12 sm:h-10 min-w-0 px-1 sm:px-3 rounded-xl text-[11px] min-[380px]:text-[11.5px] sm:text-[13.5px] font-medium transition-colors motion-reduce:transition-none whitespace-nowrap",
               FOCUS,
               on ? "bg-[#4F46E5] text-white" : "text-[color:var(--body)] hover:bg-[color:var(--surface)]"
             )}
           >
-            <Icon className="w-[18px] h-[18px] sm:w-4 sm:h-4" aria-hidden="true" />
-            <span className="max-w-full truncate lg:hidden">{short}</span>
-            <span className="hidden lg:inline">{label}</span>
+            <Icon className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
+            <span className="max-w-full truncate xl:hidden">{short}</span>
+            <span className="hidden xl:inline truncate">{label}</span>
           </button>
         );
       })}
@@ -126,6 +131,7 @@ const CRSchedule = () => {
   const [error, setError] = useState("");
   const [tab, setTab] = useState("subjects");
   const [version, setVersion] = useState(0); // bump to refresh History after changes
+  const [showGroups, setShowGroups] = useState(false);
 
   /* ---- import from images ---- */
   const [importBetaOpen, setImportBetaOpen] = useState(false);
@@ -285,6 +291,7 @@ const CRSchedule = () => {
   const lifeCfg = life ? LIFECYCLE[life] : {};
   const groupList = Array.isArray(schedule.groups) ? schedule.groups : [];
   const semesterText = [schedule.semesterLabel, schedule.academicYear].filter(Boolean).join(" · ");
+  const activeTab = TABS.find((x) => x.key === tab) || TABS[0];
 
   return (
     // Extra bottom space below lg keeps the last row clear of the bottom navbar.
@@ -294,36 +301,84 @@ const CRSchedule = () => {
         CR Studio
       </Link>
 
-      <section className={cx(PANEL, "p-3.5 sm:p-4 mb-3")}>
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-2 lg:justify-start">
-              <h1 className="min-w-0 text-[19px] sm:text-[23px] font-semibold tracking-tight leading-snug text-[color:var(--ink)] break-words">
+      <OfficialScheduleEndedPrompt
+        schedule={schedule}
+        className="mb-3"
+        onArchive={() => openLife("archive")}
+        onEdit={openEdit}
+      />
+
+      {/* ---------------- overview ---------------- */}
+      <section className={cx(PANEL, "overflow-hidden mb-4")} aria-labelledby="schedule-title">
+        <div className="p-3.5 sm:p-5">
+          <div className="flex items-start gap-3">
+            <span className="hidden sm:flex w-11 h-11 shrink-0 items-center justify-center rounded-xl bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] text-[color:var(--accent-soft)]" aria-hidden="true">
+              <Layers className="w-5 h-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h1 id="schedule-title" className="text-[20px] sm:text-[23px] font-semibold tracking-tight leading-snug text-[color:var(--ink)] break-words">
                 {[schedule.branch, schedule.section && `Section ${schedule.section}`].filter(Boolean).join(" ") || "Schedule"}
               </h1>
-              <span className="shrink-0 pt-0.5">
-                <Badge tone={tone[schedule.status] || "neutral"}>{statusText[schedule.status] || schedule.status}</Badge>
-              </span>
+              {schedule.college && <p className="text-[12.5px] text-[color:var(--muted)] break-words">{schedule.college}</p>}
             </div>
-
-            {schedule.college && <p className="mt-0.5 text-[12.5px] text-[color:var(--body)] break-words">{schedule.college}</p>}
-            {/* gaps instead of dot separators, so nothing is left dangling when the line wraps */}
-            <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-[color:var(--muted)]">
-              {semesterText && <span>{semesterText}</span>}
-              <span className="tabular-nums">{fmtDate(schedule.semesterStart)} to {fmtDate(schedule.semesterEnd)}</span>
-              {schedule.createdByName && <span>by {schedule.mine ? "you" : schedule.createdByName}</span>}
-            </p>
-            {groupList.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {groupList.map((g, i) => (
-                  <Badge key={g.key || i} tone="brand">{g.label || g.key}</Badge>
-                ))}
-              </div>
-            )}
+            <span className="shrink-0 pt-1">
+              <Badge tone={tone[schedule.status] || "neutral"}>{statusText[schedule.status] || schedule.status}</Badge>
+            </span>
           </div>
 
-          {!archived && (
-            <div className="grid grid-cols-2 min-[420px]:grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2 lg:shrink-0">
+          {/* details on the left, semester progress on the right on wide screens */}
+          <div className="mt-3 grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)] lg:gap-5">
+            <div className="min-w-0 space-y-2">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                <Fact icon={BookOpen} label="Semester">{semesterText || "-"}</Fact>
+                {schedule.createdByName && (
+                  <Fact icon={User} label="Created by">{schedule.mine ? "You" : schedule.createdByName}</Fact>
+                )}
+                <Fact icon={CalendarRange} label="Dates" className="col-span-2 md:col-span-1">
+                  <span className="tabular-nums">{fmtDate(schedule.semesterStart)} to {fmtDate(schedule.semesterEnd)}</span>
+                </Fact>
+              </div>
+
+              {groupList.length > 0 && (
+                <div className="rounded-xl border border-[color:var(--line)]">
+                  <button
+                    type="button"
+                    onClick={() => setShowGroups((v) => !v)}
+                    aria-expanded={showGroups}
+                    aria-controls="schedule-groups"
+                    className={cx("flex w-full min-h-11 items-center gap-2 rounded-xl px-3 text-left transition-colors hover:bg-[color:var(--inset)] motion-reduce:transition-none", FOCUS)}
+                  >
+                    <Users className="w-4 h-4 shrink-0 text-[color:var(--muted)]" aria-hidden="true" />
+                    <span className="shrink-0 text-[13px] font-semibold text-[color:var(--ink)]">Groups ({groupList.length})</span>
+                    <span className="min-w-0 flex-1 truncate text-right text-[12px] text-[color:var(--muted)]">
+                      {!showGroups && groupList.map((g) => g.label || g.key).join(", ")}
+                    </span>
+                    <ChevronDown className={cx("w-4 h-4 shrink-0 text-[color:var(--muted)] transition-transform motion-reduce:transition-none", showGroups && "rotate-180")} aria-hidden="true" />
+                  </button>
+                  <div id="schedule-groups" hidden={!showGroups} className="border-t border-[color:var(--line-soft)] p-3">
+                    <ul className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
+                      {groupList.map((g, i) => (
+                        <li key={g.key || i}>
+                          <Badge tone="brand">{g.label || g.key}</Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <SemesterMeter start={schedule.semesterStart} end={schedule.semesterEnd} className="min-w-0" />
+          </div>
+
+          {archived && <Alert type="warning" className="mt-3">This schedule is archived and read-only.</Alert>}
+        </div>
+
+        {/* action bar: status on the left, buttons on the right on wide screens */}
+        {!archived && (
+          <div className="flex flex-col gap-2.5 border-t border-[color:var(--line-soft)] bg-[color:var(--inset)] px-3.5 py-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+            <p className="text-[12.5px] text-[color:var(--body)]">{statusHint[schedule.status]}</p>
+            <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2 lg:shrink-0">
               {published ? (
                 <Button variant="glass" size="sm" className={ACTION} onClick={() => openLife("unpublish")}>
                   <Undo2 className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -342,7 +397,7 @@ const CRSchedule = () => {
               <Button variant="glass" size="sm" className={ACTION} onClick={() => setImportBetaOpen(true)}>
                 <ImagePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
                 Import
-                <span className="absolute -top-1.5 right-1 sm:static">
+                <span className="absolute -top-1.5 right-0 sm:static">
                   <BetaBadge />
                 </span>
               </Button>
@@ -351,17 +406,17 @@ const CRSchedule = () => {
                 Archive
               </Button>
             </div>
-          )}
-        </div>
-
-        <SemesterMeter start={schedule.semesterStart} end={schedule.semesterEnd} className="mt-3" />
-
-        {archived && <Alert type="warning" className="mt-3">This schedule is archived and read-only.</Alert>}
+          </div>
+        )}
       </section>
 
       <Alert type="error" className="mb-3 sm:mb-4">{error}</Alert>
 
+      {/* ---------------- sections ---------------- */}
       <SectionTabs value={tab} onChange={setTab} />
+      <p className="mt-2 mb-3 px-1 text-[12.5px] text-[color:var(--muted)]">
+        <span className="font-semibold text-[color:var(--ink)]">{activeTab.label}.</span> {activeTab.hint}
+      </p>
 
       <div role="tabpanel" id="schedule-panel" aria-labelledby={`tab-${tab}`} className="min-w-0">
         {/* key={importKey} remounts the panel after an import so it reloads its data */}
@@ -407,7 +462,7 @@ const CRSchedule = () => {
         {/* @container: the grid follows the dialog width, so the read-only tiles and date fields never overlap */}
         <div className="@container space-y-4 min-w-0">
           <Alert type="info">
-            The college, academic year, semester, branch and section decide which CRs and students can see this schedule, so they can't be changed here. You can change the semester dates and groups. If the class details are wrong, archive this schedule and create a new one.
+            The college, academic year, semester, branch and section decide which CRs and students can see this schedule, so they can't be changed here. You can change the semester dates and groups (date changes apply to future joins; already-joined students adjust their own setup dates in Settings). If the class details are wrong, archive this schedule and create a new one.
           </Alert>
 
           <div className="grid grid-cols-1 @sm:grid-cols-2 gap-3 @sm:gap-4 min-w-0">
