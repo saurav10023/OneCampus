@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { CalendarDays, Camera, ChevronDown, GraduationCap, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { changePassword } from "../api/axios";
@@ -33,7 +33,10 @@ const CARD_PAD = "p-3.5 min-[380px]:p-4 sm:p-5";
 
 const Profile = () => {
   const { user, refreshUser, logout } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const fileRef = useRef(null);
+  const pwRef = useRef(null);
+  const dangerRef = useRef(null);
 
   /* ---------------- profile form ---------------- */
   const base = useMemo(() => fromUser(user), [user]);
@@ -131,6 +134,21 @@ const Profile = () => {
   const [pwSaving, setPwSaving] = useState(false);
   const [pwMsg, setPwMsg] = useState({ type: "", text: "" });
   const [dangerOpen, setDangerOpen] = useState(false);
+
+  useEffect(() => {
+    const sec = searchParams.get("section");
+    if (sec !== "password" && sec !== "danger") return undefined;
+    if (sec === "password") setPwOpen(true);
+    if (sec === "danger") setDangerOpen(true);
+    const id = requestAnimationFrame(() => {
+      const target = sec === "password" ? pwRef.current : dangerRef.current;
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    const next = new URLSearchParams(searchParams);
+    next.delete("section");
+    setSearchParams(next, { replace: true });
+    return () => cancelAnimationFrame(id);
+  }, [searchParams, setSearchParams]);
 
   const savePassword = async (e) => {
     e.preventDefault();
@@ -367,6 +385,7 @@ const Profile = () => {
           </Card>
 
           {/* password (collapsible) */}
+          <div ref={pwRef} className="scroll-mt-20">
           <Card className={CARD_PAD}>
             <button
               type="button"
@@ -402,8 +421,10 @@ const Profile = () => {
               </form>
             )}
           </Card>
+          </div>
 
           {/* danger (collapsible) */}
+          <div ref={dangerRef} className="scroll-mt-20">
           <Card className={cx(CARD_PAD, "border-[color:var(--bad-line)]")}>
             <button
               type="button"
@@ -434,6 +455,7 @@ const Profile = () => {
               </div>
             )}
           </Card>
+          </div>
         </div>
       </div>
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { AlertTriangle, ArrowDown, ArrowRight, CalendarClock, CalendarRange, Calculator, CheckCircle2, ChevronDown, RefreshCw, Undo2 } from "lucide-react";
 import { attendanceApi, extraApi, errMsg, getCachedSetupOverview } from "../api/endpoints";
 import { STATUS_META, overallOf, plural, readRow, rowsOf, semesterPlan, statusOf, toneBox, toneText } from "../lib/attendance";
@@ -66,15 +66,16 @@ const CSS = `
 
 const Attendance = () => {
   const { setup, reload: reloadSetup } = useOutletContext();
+  const [searchParams, setSearchParams] = useSearchParams();
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
 
   const [data, setData] = useState(() => getCachedSetupOverview(setupId, false, 180000, { freshOnly: true }));
   const [extras, setExtras] = useState([]);
-  const [showArchived, setShowArchived] = useState(false);
+  const [showArchived, setShowArchived] = useState(() => searchParams.get("archived") === "1");
   const [loading, setLoading] = useState(() => !getCachedSetupOverview(setupId, false, 180000, { freshOnly: true }));
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("all"); // "all" | "critical"
+  const [filter, setFilter] = useState(() => (searchParams.get("filter") === "critical" ? "critical" : "all")); // "all" | "critical"
   const [openIds, setOpenIds] = useState(() => new Set());
   const [showCritical, setShowCritical] = useState(false);
   const [showPastPrompt, setShowPastPrompt] = useState(false);
@@ -118,6 +119,25 @@ const Attendance = () => {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    const wantedFilter = searchParams.get("filter");
+    if (wantedFilter === "critical") setFilter("critical");
+    else if (wantedFilter === "all") setFilter("all");
+    if (searchParams.get("archived") === "1") setShowArchived(true);
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (loading || searchParams.get("focus") !== "planner") return undefined;
+    const id = requestAnimationFrame(() => {
+      plannerRef.current?.focus({ preventScroll: true });
+      plannerRef.current?.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" });
+    });
+    const next = new URLSearchParams(searchParams);
+    next.delete("focus");
+    setSearchParams(next, { replace: true });
+    return () => cancelAnimationFrame(id);
+  }, [loading, searchParams, setSearchParams]);
 
   const rows = useMemo(
     () => rawRows.map((r) => ({ ...r, left: r.left != null ? Number(r.left) : remainingReady ? remaining.bySubject[String(r.id)] || 0 : null })),

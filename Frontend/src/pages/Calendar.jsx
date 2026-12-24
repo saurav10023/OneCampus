@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useLocation, useOutletContext } from "react-router-dom";
+import { useLocation, useOutletContext, useSearchParams } from "react-router-dom";
 import {
   AlertCircle, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight,
   ClipboardList, Clock, GraduationCap, List, Pencil, Plus, RefreshCw, Sparkles,
@@ -89,6 +89,7 @@ const HOURS = Array.from({ length: 12 }, (_, i) => i + 8); // 08:00 -> 19:00
 export default function Calendar() {
   const { setup, reload: reloadSetup } = useOutletContext();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
   const [today, setToday] = useState(() => todayInZone(setup.timezone));
@@ -119,7 +120,10 @@ export default function Calendar() {
     m: Number(initialDate.slice(5, 7)) - 1,
   }));
   const [selected, setSelected] = useState(initialDate);
-  const [view, setView] = useState("month");
+  const [view, setView] = useState(() => {
+    const v = searchParams.get("view");
+    return VIEWS.some((x) => x.key === v) ? v : "month";
+  });
   const [zoom, setZoom] = useState(1);
 
   const [occsByDate, setOccsByDate] = useState({});
@@ -188,6 +192,28 @@ export default function Calendar() {
       setLoading(false);
     }
   }, [cells, setupId, target, setup]);
+
+  useEffect(() => {
+    const wantedView = searchParams.get("view");
+    if (wantedView && VIEWS.some((x) => x.key === wantedView)) {
+      setView(wantedView);
+    }
+    const addType = searchParams.get("add");
+    if (addType && ["holiday", "exam", "quiz", "other"].includes(addType)) {
+      setEventErr("");
+      setEventModal({
+        mode: "new",
+        title: "",
+        type: addType,
+        startDate: today,
+        endDate: today,
+        affectsClasses: addType === "holiday" || addType === "exam",
+      });
+      const next = new URLSearchParams(searchParams);
+      next.delete("add");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, today]);
 
   useEffect(() => {
     loadMonth();

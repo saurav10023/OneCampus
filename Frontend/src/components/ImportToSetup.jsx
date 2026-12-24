@@ -1,6 +1,5 @@
 import { useState } from "react";
-import * as endpoints from "../api/endpoints";
-import { subjectsApi, eventsApi, errMsg, toDateInput } from "../api/endpoints";
+import { subjectsApi, rulesApi, eventsApi, errMsg, toDateInput } from "../api/endpoints";
 import { WEEKDAYS } from "../lib/dates";
 import { Alert } from "./Ui";
 import { FormModal } from "./FormKit";
@@ -11,16 +10,8 @@ import { ocr, parseTimetable, parseHolidays } from "../lib/imageImport";
 const COLORS = ["#6366F1", "#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#EC4899", "#8B5CF6", "#14B8A6"]; // same as SubjectsTab
 const MAX_FILE_MB = 15;
 
-const fileCls =
-  "block mt-1.5 w-full min-w-0 text-[13px] text-[color:var(--body)] " +
-  "file:mr-3 file:h-10 file:px-4 file:rounded-xl file:border file:border-[color:var(--line)] file:bg-[color:var(--surface)] " +
-  "file:text-[13px] file:font-medium file:text-[color:var(--ink)] hover:file:bg-[color:var(--inset)] file:cursor-pointer";
-
-/* ---------- WEEKLY CLASSES: the one place to adapt ----------
-   I have not seen the student-side weekly-class API. This looks for one on api/endpoints
-   (rulesApi, recurringRulesApi or classesApi) and sends the same fields the official rules use.
-   If your API or field names differ, change only this block. */
-const classApi = endpoints.rulesApi || endpoints.recurringRulesApi || endpoints.classesApi || null;
+/* ---------- WEEKLY CLASSES ---------- */
+const classApi = rulesApi;
 const createClass = (setupId, subjectId, c) =>
   classApi.create(setupId, {
     subjectId,

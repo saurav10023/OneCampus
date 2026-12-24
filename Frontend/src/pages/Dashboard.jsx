@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowRight,
@@ -54,6 +54,7 @@ const normalizeDay = (res, setup = null) => ({
 
 export default function Dashboard() {
   const { setup, reload: reloadSetup } = useOutletContext();
+  const [searchParams, setSearchParams] = useSearchParams();
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
 
@@ -85,6 +86,14 @@ export default function Dashboard() {
   const aliveRef = useRef(true);
   const todayDateRef = useRef(today?.date || "");
   todayDateRef.current = today?.date || "";
+
+  useEffect(() => {
+    if (searchParams.get("help") !== "1") return;
+    setHelpOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete("help");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const remaining = useRemainingClasses(setup, {
     subjects: att?.subjects,

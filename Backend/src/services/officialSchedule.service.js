@@ -326,7 +326,10 @@ const listSchedules = async ({ user, query = {} }) => {
   const schedules = await find.lean();
 
   const ids = schedules.map((s) => s._id);
-  const [students, content] = await Promise.all([countStudentsBySchedule(ids), countContentBySchedule(ids)]);
+  const [students, content] = await Promise.all([
+    query.status === SCHEDULE_STATUS.ARCHIVED ? Promise.resolve(new Map()) : countStudentsBySchedule(ids),
+    countContentBySchedule(ids),
+  ]);
 
   return schedules.map((s) => {
     const key = String(s._id);

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { CheckCheck, ChevronDown, Megaphone, RefreshCw, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { Badge, cx } from "../components/Ui";
@@ -91,8 +91,8 @@ const UpdateRow = ({ u, run, busy, setupId, confirm, setConfirm }) => {
 
 const TABS = [["all", "All"], ["pending", "Needs you"], ["archived", "Dismissed"]];
 
-const Inbox = ({ updates, setupId, run, busy }) => {
-  const [tab, setTab] = useState("all");
+const Inbox = ({ updates, setupId, run, busy, wantedTab }) => {
+  const [tab, setTab] = useState(() => (["all", "pending", "archived"].includes(wantedTab) ? wantedTab : "all"));
   const [confirm, setConfirm] = useState(null);
   const counts = useMemo(() => ({
     all: updates.filter((u) => u.status !== "dismissed" && u.status !== "superseded").length,
@@ -137,6 +137,7 @@ const Skeleton = () => (
 
 const Official = () => {
   const { user, loading: authLoading, refreshUser } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const outlet = useOutletContext() || {};
   const reloadRouteSetup = outlet.reload;
   const [st, setSt] = useState({ loading: true, error: "", noSetup: false, setup: null, status: null, joined: false, updates: [], optOuts: [] });
@@ -144,6 +145,19 @@ const Official = () => {
   const [flash, setFlash] = useState(null);
   const [leaving, setLeaving] = useState(false);
   const [hiddenOpen, setHiddenOpen] = useState(false);
+  const hiddenRef = useRef(null);
+
+  useEffect(() => {
+    if (searchParams.get("section") !== "hidden" || !st.joined) return undefined;
+    setHiddenOpen(true);
+    const id = requestAnimationFrame(() => {
+      hiddenRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    const next = new URLSearchParams(searchParams);
+    next.delete("section");
+    setSearchParams(next, { replace: true });
+    return () => cancelAnimationFrame(id);
+  }, [searchParams, setSearchParams, st.joined]);
 
   const load = useCallback(async () => {
     setSt((p) => ({ ...p, loading: !p.setup, error: "" }));
@@ -280,8 +294,10 @@ const Official = () => {
               </Card>
 
               <div className="grid lg:grid-cols-12 gap-2.5 sm:gap-4 items-start">
-                <div className="lg:col-span-8"><Inbox updates={updates} setupId={sid} run={run} busy={busy} /></div>
-                <div className="lg:col-span-4">
+                <div className="lg:col-span-8">
+                  <Inbox key={searchParams.get("tab") || "all"} updates={updates} setupId={sid} run={run} busy={busy} wantedTab={searchParams.get("tab")} />
+                </div>
+                <div ref={hiddenRef} className="lg:col-span-4 scroll-mt-20">
                   <Card className="p-3.5 min-[380px]:p-4 sm:p-5">
                     <button type="button" aria-expanded={hiddenOpen} onClick={() => setHiddenOpen((v) => !v)} className={cx("w-full flex items-center justify-between gap-3 text-left rounded-lg", FOCUS)}>
                       <span className="text-[16px] font-semibold text-[color:var(--ink)]">Hidden by you <span className="text-[color:var(--muted)] font-normal tabular-nums">{optOuts.length}</span></span>

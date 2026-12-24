@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Archive, ArrowRight, CalendarDays, CheckCircle2, ChevronRight, ClipboardCheck, Layers, Link2, Plus } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { setupsApi, errMsg } from "../api/endpoints";
@@ -38,9 +38,18 @@ const Dates = ({ setup }) => (
 
 const Setups = () => {
   const { user, refreshUser } = useAuth();
+  const [searchParams] = useSearchParams();
 
   const [all, setAll] = useState([]);
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState(() => {
+    const f = searchParams.get("filter");
+    return ["all", "active", "archived"].includes(f) ? f : "all";
+  });
+
+  useEffect(() => {
+    const f = searchParams.get("filter");
+    if (["all", "active", "archived"].includes(f)) setFilter(f);
+  }, [searchParams]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState(null);

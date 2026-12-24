@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { AlertTriangle, Archive, ChevronDown, Lock, Pencil, SlidersHorizontal, Trash2 } from "lucide-react";
 import { setupsApi, errMsg, pick, toDateInput } from "../../api/endpoints";
 import { useAuth } from "../../context/AuthContext";
@@ -49,6 +49,7 @@ const SectionTitle = ({ icon: Icon, title, text, tone = "indigo" }) => (
 
 const SettingsTab = ({ setup, onUpdated, readOnly }) => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { refreshUser } = useAuth();
 
   const [saving, setSaving] = useState(false);
@@ -66,6 +67,18 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
 
   const detailsRef = useRef(null);
   const dangerRef = useRef(null);
+
+  useEffect(() => {
+    if (searchParams.get("section") !== "danger") return undefined;
+    setDangerOpen(true);
+    const id = requestAnimationFrame(() => {
+      dangerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    const next = new URLSearchParams(searchParams);
+    next.delete("section");
+    setSearchParams(next, { replace: true });
+    return () => cancelAnimationFrame(id);
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     let alive = true;

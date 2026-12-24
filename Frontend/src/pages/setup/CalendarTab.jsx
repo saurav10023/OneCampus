@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Ban, CalendarRange, Check, ChevronDown, ClipboardCheck, Coffee, GraduationCap, Info, Pencil, Plus, Sparkles, Sun, Trash2 } from "lucide-react";
 import { eventsApi, errMsg, toDateInput } from "../../api/endpoints";
 import { Alert, Badge, Button, Card, EmptyState, Field, Modal, Warnings, cx, fmtDate } from "../../components/Ui";
@@ -150,6 +151,7 @@ const Group = ({ title, count, hint, open, onToggle, children }) => (
 /* ---------- tab ---------- */
 
 const CalendarTab = ({ setupId, readOnly }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [events, setEvents] = useState([]);
   const [filter, setFilter] = useState("");
   const [toggled, setToggled] = useState({}); // group key -> open, once the user has tapped it
@@ -180,6 +182,24 @@ const CalendarTab = ({ setupId, readOnly }) => {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (loading || readOnly) return;
+    if (searchParams.get("action") !== "add") return;
+    const type = searchParams.get("type");
+    const validType = TYPES.some((t) => t.key === type) ? type : "holiday";
+    setEditing("new");
+    setForm({
+      ...blank,
+      type: validType,
+      affectsClasses: validType === "quiz" ? "false" : "",
+    });
+    setFormError("");
+    const next = new URLSearchParams(searchParams);
+    next.delete("action");
+    next.delete("type");
+    setSearchParams(next, { replace: true });
+  }, [loading, readOnly, searchParams, setSearchParams]);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 

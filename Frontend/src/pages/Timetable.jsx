@@ -274,6 +274,11 @@ export default function Timetable() {
   const [params, setParams] = useSearchParams();
 
   const [view, setView] = useState(() => (VIEWS.some((v) => v.key === params.get("view")) ? params.get("view") : "rules"));
+
+  useEffect(() => {
+    const wanted = params.get("view");
+    if (wanted && VIEWS.some((v) => v.key === wanted)) setView(wanted);
+  }, [params]);
   const [anchor, setAnchor] = useState("");
   const [selected, setSelected] = useState("");
   const [days, setDays] = useState([]);

@@ -184,6 +184,15 @@ const SetupDetail = () => {
     }
   };
 
+  const readOnlySetup = setup?.status === "archived";
+  useEffect(() => {
+    if (!setup || readOnlySetup || params.get("action") !== "import") return;
+    setImportBetaOpen(true);
+    const next = new URLSearchParams(params);
+    next.delete("action");
+    setParams(next, { replace: true });
+  }, [setup, readOnlySetup, params, setParams]);
+
   if (loading) {
     return (
       <div className="max-w-5xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 py-3 sm:py-6 space-y-3" aria-busy="true" aria-label="Loading setup">
@@ -336,6 +345,11 @@ const SetupDetail = () => {
               setupId={setupId}
               readOnly={readOnly}
               autoOpenChangeGroups={params.get("changeGroups") === "1"}
+              onAutoOpenHandled={() => {
+                const next = new URLSearchParams(params);
+                next.delete("changeGroups");
+                setParams(next, { replace: true });
+              }}
               onJoined={() => {
                 setImportKey((k) => k + 1);
                 setupsApi.get(setupId).then(setSetup).catch(() => {});

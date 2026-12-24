@@ -1,22 +1,26 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   BookOpen,
-  CalendarClock,
+  ChevronDown,
   ChevronRight,
+  FolderArchive,
   Inbox,
+  Layers,
   Plus,
   RefreshCw,
   Rocket,
   Search,
-  SlidersHorizontal,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Users,
   X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { officialSchedulesApi, scheduleRolesApi, errMsg } from "../api/endpoints";
+import { getCached, setCached } from "../lib/appCache";
+import { prefetchRoute } from "../lib/routeChunks";
 import { cleanGroups } from "../lib/groups";
 import { isScheduleEnded } from "../lib/dates";
 import { Alert, Badge, Button, Card, EmptyState, Field, PageSpinner, cx, fmtDate } from "../components/Ui";
@@ -28,12 +32,14 @@ import SemesterMeter from "../components/SemesterMeter";
 import Choice from "../components/Choice";
 import { BRANCHES, SECTIONS, SEMESTERS, academicYearOptions, pickOption, withCurrent } from "../lib/academic";
 
+const CACHE_KEY = "crStudio:bundle";
+const CACHE_MAX_AGE_MS = 180_000;
+
 const roleTone = { approved: "green", active: "green", pending: "amber", rejected: "red", revoked: "red", withdrawn: "neutral" };
 const statusLabel = { approved: "Approved", active: "Approved", pending: "Awaiting review", rejected: "Rejected", revoked: "Removed", withdrawn: "Withdrawn" };
 const roleName = { cr: "Class Representative", admin: "College Admin" };
 const schedTone = { published: "green", draft: "amber", archived: "neutral" };
 const schedLabel = { published: "Live", draft: "Draft", archived: "Archived" };
-// Thin solid status bar on top of a schedule card (colour always paired with the status badge).
 const schedAccent = {
   published: "bg-emerald-500",
   draft: "bg-amber-500",
@@ -41,10 +47,8 @@ const schedAccent = {
 };
 const isApproved = (r) => r.status === "approved" || r.status === "active";
 
-const idOf = (x) => x?._id || x?.id; // works whether the backend returns `_id` or `id`
+const idOf = (x) => x?._id || x?.id;
 const scopeOf = (r) => [r.college, r.branch, r.section && `Section ${r.section}`].filter(Boolean).join(" · ");
-
-// The requests endpoint may answer with a bare list or wrap it in an object.
 const asList = (data) => (Array.isArray(data) ? data : data?.requests || data?.items || data?.roles || []);
 
 const norm = (v) => String(v || "").trim().toLowerCase();
@@ -52,6 +56,10 @@ const semesterNumberOf = (s) => {
   if (Number.isFinite(s?.semesterNumber)) return s.semesterNumber;
   const m = String(s?.semesterLabel || "").match(/\d+/);
   return m ? Number(m[0]) : null;
+};
+const yearRankOf = (y) => {
+  const m = String(y || "").match(/^(\d{4})/);
+  return m ? Number(m[1]) : 0;
 };
 
 const EXISTING_PREFIX = "existingScheduleId:";
@@ -63,9 +71,9 @@ const STEPS = [
 ];
 
 const STATUS_FILTERS = [
-  { key: "all", label: "All" },
   { key: "published", label: "Live" },
   { key: "draft", label: "Drafts" },
+  { key: "all", label: "Live & Drafts" },
   { key: "archived", label: "Archived" },
 ];
 
@@ -75,6 +83,12 @@ const OWNER_FILTERS = [
   { key: "others", label: "Classmates" },
 ];
 
+const GROUP_MODES = [
+  { key: "semester", label: "Group: Semester" },
+  { key: "branch", label: "Group: Branch" },
+  { key: "none", label: "Flat grid" },
+];
+
 const SORTS = [
   { key: "updated", label: "Recently updated" },
   { key: "semester", label: "Semester, newest first" },
@@ -82,16 +96,14 @@ const SORTS = [
   { key: "name", label: "Branch and section" },
 ];
 
-const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1";
+const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)] focus-visible:ring-offset-1";
 
-// 16px text on phones stops iOS zooming into the field.
 const selectCls =
   "h-10 min-w-0 rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] px-3 text-[16px] sm:text-[13.5px] text-[color:var(--ink)] outline-none transition-colors " +
-  "hover:border-[color:var(--line-strong)] focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/25";
+  "hover:border-[color:var(--line-strong)] focus:border-[color:var(--ring)] focus:ring-2 focus:ring-[color:var(--accent-tint)]";
 
 const PANEL = "p-3 sm:p-4 mb-2.5";
 
-// One figure on a schedule card.
 const Count = ({ value, label }) => (
   <div className="min-w-0 py-1 text-center">
     <dd className="text-[13.5px] font-semibold leading-tight text-[color:var(--ink)] tabular-nums">{value}</dd>
@@ -101,7 +113,6 @@ const Count = ({ value, label }) => (
 
 const blankReq = { college: "", role: "cr", branch: "", section: "", requestNote: "" };
 
-// Removes repeated schedules (same id) while keeping the first one seen.
 const dedupeById = (list) => {
   const seen = new Set();
   return list.filter((s) => {
@@ -112,104 +123,263 @@ const dedupeById = (list) => {
   });
 };
 
+const ScheduleCard = memo(({ s }) => {
+  const sid = idOf(s);
+  const counts = s.counts || {};
+  return (
+    <Card
+      onMouseEnter={() => prefetchRoute(`/cr-studio/${sid}`)}
+      className="group relative h-full overflow-hidden p-3 flex flex-col gap-2 transition-colors hover:border-[color:var(--line-strong)]"
+    >
+      <span aria-hidden="true" className={cx("absolute inset-y-0 left-0 w-[3px]", schedAccent[s.status] || schedAccent.archived)} />
+
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-[14.5px] font-semibold leading-snug text-[color:var(--ink)] break-words">
+            <Link to={`/cr-studio/${sid}`} className={cx("after:absolute after:inset-0 rounded-md", FOCUS)}>
+              {[s.branch, s.section && `Section ${s.section}`].filter(Boolean).join(" ") || "Schedule"}
+            </Link>
+          </h3>
+          <p className="truncate text-[11.5px] text-[color:var(--muted)]">
+            {[s.semesterLabel, s.academicYear, s.college].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+        <Badge tone={schedTone[s.status] || "neutral"}>{schedLabel[s.status] || s.status}</Badge>
+      </div>
+
+      <dl className="grid grid-cols-4 rounded-lg bg-[color:var(--inset)]">
+        <Count value={counts.subjects ?? 0} label="Subjects" />
+        <Count value={counts.rules ?? 0} label="Classes" />
+        <Count value={counts.items ?? 0} label="Calendar" />
+        <div className="min-w-0">
+          <Link
+            to={`/cr-studio/${sid}?tab=students`}
+            aria-label={`View ${s.students ?? 0} joined students`}
+            className={cx(
+              "relative z-10 block py-1 text-center rounded-lg hover:bg-[color:var(--surface)] transition-colors",
+              FOCUS
+            )}
+          >
+            <dd className="text-[13.5px] font-semibold leading-tight text-[color:var(--accent-soft)] tabular-nums">{s.students ?? 0}</dd>
+            <dt className="truncate text-[10.5px] leading-tight text-[color:var(--accent-soft)]/85">Students</dt>
+          </Link>
+        </div>
+      </dl>
+
+      <SemesterMeter start={s.semesterStart} end={s.semesterEnd} />
+
+      <div className="mt-auto flex items-center justify-between gap-2 text-[11.5px] text-[color:var(--muted)]">
+        <div className="min-w-0">
+          <p className="truncate tabular-nums">{fmtDate(s.semesterStart)} to {fmtDate(s.semesterEnd)}</p>
+          <p className="truncate">{s.mine ? "Created by you" : `By ${s.createdByName || "a classmate CR"}`}</p>
+        </div>
+        <span className="flex shrink-0 items-center text-[12px] font-semibold text-[color:var(--accent-soft)]">
+          Open<ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+        </span>
+      </div>
+    </Card>
+  );
+});
+
 const CRStudio = () => {
   const { user } = useAuth();
-  const [roles, setRoles] = useState([]);
-  const [schedules, setSchedules] = useState([]); // live + draft + archived, every creator
-  const [requests, setRequests] = useState([]);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const initialCache = useMemo(() => getCached(CACHE_KEY, CACHE_MAX_AGE_MS)?.value || null, []);
+
+  const [roles, setRoles] = useState(() => initialCache?.roles || []);
+  const [activeSchedules, setActiveSchedules] = useState(() => initialCache?.activeSchedules || []);
+  const [archivedSchedules, setArchivedSchedules] = useState([]);
+  const [archivedLoaded, setArchivedLoaded] = useState(false);
+  const [archivedLoading, setArchivedLoading] = useState(false);
+  const [requests, setRequests] = useState(() => initialCache?.requests || []);
   const [reqLoadError, setReqLoadError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  /* ---- list filters ---- */
+  /* ---- list filters & grouping ---- */
   const [q, setQ] = useState("");
-  const [statusFilter, setStatusFilter] = useState("published"); // opens on Live
+  const deferredQ = useDeferredValue(q);
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const s = searchParams.get("status");
+    return STATUS_FILTERS.some((f) => f.key === s) ? s : "published";
+  });
   const [ownerFilter, setOwnerFilter] = useState("all");
+  const [branchFilter, setBranchFilter] = useState("all");
   const [semFilter, setSemFilter] = useState("all");
   const [sort, setSort] = useState("updated");
-  const [showFilters, setShowFilters] = useState(false); // phones only; always visible from sm
+  const [groupBy, setGroupBy] = useState("semester");
+  const [collapsedGroups, setCollapsedGroups] = useState({});
+  const [showFilters, setShowFilters] = useState(false);
 
-  const approvedRoles = roles.filter(isApproved);
-  // A college admin is either approved through a schedule role, or has the account-level admin role.
+  const reqSeqRef = useRef(0);
+  const archivedSeqRef = useRef(0);
+
+  const approvedRoles = useMemo(() => roles.filter(isApproved), [roles]);
   const isAdmin = approvedRoles.some((r) => r.role === "admin") || user?.role === "admin";
   const hasAccountCr = user?.role === "cr" && Boolean(user?.branch && user?.section);
   const canManage = approvedRoles.length > 0 || isAdmin || hasAccountCr;
   const hasPending = roles.some((r) => r.status === "pending");
 
-  const load = useCallback(async () => {
-    setError("");
+  const loadArchived = useCallback(async () => {
+    const seq = ++archivedSeqRef.current;
+    setArchivedLoading(true);
     try {
-      const r = await scheduleRolesApi.mine();
-      setRoles(r);
-      const ok = r.filter(isApproved);
-      const admin = ok.some((x) => x.role === "admin") || user?.role === "admin";
-      const crAccount = user?.role === "cr" && Boolean(user?.branch && user?.section);
-
-      if (ok.length || admin || crAccount) {
-        // The backend hides archived schedules unless asked, so fetch them separately.
-        // The list holds every schedule of the CR's class or all schedules for an admin, whoever created it.
-        // allSettled: one failing request must not hide the other, and must never look like "no schedules".
-        const [activeRes, archivedRes] = await Promise.allSettled([
-          officialSchedulesApi.list(),
-          officialSchedulesApi.list({ status: "archived" }),
-        ]);
-
-        if (activeRes.status === "rejected") {
-          console.error(
-            "Schedule list failed:",
-            activeRes.reason?.response?.status,
-            activeRes.reason?.response?.data || activeRes.reason
-          );
-          setSchedules([]);
-          setError(errMsg(activeRes.reason, "We couldn't load your schedules. Please refresh and try again."));
-        } else {
-          let archived = [];
-          if (archivedRes.status === "fulfilled") {
-            archived = archivedRes.value;
-          } else {
-            console.error(
-              "Archived schedule list failed:",
-              archivedRes.reason?.response?.status,
-              archivedRes.reason?.response?.data || archivedRes.reason
-            );
-            setError("Archived schedules couldn't be loaded. Your live and draft schedules are shown.");
-          }
-          setSchedules(dedupeById([...activeRes.value, ...archived]));
-        }
-      } else {
-        setSchedules([]);
-      }
-
-      // Admins load the waiting requests. This does not depend on the admin also being a CR,
-      // and a failure is shown instead of looking like an empty list.
-      if (admin) {
-        try {
-          setRequests(asList(await scheduleRolesApi.requests({ status: "pending" })));
-          setReqLoadError("");
-        } catch (e) {
-          console.error("Role requests failed:", e?.response?.status, e?.response?.data || e);
-          setRequests([]);
-          setReqLoadError(errMsg(e, "Could not load role requests."));
-        }
-      } else {
-        setRequests([]);
-        setReqLoadError("");
-      }
+      const list = await officialSchedulesApi.list({ status: "archived" });
+      if (seq !== archivedSeqRef.current) return;
+      setArchivedSchedules(dedupeById(list));
+      setArchivedLoaded(true);
     } catch (e) {
-      setError(errMsg(e, "We couldn't load your roles. Please refresh and try again."));
+      if (seq !== archivedSeqRef.current) return;
+      setError(errMsg(e, "Archived schedules couldn't be loaded."));
     } finally {
-      setLoading(false);
+      if (seq === archivedSeqRef.current) setArchivedLoading(false);
     }
+  }, []);
+
+  const load = useCallback(
+    async ({ includeArchived = false } = {}) => {
+      const seq = ++reqSeqRef.current;
+      setError("");
+
+      const accountAdmin = user?.role === "admin";
+      const accountCr = user?.role === "cr" && Boolean(user?.branch && user?.section);
+
+      try {
+        let nextRoles = [];
+        let nextActive = [];
+        let nextRequests = [];
+        let nextReqErr = "";
+
+        if (accountAdmin || accountCr) {
+          // Parallelize everything on the first round-trip when user already holds account-level role
+          const [rolesRes, activeRes, reqsRes] = await Promise.allSettled([
+            scheduleRolesApi.mine(),
+            officialSchedulesApi.list(),
+            accountAdmin ? scheduleRolesApi.requests({ status: "pending" }) : Promise.resolve([]),
+          ]);
+          if (seq !== reqSeqRef.current) return;
+
+          if (rolesRes.status === "fulfilled") nextRoles = rolesRes.value;
+          else throw rolesRes.reason;
+
+          if (activeRes.status === "fulfilled") {
+            nextActive = dedupeById(activeRes.value);
+          } else {
+            setError(errMsg(activeRes.reason, "We couldn't load your schedules. Please refresh and try again."));
+          }
+
+          if (accountAdmin) {
+            if (reqsRes.status === "fulfilled") nextRequests = asList(reqsRes.value);
+            else nextReqErr = errMsg(reqsRes.reason, "Could not load role requests.");
+          }
+        } else {
+          // Regular student account: check ScheduleRole first to avoid unnecessary 403 calls
+          nextRoles = await scheduleRolesApi.mine();
+          if (seq !== reqSeqRef.current) return;
+
+          const ok = nextRoles.filter(isApproved);
+          const roleAdmin = ok.some((x) => x.role === "admin");
+          if (ok.length > 0) {
+            const [activeRes, reqsRes] = await Promise.allSettled([
+              officialSchedulesApi.list(),
+              roleAdmin ? scheduleRolesApi.requests({ status: "pending" }) : Promise.resolve([]),
+            ]);
+            if (seq !== reqSeqRef.current) return;
+
+            if (activeRes.status === "fulfilled") {
+              nextActive = dedupeById(activeRes.value);
+            } else {
+              setError(errMsg(activeRes.reason, "We couldn't load your schedules. Please refresh and try again."));
+            }
+
+            if (roleAdmin) {
+              if (reqsRes.status === "fulfilled") nextRequests = asList(reqsRes.value);
+              else nextReqErr = errMsg(reqsRes.reason, "Could not load role requests.");
+            }
+          }
+        }
+
+        setRoles(nextRoles);
+        setActiveSchedules(nextActive);
+        setRequests(nextRequests);
+        setReqLoadError(nextReqErr);
+        setCached(CACHE_KEY, { roles: nextRoles, activeSchedules: nextActive, requests: nextRequests });
+
+        if (includeArchived) {
+          await loadArchived();
+        }
+      } catch (e) {
+        if (seq !== reqSeqRef.current) return;
+        setError(errMsg(e, "We couldn't load your roles. Please refresh and try again."));
+      } finally {
+        if (seq === reqSeqRef.current) setLoading(false);
+      }
+    },
+    [user?.branch, user?.role, user?.section, loadArchived]
+  );
+
+  useEffect(() => {
+    load({ includeArchived: statusFilter === "archived" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.branch, user?.role, user?.section]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    if (statusFilter === "archived" && canManage && !archivedLoaded && !archivedLoading) {
+      loadArchived();
+    }
+  }, [statusFilter, canManage, archivedLoaded, archivedLoading, loadArchived]);
+
+  useEffect(() => {
+    const s = searchParams.get("status");
+    if (s && STATUS_FILTERS.some((f) => f.key === s)) {
+      setStatusFilter(s);
+    }
+    if (loading) return;
+    const action = searchParams.get("action");
+    if (action === "new" && canManage) {
+      const base = approvedRoles.find((r) => r.role === "cr") || approvedRoles[0] || {};
+      const f = {
+        college: base.college || user?.college || "",
+        academicYear: "",
+        semesterLabel: "",
+        branch: pickOption(BRANCHES, base.branch || user?.branch),
+        section: pickOption(SECTIONS, base.section || user?.section),
+        semesterStart: "",
+        semesterEnd: "",
+      };
+      setForm(f);
+      setGroups([]);
+      setNewInitial(JSON.stringify({ f, g: [] }));
+      setErrors({});
+      setFormError("");
+      setExistingId("");
+      setNewOpen(true);
+    } else if (action === "request" && !hasPending) {
+      const f = {
+        college: user?.college || "",
+        role: "cr",
+        branch: pickOption(BRANCHES, user?.branch),
+        section: pickOption(SECTIONS, user?.section),
+        requestNote: "",
+      };
+      setReq(f);
+      setReqInitial(JSON.stringify(f));
+      setReqErrors({});
+      setReqError("");
+      setReqOpen(true);
+    } else {
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("action");
+    setSearchParams(next, { replace: true });
+  }, [loading, canManage, hasPending, approvedRoles, user, searchParams, setSearchParams]);
 
   const refresh = async () => {
     setRefreshing(true);
-    await load();
+    await load({ includeArchived: archivedLoaded || statusFilter === "archived" });
     setRefreshing(false);
   };
 
@@ -256,7 +426,6 @@ const CRStudio = () => {
 
     setReqBusy(true);
     setReqError("");
-    // Single spaces and trimmed, so "ABC  College " and "ABC College" are the same college.
     const body = { college: req.college.trim().replace(/\s+/g, " "), role: req.role };
     if (req.role === "cr") {
       body.branch = req.branch.trim();
@@ -274,8 +443,8 @@ const CRStudio = () => {
     }
   };
 
-  /* ---- withdraw / approve / reject, all through one dialog ---- */
-  const [dialog, setDialog] = useState(null); // { kind, role }
+  /* ---- withdraw / approve / reject ---- */
+  const [dialog, setDialog] = useState(null);
   const [dialogBusy, setDialogBusy] = useState(false);
   const [dialogError, setDialogError] = useState("");
 
@@ -339,7 +508,7 @@ const CRStudio = () => {
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
-  const [existingId, setExistingId] = useState(""); // set when the server says the class already has a schedule
+  const [existingId, setExistingId] = useState("");
 
   const openNew = () => {
     const base = approvedRoles.find((r) => r.role === "cr") || approvedRoles[0] || {};
@@ -368,7 +537,6 @@ const CRStudio = () => {
     setExistingId("");
   };
 
-  // Moving the start date past the end date drags the end date along.
   const setStart = (e) => {
     const v = e.target.value;
     setForm((f) => ({ ...f, semesterStart: v, semesterEnd: f.semesterEnd && f.semesterEnd < v ? v : f.semesterEnd }));
@@ -377,22 +545,19 @@ const CRStudio = () => {
 
   const newDirty = newOpen && JSON.stringify({ f: form, g: groups }) !== newInitial;
 
-  // A schedule for the same year, semester, branch and section that is not archived. Checked while
-  // the CR fills the form, so they find a classmate's schedule before trying to create a second one.
   const duplicate = useMemo(() => {
     if (!newOpen || !form.academicYear || !form.semesterLabel || !form.branch || !form.section) return null;
     const sem = semesterNumberOf({ semesterLabel: form.semesterLabel });
     return (
-      schedules.find(
+      activeSchedules.find(
         (s) =>
-          s.status !== "archived" &&
           norm(s.academicYear) === norm(form.academicYear) &&
           semesterNumberOf(s) === sem &&
           norm(s.branch) === norm(form.branch) &&
           norm(s.section) === norm(form.section)
       ) || null
     );
-  }, [newOpen, form.academicYear, form.semesterLabel, form.branch, form.section, schedules]);
+  }, [newOpen, form.academicYear, form.semesterLabel, form.branch, form.section, activeSchedules]);
 
   const createSchedule = async (e) => {
     e.preventDefault();
@@ -427,9 +592,8 @@ const CRStudio = () => {
         groups: cleaned,
       });
       setNewOpen(false);
-      await load();
+      await load({ includeArchived: archivedLoaded });
     } catch (err) {
-      // 409: the server names the schedule that is already there, so offer a link to it
       const details = Array.isArray(err?.response?.data?.errors) ? err.response.data.errors : [];
       const found = details.find((d) => typeof d === "string" && d.startsWith(EXISTING_PREFIX));
       if (found) {
@@ -455,7 +619,7 @@ const CRStudio = () => {
     try {
       await officialSchedulesApi.archive(idOf(archiveTarget), note);
       setArchiveTarget(null);
-      await load();
+      await load({ includeArchived: true });
     } catch (e) {
       setArchiveError(errMsg(e, "We couldn't archive this schedule. Please try again."));
     } finally {
@@ -463,36 +627,67 @@ const CRStudio = () => {
     }
   };
 
-  /* ---- list: counts, semester options, filtered and sorted view ---- */
-  const endedSchedules = useMemo(
-    () => schedules.filter((s) => isScheduleEnded({ endDate: s.semesterEnd, status: s.status })),
-    [schedules]
+  /* ---- single-pass stats, options, filtered + grouped view ---- */
+  const sourceList = useMemo(
+    () => (statusFilter === "archived" ? archivedSchedules : activeSchedules),
+    [statusFilter, archivedSchedules, activeSchedules]
   );
-  const live = schedules.filter((s) => s.status === "published").length;
-  const drafts = schedules.filter((s) => s.status === "draft").length;
-  const archivedCount = schedules.filter((s) => s.status === "archived").length;
-  const notArchived = schedules.length - archivedCount;
 
-  const semesterOptions = useMemo(() => {
-    const nums = new Set();
-    schedules.forEach((s) => {
+  const endedSchedules = useMemo(
+    () => activeSchedules.filter((s) => isScheduleEnded({ endDate: s.semesterEnd, status: s.status })),
+    [activeSchedules]
+  );
+
+  const stats = useMemo(() => {
+    let live = 0;
+    let drafts = 0;
+    let totalStudents = 0;
+    let mineCount = 0;
+    const semNums = new Set();
+    const branchesSet = new Set();
+
+    for (const s of activeSchedules) {
+      if (s.status === "published") {
+        live += 1;
+        totalStudents += s.students || 0;
+      } else if (s.status === "draft") {
+        drafts += 1;
+      }
+      if (s.mine) mineCount += 1;
+    }
+
+    for (const s of sourceList) {
       const n = semesterNumberOf(s);
-      if (n !== null) nums.add(n);
-    });
-    return [...nums].sort((a, b) => b - a);
-  }, [schedules]);
+      if (n !== null) semNums.add(n);
+      if (s.branch) branchesSet.add(s.branch);
+    }
+
+    return {
+      live,
+      drafts,
+      notArchived: activeSchedules.length,
+      archivedCount: archivedSchedules.length,
+      totalStudents,
+      mineCount,
+      semesterOptions: [...semNums].sort((a, b) => b - a),
+      branchOptions: [...branchesSet].sort((a, b) => a.localeCompare(b)),
+    };
+  }, [activeSchedules, archivedSchedules.length, sourceList]);
 
   const view = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const list = schedules.filter((s) => {
-      // Archived schedules only show under the Archived filter, like the backend default
-      if (statusFilter === "archived" ? s.status !== "archived" : s.status === "archived") return false;
-      if (statusFilter !== "all" && statusFilter !== "archived" && s.status !== statusFilter) return false;
+    const needle = deferredQ.trim().toLowerCase();
+    const list = sourceList.filter((s) => {
+      if (statusFilter === "published" && s.status !== "published") return false;
+      if (statusFilter === "draft" && s.status !== "draft") return false;
       if (ownerFilter === "mine" && !s.mine) return false;
       if (ownerFilter === "others" && s.mine) return false;
+      if (branchFilter !== "all" && norm(s.branch) !== norm(branchFilter)) return false;
       if (semFilter !== "all" && semesterNumberOf(s) !== Number(semFilter)) return false;
       if (needle) {
-        const hay = [s.branch, s.section, s.semesterLabel, s.academicYear, s.college, s.createdByName].join(" ").toLowerCase();
+        const hay = [s.branch, s.section, s.semesterLabel, s.academicYear, s.college, s.createdByName]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
         if (!hay.includes(needle)) return false;
       }
       return true;
@@ -506,23 +701,88 @@ const CRStudio = () => {
       name: (a, b) => `${a.branch} ${a.section}`.localeCompare(`${b.branch} ${b.section}`) || byUpdated(a, b),
     };
     return [...list].sort(sorters[sort] || byUpdated);
-  }, [schedules, q, statusFilter, ownerFilter, semFilter, sort]);
+  }, [sourceList, statusFilter, deferredQ, ownerFilter, branchFilter, semFilter, sort]);
 
-  const filtersActive = q.trim() || ownerFilter !== "all" || semFilter !== "all";
+  const groupedView = useMemo(() => {
+    if (groupBy === "none" || view.length === 0) {
+      return view.length ? [{ key: "all", title: "", meta: "", items: view, students: 0 }] : [];
+    }
+
+    const map = new Map();
+    for (const s of view) {
+      if (groupBy === "branch") {
+        const key = s.branch || "Other";
+        if (!map.has(key)) {
+          map.set(key, { key, title: key, items: [], students: 0, order: key });
+        }
+        const g = map.get(key);
+        g.items.push(s);
+        g.students += s.students || 0;
+      } else {
+        const semNum = semesterNumberOf(s);
+        const year = s.academicYear || "";
+        const semLabel = semNum != null ? `Semester ${semNum}` : s.semesterLabel || "Schedule";
+        const key = `${year || "other"}::${semNum ?? semLabel}`;
+        if (!map.has(key)) {
+          map.set(key, {
+            key,
+            title: year ? `${semLabel} · ${year}` : semLabel,
+            yearRank: yearRankOf(year),
+            semRank: semNum ?? -1,
+            items: [],
+            students: 0,
+          });
+        }
+        const g = map.get(key);
+        g.items.push(s);
+        g.students += s.students || 0;
+      }
+    }
+
+    const groupsArr = [...map.values()];
+    if (groupBy === "branch") {
+      groupsArr.sort((a, b) => a.title.localeCompare(b.title));
+    } else {
+      groupsArr.sort((a, b) => b.yearRank - a.yearRank || b.semRank - a.semRank || a.title.localeCompare(b.title));
+    }
+    return groupsArr;
+  }, [view, groupBy]);
+
+  const filtersActive = Boolean(deferredQ.trim() || ownerFilter !== "all" || branchFilter !== "all" || semFilter !== "all");
   const clearFilters = () => {
     setQ("");
     setOwnerFilter("all");
+    setBranchFilter("all");
     setSemFilter("all");
   };
 
-  const statusCount = (key) => {
-    if (key === "all") return notArchived;
-    if (key === "published") return live;
-    if (key === "draft") return drafts;
-    return archivedCount;
+  const isGroupOpen = (key, idx) => {
+    if (key in collapsedGroups) return !collapsedGroups[key];
+    if (filtersActive || view.length <= 12) return true;
+    return idx === 0;
   };
 
-  const extraFilters = [ownerFilter, semFilter].filter((v) => v !== "all").length;
+  const toggleGroup = (key, currentlyOpen) => {
+    setCollapsedGroups((prev) => ({ ...prev, [key]: currentlyOpen }));
+  };
+
+  const allGroupsOpen = groupedView.length > 0 && groupedView.every((g, i) => isGroupOpen(g.key, i));
+  const toggleAllGroups = () => {
+    const nextCollapsed = {};
+    groupedView.forEach((g) => {
+      nextCollapsed[g.key] = allGroupsOpen;
+    });
+    setCollapsedGroups(nextCollapsed);
+  };
+
+  const statusCount = (key) => {
+    if (key === "published") return stats.live;
+    if (key === "draft") return stats.drafts;
+    if (key === "all") return stats.notArchived;
+    return archivedLoaded ? stats.archivedCount : null;
+  };
+
+  const extraFilters = [ownerFilter !== "all", branchFilter !== "all", semFilter !== "all", groupBy !== "semester"].filter(Boolean).length;
 
   if (loading) return <PageSpinner message="Loading CR Studio..." />;
 
@@ -530,11 +790,11 @@ const CRStudio = () => {
     <Card className={PANEL}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-[14px] font-semibold text-[color:var(--ink)]">
-          <Inbox className="w-4 h-4 text-[#4F46E5]" aria-hidden="true" />
+          <Inbox className="w-4 h-4 text-[color:var(--accent-soft)]" aria-hidden="true" />
           Role requests
           {requests.length > 0 && <Badge tone="amber">{requests.length}</Badge>}
         </h2>
-        <Button size="sm" variant="ghost" onClick={load}>Refresh</Button>
+        <Button size="sm" variant="ghost" onClick={() => load()}>Refresh</Button>
       </div>
       <Alert type="error" className="mt-2">{reqLoadError}</Alert>
       {requests.length === 0 ? (
@@ -564,7 +824,9 @@ const CRStudio = () => {
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-4 pb-24 sm:py-6">
       <header className="flex items-center justify-between gap-2 mb-3">
-        <h1 className="min-w-0 truncate text-[21px] sm:text-[24px] font-semibold tracking-tight text-[color:var(--ink)]">CR Studio</h1>
+        <div className="min-w-0">
+          <h1 className="truncate text-[21px] sm:text-[24px] font-semibold tracking-tight text-[color:var(--ink)]">CR Studio</h1>
+        </div>
         {canManage && (
           <div className="flex items-center gap-2 shrink-0">
             <Button variant="glass" size="sm" onClick={refresh} disabled={refreshing} className="!h-10 !w-10 !px-0" aria-label="Refresh schedules">
@@ -591,12 +853,47 @@ const CRStudio = () => {
         />
       )}
 
-      {/* admins see waiting requests (or a load error) first: it is the thing that needs action */}
       {(requests.length > 0 || reqLoadError) && requestsCard}
 
+      {canManage && activeSchedules.length > 0 && (
+        <div className="grid grid-cols-3 gap-2 mb-3">
+          <button
+            type="button"
+            onClick={() => setStatusFilter("published")}
+            className={cx(
+              "rounded-2xl border p-3 text-left transition-colors",
+              FOCUS,
+              statusFilter === "published"
+                ? "bg-[color:var(--surface)] border-[color:var(--brand-line)] sh-card"
+                : "bg-[color:var(--inset)] border-transparent hover:border-[color:var(--line)]"
+            )}
+          >
+            <p className="text-[11.5px] font-medium text-[color:var(--muted)] truncate">Live schedules</p>
+            <p className="mt-0.5 text-[19px] sm:text-[21px] font-bold text-[color:var(--ink)] tabular-nums leading-tight">{stats.live}</p>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter("draft")}
+            className={cx(
+              "rounded-2xl border p-3 text-left transition-colors",
+              FOCUS,
+              statusFilter === "draft"
+                ? "bg-[color:var(--surface)] border-[color:var(--brand-line)] sh-card"
+                : "bg-[color:var(--inset)] border-transparent hover:border-[color:var(--line)]"
+            )}
+          >
+            <p className="text-[11.5px] font-medium text-[color:var(--muted)] truncate">Drafts</p>
+            <p className="mt-0.5 text-[19px] sm:text-[21px] font-bold text-[color:var(--ink)] tabular-nums leading-tight">{stats.drafts}</p>
+          </button>
+          <div className="rounded-2xl bg-[color:var(--inset)] px-3 py-3 min-w-0">
+            <p className="text-[11.5px] font-medium text-[color:var(--muted)] truncate">Joined students</p>
+            <p className="mt-0.5 text-[19px] sm:text-[21px] font-bold text-[color:var(--accent-soft)] tabular-nums leading-tight">{stats.totalStudents}</p>
+          </div>
+        </div>
+      )}
+
       {canManage &&
-        (schedules.length === 0 ? (
-          // When loading failed, the error alert above explains it. Never claim "no schedules" then.
+        (activeSchedules.length === 0 && statusFilter !== "archived" ? (
           error ? (
             <div className="mb-2.5">
               <Button variant="glass" onClick={refresh} disabled={refreshing}>
@@ -605,18 +902,25 @@ const CRStudio = () => {
               </Button>
             </div>
           ) : (
-            <div className="mb-2.5">
+            <div className="mb-2.5 space-y-2.5">
               <EmptyState
-                title="No official schedules yet"
+                title="No active official schedules yet"
                 text="Create a draft, add your subjects and weekly classes, then publish it so your class can join."
-                action={<Button onClick={openNew}><Plus className="w-4 h-4" />New schedule</Button>}
+                action={
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button onClick={openNew}><Plus className="w-4 h-4" />New schedule</Button>
+                    <Button variant="glass" onClick={() => setStatusFilter("archived")}>
+                      <FolderArchive className="w-4 h-4" />View archived
+                    </Button>
+                  </div>
+                }
               />
             </div>
           )
         ) : (
-          <section className="mb-2.5">
-            {/* search, then status tabs; the rest is tucked behind the filter button on phones */}
-            <div className="mb-2.5 space-y-2">
+          <section className="mb-3">
+            {/* Search, grouping, filters, and status tabs */}
+            <div className="mb-3 space-y-2">
               <div className="flex flex-wrap gap-2">
                 <label className="relative flex-1 min-w-0">
                   <span className="sr-only">Search schedules</span>
@@ -625,7 +929,7 @@ const CRStudio = () => {
                     type="search"
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
-                    placeholder="Search schedules"
+                    placeholder="Search branch, section, semester, or creator"
                     className={cx(selectCls, "w-full pl-9 placeholder:text-[color:var(--faint)]")}
                   />
                 </label>
@@ -637,12 +941,25 @@ const CRStudio = () => {
                   className={cx("relative sm:hidden flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--body)]", FOCUS)}
                 >
                   <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
-                  {extraFilters > 0 && <span aria-hidden="true" className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#4F46E5]" />}
+                  {extraFilters > 0 && <span aria-hidden="true" className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[color:var(--accent)]" />}
                 </button>
-                <div className={cx("w-full grid-cols-2 gap-2 sm:flex sm:w-auto", showFilters ? "grid" : "hidden")}>
+                <div className={cx("w-full grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:w-auto", showFilters ? "grid" : "hidden")}>
+                  <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)} className={selectCls} aria-label="Group schedules">
+                    {GROUP_MODES.map((g) => (
+                      <option key={g.key} value={g.key}>{g.label}</option>
+                    ))}
+                  </select>
+                  {stats.branchOptions.length > 1 && (
+                    <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className={selectCls} aria-label="Filter by branch">
+                      <option value="all">All branches</option>
+                      {stats.branchOptions.map((b) => (
+                        <option key={b} value={b}>{b}</option>
+                      ))}
+                    </select>
+                  )}
                   <select value={semFilter} onChange={(e) => setSemFilter(e.target.value)} className={selectCls} aria-label="Filter by semester">
                     <option value="all">All semesters</option>
-                    {semesterOptions.map((n) => (
+                    {stats.semesterOptions.map((n) => (
                       <option key={n} value={n}>Semester {n}</option>
                     ))}
                   </select>
@@ -651,7 +968,7 @@ const CRStudio = () => {
                       <option key={f.key} value={f.key}>{f.label}</option>
                     ))}
                   </select>
-                  <select value={sort} onChange={(e) => setSort(e.target.value)} className={cx(selectCls, "col-span-2")} aria-label="Sort schedules">
+                  <select value={sort} onChange={(e) => setSort(e.target.value)} className={cx(selectCls, "col-span-2 sm:col-span-1")} aria-label="Sort schedules">
                     {SORTS.map((s) => (
                       <option key={s.key} value={s.key}>{s.label}</option>
                     ))}
@@ -659,96 +976,120 @@ const CRStudio = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 min-[420px]:grid-cols-4 gap-1 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-1 sm:max-w-md" role="group" aria-label="Status">
-                {STATUS_FILTERS.map((f) => (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="grid grid-cols-2 min-[460px]:grid-cols-4 gap-1 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-1 w-full sm:w-auto sm:min-w-[360px]" role="group" aria-label="Status">
+                  {STATUS_FILTERS.map((f) => {
+                    const cnt = statusCount(f.key);
+                    return (
+                      <button
+                        key={f.key}
+                        type="button"
+                        aria-pressed={statusFilter === f.key}
+                        onClick={() => setStatusFilter(f.key)}
+                        className={cx(
+                          "h-9 min-w-0 px-2 rounded-lg text-[12px] sm:text-[12.5px] font-semibold whitespace-nowrap transition-colors",
+                          FOCUS,
+                          statusFilter === f.key ? "bg-[color:var(--accent)] text-white" : "text-[color:var(--body)] hover:bg-[color:var(--surface)]"
+                        )}
+                      >
+                        {f.label}
+                        {cnt !== null && <span className="ml-1 text-[11px] opacity-75 tabular-nums">{cnt}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {groupBy !== "none" && groupedView.length > 1 && (
                   <button
-                    key={f.key}
                     type="button"
-                    aria-pressed={statusFilter === f.key}
-                    onClick={() => setStatusFilter(f.key)}
-                    className={cx(
-                      "h-9 min-w-0 rounded-lg text-[12.5px] font-semibold whitespace-nowrap transition-colors",
-                      FOCUS,
-                      statusFilter === f.key ? "bg-[#4F46E5] text-white" : "text-[color:var(--body)] hover:bg-[color:var(--surface)]"
-                    )}
+                    onClick={toggleAllGroups}
+                    className={cx("h-9 px-2.5 rounded-lg text-[12.5px] font-semibold text-[color:var(--accent-soft)] hover:bg-[color:var(--inset)] transition-colors ml-auto", FOCUS)}
                   >
-                    {f.label}
-                    <span className="ml-1 text-[11px] opacity-70 tabular-nums">{statusCount(f.key)}</span>
+                    {allGroupsOpen ? "Collapse all groups" : "Expand all groups"}
                   </button>
-                ))}
+                )}
               </div>
             </div>
 
             {filtersActive && (
-              <div className="flex items-center justify-between gap-2 mb-2 px-1 text-[12.5px] text-[color:var(--muted)]" aria-live="polite">
-                <span className="tabular-nums">Showing {view.length} of {statusCount(statusFilter)}</span>
-                <button type="button" onClick={clearFilters} className={cx("inline-flex items-center gap-1 rounded font-medium text-[#4F46E5] hover:underline", FOCUS)}>
+              <div className="flex items-center justify-between gap-2 mb-2.5 px-1 text-[12.5px] text-[color:var(--muted)]" aria-live="polite">
+                <span className="tabular-nums">
+                  Showing {view.length} schedule{view.length === 1 ? "" : "s"}
+                </span>
+                <button type="button" onClick={clearFilters} className={cx("inline-flex items-center gap-1 rounded font-medium text-[color:var(--accent-soft)] hover:underline", FOCUS)}>
                   <X className="w-3 h-3" aria-hidden="true" />Clear filters
                 </button>
               </div>
             )}
 
-            {view.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[color:var(--line-strong)] px-4 py-6 text-center text-[13px] text-[color:var(--muted)]">
+            {statusFilter === "archived" && archivedLoading ? (
+              <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-2.5" aria-busy="true" aria-label="Loading archived schedules">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="h-44 rounded-2xl bg-[color:var(--line-soft)] animate-pulse motion-reduce:animate-none" />
+                ))}
+              </div>
+            ) : view.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-[color:var(--line-strong)] px-4 py-7 text-center text-[13px] text-[color:var(--muted)]">
                 {filtersActive
                   ? "No schedules match these filters."
                   : { published: "No live schedules yet. Check Drafts to publish one.", draft: "No drafts.", archived: "No archived schedules." }[statusFilter] || "No schedules here."}
               </p>
-            ) : (
+            ) : groupBy === "none" ? (
               <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
-                {view.map((s) => {
-                  const sid = idOf(s);
-                  const counts = s.counts || {};
+                {view.map((s) => (
+                  <ScheduleCard key={idOf(s)} s={s} />
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {groupedView.map((group, idx) => {
+                  const open = isGroupOpen(group.key, idx);
                   return (
-                    <Card key={sid} className="group relative h-full overflow-hidden p-3 flex flex-col gap-2 transition-colors hover:border-[color:var(--line-strong)]">
-                      <span aria-hidden="true" className={cx("absolute inset-y-0 left-0 w-[3px]", schedAccent[s.status] || schedAccent.archived)} />
-
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="text-[14.5px] font-semibold leading-snug text-[color:var(--ink)] break-words">
-                            <Link
-                              to={`/cr-studio/${sid}`}
-                              className={cx("after:absolute after:inset-0 rounded-md", FOCUS)}
-                            >
-                              {[s.branch, s.section && `Section ${s.section}`].filter(Boolean).join(" ") || "Schedule"}
-                            </Link>
-                          </h3>
-                          <p className="truncate text-[11.5px] text-[color:var(--muted)]">{[s.semesterLabel, s.academicYear, s.college].filter(Boolean).join(" · ")}</p>
+                    <section
+                      key={group.key}
+                      aria-label={group.title}
+                      className="rounded-[22px] border border-[color:var(--line)] bg-[color:var(--surface)]/65 overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        onClick={() => toggleGroup(group.key, open)}
+                        className={cx(
+                          "w-full flex items-center justify-between gap-3 px-3.5 sm:px-4 py-3 text-left hover:bg-[color:var(--inset)]/70 transition-colors",
+                          FOCUS
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-8 h-8 rounded-xl bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] text-[color:var(--accent-soft)] flex items-center justify-center shrink-0">
+                            {groupBy === "branch" ? <Layers className="w-4 h-4" aria-hidden="true" /> : <BookOpen className="w-4 h-4" aria-hidden="true" />}
+                          </span>
+                          <div className="min-w-0">
+                            <h2 className="text-[14.5px] sm:text-[15.5px] font-semibold text-[color:var(--ink)] truncate">
+                              {group.title}
+                            </h2>
+                            <p className="text-[11.5px] text-[color:var(--muted)] tabular-nums">
+                              {group.items.length} schedule{group.items.length === 1 ? "" : "s"}
+                              {statusFilter !== "archived" ? ` · ${group.students} student${group.students === 1 ? "" : "s"}` : ""}
+                            </p>
+                          </div>
                         </div>
-                        <Badge tone={schedTone[s.status] || "neutral"}>{schedLabel[s.status] || s.status}</Badge>
-                      </div>
+                        <ChevronDown
+                          className={cx(
+                            "w-4 h-4 shrink-0 text-[color:var(--muted)] transition-transform duration-200 motion-reduce:transition-none",
+                            open && "rotate-180"
+                          )}
+                          aria-hidden="true"
+                        />
+                      </button>
 
-                      <dl className="grid grid-cols-4 rounded-lg bg-[color:var(--inset)]">
-                        <Count value={counts.subjects ?? 0} label="Subjects" />
-                        <Count value={counts.rules ?? 0} label="Classes" />
-                        <Count value={counts.items ?? 0} label="Calendar" />
-                        <div className="min-w-0">
-                          <Link
-                            to={`/cr-studio/${sid}?tab=students`}
-                            aria-label={`View ${s.students ?? 0} joined students`}
-                            className={cx(
-                              "relative z-10 block py-1 text-center rounded-lg hover:bg-[color:var(--surface)] transition-colors",
-                              FOCUS
-                            )}
-                          >
-                            <dd className="text-[13.5px] font-semibold leading-tight text-[color:var(--accent-soft)] tabular-nums">{s.students ?? 0}</dd>
-                            <dt className="truncate text-[10.5px] leading-tight text-[color:var(--accent-soft)]/85">Students</dt>
-                          </Link>
+                      {open && (
+                        <div className="border-t border-[color:var(--line-soft)] p-2.5 sm:p-3.5 grid sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                          {group.items.map((s) => (
+                            <ScheduleCard key={idOf(s)} s={s} />
+                          ))}
                         </div>
-                      </dl>
-
-                      <SemesterMeter start={s.semesterStart} end={s.semesterEnd} />
-
-                      <div className="mt-auto flex items-center justify-between gap-2 text-[11.5px] text-[color:var(--muted)]">
-                        <div className="min-w-0">
-                          <p className="truncate tabular-nums">{fmtDate(s.semesterStart)} to {fmtDate(s.semesterEnd)}</p>
-                          <p className="truncate">{s.mine ? "Created by you" : `By ${s.createdByName || "a classmate CR"}`}</p>
-                        </div>
-                        <span className="flex shrink-0 items-center text-[12px] font-semibold text-[#4F46E5]">
-                          Open<ChevronRight className="w-4 h-4" aria-hidden="true" />
-                        </span>
-                      </div>
-                    </Card>
+                      )}
+                    </section>
                   );
                 })}
               </div>
@@ -761,15 +1102,18 @@ const CRStudio = () => {
         <Card className={PANEL}>
           <h2 className="text-[15px] font-semibold text-[color:var(--ink)]">Publish your class schedule</h2>
           <ol className="mt-2.5 grid md:grid-cols-3 gap-2">
-            {STEPS.map(({ icon: Icon, title, text }, i) => (
-              <li key={title} className="flex min-w-0 gap-3 rounded-xl bg-[color:var(--inset)] p-3">
-                <Icon className="mt-0.5 w-[18px] h-[18px] shrink-0 text-[#4F46E5]" aria-hidden="true" />
-                <div className="min-w-0">
-                  <p className="text-[13.5px] font-semibold text-[color:var(--ink)]">{i + 1}. {title}</p>
-                  <p className="text-[12.5px] leading-snug text-[color:var(--muted)]">{text}</p>
-                </div>
-              </li>
-            ))}
+            {STEPS.map((step, i) => {
+              const StepIcon = step.icon;
+              return (
+                <li key={step.title} className="flex min-w-0 gap-3 rounded-xl bg-[color:var(--inset)] p-3">
+                  <StepIcon className="mt-0.5 w-[18px] h-[18px] shrink-0 text-[color:var(--accent-soft)]" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-[color:var(--ink)]">{i + 1}. {step.title}</p>
+                    <p className="text-[12.5px] leading-snug text-[color:var(--muted)]">{step.text}</p>
+                  </div>
+                </li>
+              );
+            })}
           </ol>
           {hasPending ? (
             <Alert type="info" className="mt-3">Your request is with a college admin. You can create schedules as soon as it is approved.</Alert>
@@ -783,7 +1127,7 @@ const CRStudio = () => {
       <Card className={PANEL}>
         <details className="group" open={!canManage || hasPending}>
           <summary className={cx("flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-lg [&::-webkit-details-marker]:hidden", FOCUS)}>
-            <ShieldCheck className="w-4 h-4 text-[#4F46E5]" aria-hidden="true" />
+            <ShieldCheck className="w-4 h-4 text-[color:var(--accent-soft)]" aria-hidden="true" />
             <h2 className="flex-1 text-[14px] font-semibold text-[color:var(--ink)]">Your roles</h2>
             <span className="text-[12px] text-[color:var(--muted)] tabular-nums">{roles.length}</span>
             <ChevronRight className="w-4 h-4 text-[color:var(--muted)] transition-transform group-open:rotate-90" aria-hidden="true" />
@@ -830,7 +1174,6 @@ const CRStudio = () => {
         dirty={reqOpen && JSON.stringify(req) !== reqInitial}
         error={reqError}
       >
-        {/* @container: grids follow the dialog width, so fields never overlap */}
         <div className="@container space-y-4 min-w-0">
           <Field as="select" label="Role" value={req.role} onChange={setR("role")}>
             <option value="cr">Class Representative (one branch and section)</option>
@@ -876,7 +1219,7 @@ const CRStudio = () => {
               <Link
                 to={`/cr-studio/${existingId || idOf(duplicate)}`}
                 onClick={() => setNewOpen(false)}
-                className="font-semibold text-[#4F46E5] underline underline-offset-2"
+                className="font-semibold text-[color:var(--accent-soft)] underline underline-offset-2"
               >
                 Open it
               </Link>{" "}

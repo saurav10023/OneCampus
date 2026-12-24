@@ -352,7 +352,7 @@ const searchUsers = asyncHandler(async (req, res) => {
 // GET /users/:username   works for deleted accounts too, so admins can inspect before restoring.
 const getUserByUsername = asyncHandler(async (req, res) => {
     const user = await User.findOne({ username: getUsername(req) })
-        .select(`${LIST_FIELDS} activeSetupId updatedAt`)
+        .select(`${LIST_FIELDS} updatedAt`)
         .lean();
 
     if (!user) throw new ApiError(404, "User not found");

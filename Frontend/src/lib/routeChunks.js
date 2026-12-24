@@ -15,6 +15,7 @@ export const CRSchedulePage = lazyWithPreload(() => import("../pages/CRSchedule"
 export const OfficialPage = lazyWithPreload(() => import("../pages/Official"));
 export const AdminUsersPage = lazyWithPreload(() => import("../pages/AdminUsers"));
 export const SupportPage = lazyWithPreload(() => import("../pages/Support"));
+export const ExplorePage = lazyWithPreload(() => import("../pages/Explore"));
 export const PrivacyPolicyPage = lazyWithPreload(() => import("../pages/PrivacyPolicy"));
 export const DeleteAccountPage = lazyWithPreload(() => import("../pages/DeleteAccount"));
 export const NotFoundPage = lazyWithPreload(() => import("../pages/NotFound"));
@@ -26,6 +27,7 @@ const PRELOAD_MATCHERS = [
   { prefix: "/cr-studio", component: CRStudioPage },
   { prefix: "/official", component: OfficialPage },
   { prefix: "/admin/users", component: AdminUsersPage },
+  { prefix: "/explore", component: ExplorePage },
   { prefix: "/support", component: SupportPage },
   { prefix: "/privacy", component: PrivacyPolicyPage },
   { prefix: "/delete-account", component: DeleteAccountPage },
@@ -35,8 +37,9 @@ const prefetched = new Set();
 
 export const prefetchRoute = (to) => {
   if (typeof to !== "string") return;
+  const pathname = to.split(/[?#]/)[0];
   const hit = PRELOAD_MATCHERS.find((m) =>
-    m.prefix.endsWith("/") ? to.startsWith(m.prefix) : to === m.prefix || to.startsWith(`${m.prefix}/`)
+    m.prefix.endsWith("/") ? pathname.startsWith(m.prefix) : pathname === m.prefix || pathname.startsWith(`${m.prefix}/`)
   );
   if (!hit?.component?.preload || prefetched.has(hit.prefix)) return;
   prefetched.add(hit.prefix);
@@ -71,6 +74,7 @@ const ROUTE_MESSAGES = [
   { prefix: "/profile", message: "Loading your account..." },
   { prefix: "/onboarding", message: "Preparing setup wizard..." },
   { prefix: "/admin/users", message: "Loading user management..." },
+  { prefix: "/explore", message: "Loading feature directory..." },
   { prefix: "/support", message: "Loading help & FAQs..." },
 ];
 

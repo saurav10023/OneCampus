@@ -352,7 +352,7 @@ const DatesPanel = ({ change, schedule }) => {
 // Joining cancels and locks the classes the schedule cancels, and moves your semester dates to the
 // official ones (when the schedule sets them). The server requires `confirm: true`, so the student
 // must preview the effect and tick the confirmation box before the Join button works.
-const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false, autoOpenChangeGroups = false }) => {
+const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false, autoOpenChangeGroups = false, onAutoOpenHandled }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [status, setStatus] = useState(null);
@@ -571,8 +571,12 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false, autoO
   }, [linked, selected, schedules]);
 
   useEffect(() => {
+    if (!autoOpenChangeGroups) {
+      didAutoOpenRef.current = false;
+      return;
+    }
     const avail = status?.schedule?.groups;
-    if (!autoOpenChangeGroups || didAutoOpenRef.current || loading || readOnly || !linked || !Array.isArray(avail) || !avail.length) {
+    if (didAutoOpenRef.current || loading || readOnly || !linked || !Array.isArray(avail) || !avail.length) {
       return;
     }
     didAutoOpenRef.current = true;
@@ -582,7 +586,8 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false, autoO
     setChangeResult(null);
     setChangeOpen(true);
     setChangeScrollTick((t) => t + 1);
-  }, [autoOpenChangeGroups, loading, readOnly, linked, status]);
+    onAutoOpenHandled?.();
+  }, [autoOpenChangeGroups, loading, readOnly, linked, status, onAutoOpenHandled]);
 
   if (loading) return <PageSpinner message="Checking official schedule..." compact />;
 

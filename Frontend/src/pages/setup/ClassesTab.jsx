@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Archive,
   CalendarClock,
@@ -244,6 +245,7 @@ const ExtraCard = ({ a, subj, readOnly, onEdit, onRemove }) => {
 /* ---------------- main ---------------- */
 
 const ClassesTab = ({ setupId, setup, readOnly }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [rules, setRules] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [extras, setExtras] = useState([]);
@@ -303,6 +305,43 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (searchParams.get("showArchived") === "1") setShowArchived(true);
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (loading || readOnly || !subjects.length) return;
+    const action = searchParams.get("action");
+    if (action === "add") {
+      setEditing("new");
+      setForm({ ...blankShared });
+      setSlots([blankSlot]);
+      setInitial(JSON.stringify({ form: { ...blankShared }, slots: [blankSlot] }));
+      setErrors({});
+      setFormError("");
+      setOverlapOk(false);
+    } else if (action === "grid") {
+      setBitOpen(true);
+    } else if (action === "match") {
+      setMf({ subjectId: "", collegeAttended: "", collegeHeld: "", note: "" });
+      setMErrors({});
+      setMError("");
+      setMatchOpen(true);
+    } else if (action === "extra") {
+      const f = { subjectId: "", attendedCount: "0", missedCount: "0", note: "" };
+      setExtraEdit("new");
+      setXf(f);
+      setXInitial(JSON.stringify(f));
+      setXErrors({});
+      setXError("");
+    } else {
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("action");
+    setSearchParams(next, { replace: true });
+  }, [loading, readOnly, subjects.length, searchParams, setSearchParams]);
 
   // subject lookup that also copes with populated refs on rules / adjustments
   const subjOf = useMemo(() => {

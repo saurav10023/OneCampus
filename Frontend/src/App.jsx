@@ -12,6 +12,7 @@ import {
   CRSchedulePage,
   OfficialPage,
   AdminUsersPage,
+  ExplorePage,
   SupportPage,
   PrivacyPolicyPage,
   DeleteAccountPage,
@@ -46,6 +47,7 @@ const App = () => {
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/explore" element={<ExplorePage />} />
           <Route path="/support" element={<SupportPage />} />
           <Route path="/privacy" element={<PrivacyPolicyPage />} />
           <Route path="/delete-account" element={<DeleteAccountPage />} />

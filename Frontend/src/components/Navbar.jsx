@@ -11,6 +11,7 @@ import {
   CalendarRange,
   ChevronDown,
   ChevronRight,
+  Compass,
   Home,
   Layers,
   LayoutDashboard,
@@ -20,6 +21,7 @@ import {
   Megaphone,
   Monitor,
   Moon,
+  Search,
   Sun,
   User,
   UserPlus,
@@ -28,6 +30,7 @@ import {
 import BrandLogo from "./BrandLogo";
 import { useAuth } from "../context/AuthContext";
 import ThemeToggle, { useTheme } from "./ThemeToggle";
+import QuickSearchModal from "./QuickSearchModal";
 import { prefetchRoute } from "../lib/routeChunks";
 
 // `more: true` items live in the desktop "More" menu. The drawer lists everything.
@@ -39,6 +42,7 @@ const NAV = [
   { to: "/timetable", label: "Timetable", hint: "Weekly classes", icon: CalendarDays, auth: true },
   { to: "/setups", label: "Setups", hint: "Subjects, calendar, official sync", icon: Layers, auth: true, more: true },
   { to: "/cr-studio", label: "CR Studio", hint: "Publish your class timetable", icon: Megaphone, auth: true, more: true },
+  { to: "/explore", label: "All features", hint: "Every page & tool by category", icon: Compass, more: true },
   { to: "/support", label: "Support", hint: "Help & FAQs", icon: LifeBuoy, more: true },
 ];
 
@@ -87,7 +91,7 @@ const ModeStrip = ({ mode, setMode }) => (
           onClick={() => setMode(key)}
           aria-pressed={active}
           className={cx(
-            "flex items-center justify-center gap-1.5 h-8 rounded-lg border text-[12px] font-semibold transition-all",
+            "flex items-center justify-center gap-1.5 h-10 lg:h-8 rounded-lg border text-[12px] font-semibold transition-all",
             active
               ? "bg-[color:var(--surface)] text-[color:var(--ink)] sh-card border-[color:var(--line)]"
               : "border-transparent text-[color:var(--muted)] hover:text-[color:var(--ink)]",
@@ -178,10 +182,12 @@ const Navbar = () => {
   const { mode, setMode } = useTheme();
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const closeRef = useRef(null);
   const menuBtnRef = useRef(null);
   const drawerRef = useRef(null);
+  const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
 
   const links = NAV.filter((l) => !l.auth || user);
   // Guests only have two links, so show both inline instead of hiding one under "More".
@@ -216,6 +222,26 @@ const Navbar = () => {
   }, []);
 
   useEffect(() => setMenuOpen(false), [pathname]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setMenuOpen(false);
+        setSearchOpen((v) => !v);
+        return;
+      }
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const tag = e.target?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+        e.preventDefault();
+        setMenuOpen(false);
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     if (!menuOpen) return undefined;
@@ -254,7 +280,7 @@ const Navbar = () => {
   /* ---------- inline links + account (desktop >=1024px) ---------- */
   const pill = (active) =>
     cx(
-      "flex items-center gap-2 h-10 px-3 rounded-xl border text-[13.5px] font-semibold whitespace-nowrap transition-colors",
+      "flex items-center gap-2 h-10 px-2.5 xl:px-3 rounded-xl border text-[13.5px] font-semibold whitespace-nowrap transition-colors",
       active
         ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-line)] text-[color:var(--brand-fg)]"
         : "border-transparent text-[color:var(--body)] hover:bg-[color:var(--inset)] hover:text-[color:var(--ink)]",
@@ -319,7 +345,7 @@ const Navbar = () => {
           button={(open) => (
             <>
               <Avatar name={displayName} />
-              <span className="hidden xl:block max-w-[110px] truncate text-[13.5px] font-semibold text-[color:var(--ink)]">{displayName}</span>
+              <span className="hidden 2xl:block max-w-[110px] truncate text-[13.5px] font-semibold text-[color:var(--ink)]">{displayName}</span>
               <ChevronDown className={cx("w-4 h-4 text-[color:var(--muted)] transition-transform", open && "rotate-180")} aria-hidden="true" />
             </>
           )}
@@ -351,40 +377,52 @@ const Navbar = () => {
   );
 
   /* ---------- drawer body (small screens <1024px) ---------- */
+  const drawerLink = (l) => {
+    const active = isActive(l);
+    const Icon = l.icon;
+    return (
+      <Link
+        key={l.to}
+        to={l.to}
+        onMouseEnter={() => prefetchRoute(l.to)}
+        onFocus={() => prefetchRoute(l.to)}
+        onTouchStart={() => prefetchRoute(l.to)}
+        onClick={() => setMenuOpen(false)}
+        aria-current={active ? "page" : undefined}
+        className={cx(
+          "flex items-center gap-3 px-2.5 py-2.5 [@media(max-height:500px)]:py-1.5 rounded-2xl transition-colors border",
+          active
+            ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-line)]"
+            : "border-transparent hover:bg-[color:var(--inset)] active:bg-[color:var(--line-soft)]",
+          FOCUS
+        )}
+      >
+        <span className={cx("w-9 h-9 rounded-xl flex items-center justify-center shrink-0", active ? "bg-[color:var(--surface)] text-[color:var(--accent-soft)] sh-card" : "bg-[color:var(--inset)] text-[color:var(--body)]")}>
+          <Icon className="w-[18px] h-[18px]" aria-hidden="true" />
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className={cx("block text-[15px] font-semibold leading-tight", active ? "text-[color:var(--brand-fg)]" : "text-[color:var(--ink)]")}>{l.label}</span>
+          <span className="block text-[12px] leading-tight mt-0.5 text-[color:var(--muted)] truncate [@media(max-height:500px)]:hidden">{l.hint}</span>
+        </span>
+        <ChevronRight className={cx("w-4 h-4 shrink-0", active ? "text-[color:var(--brand-dot)]" : "text-[color:var(--faint)]")} aria-hidden="true" />
+      </Link>
+    );
+  };
+
+  const drawerGroups = [
+    { title: "Pages", items: links.filter((l) => !l.more) },
+    { title: "More", items: links.filter((l) => l.more) },
+  ].filter((g) => g.items.length);
+
   const renderMenu = () => (
     <div className="flex flex-col gap-4">
-      <nav className="flex flex-col gap-1" aria-label="Site pages">
-        {links.map((l) => {
-          const active = isActive(l);
-          const Icon = l.icon;
-          return (
-            <Link
-              key={l.to}
-              to={l.to}
-              onMouseEnter={() => prefetchRoute(l.to)}
-              onFocus={() => prefetchRoute(l.to)}
-              onTouchStart={() => prefetchRoute(l.to)}
-              onClick={() => setMenuOpen(false)}
-              aria-current={active ? "page" : undefined}
-              className={cx(
-                "flex items-center gap-3 px-2.5 py-2.5 rounded-2xl transition-colors border",
-                active
-                  ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-line)]"
-                  : "border-transparent hover:bg-[color:var(--inset)] active:bg-[color:var(--line-soft)]",
-                FOCUS
-              )}
-            >
-              <span className={cx("w-9 h-9 rounded-xl flex items-center justify-center shrink-0", active ? "bg-[color:var(--surface)] text-[color:var(--accent-soft)] sh-card" : "bg-[color:var(--inset)] text-[color:var(--body)]")}>
-                <Icon className="w-[18px] h-[18px]" aria-hidden="true" />
-              </span>
-              <span className="flex-1 min-w-0">
-                <span className={cx("block text-[15px] font-semibold leading-tight", active ? "text-[color:var(--brand-fg)]" : "text-[color:var(--ink)]")}>{l.label}</span>
-                <span className="block text-[12px] leading-tight mt-0.5 text-[color:var(--muted)] truncate">{l.hint}</span>
-              </span>
-              <ChevronRight className={cx("w-4 h-4 shrink-0", active ? "text-[color:var(--brand-dot)]" : "text-[color:var(--faint)]")} aria-hidden="true" />
-            </Link>
-          );
-        })}
+      <nav className="flex flex-col gap-4" aria-label="Site pages">
+        {drawerGroups.map((g) => (
+          <div key={g.title} className="flex flex-col gap-1">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[color:var(--muted)] px-1 mb-0.5">{g.title}</p>
+            {g.items.map(drawerLink)}
+          </div>
+        ))}
       </nav>
 
       <div className="pt-3 border-t border-[color:var(--line-soft)] space-y-3">
@@ -456,11 +494,39 @@ const Navbar = () => {
           {desktopNav}
 
           <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label={`Search features (${isMac ? "Cmd+K" : "Ctrl+K"})`}
+              className={cx(
+                "hidden lg:inline-flex items-center gap-2 h-10 px-2.5 xl:px-3 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)]/80 hover:bg-[color:var(--surface)] hover:border-[color:var(--line-strong)] text-[13px] font-medium text-[color:var(--muted)] hover:text-[color:var(--ink)] transition-colors",
+                FOCUS
+              )}
+            >
+              <Search className="w-4 h-4 text-[color:var(--accent-soft)] shrink-0" aria-hidden="true" />
+              <span className="hidden xl:inline">Search</span>
+              <kbd className="hidden 2xl:inline-flex items-center rounded-md bg-[color:var(--surface)] border border-[color:var(--line)] px-1.5 py-0.5 text-[10.5px] font-sans font-semibold text-[color:var(--muted)]">
+                {isMac ? "⌘K" : "Ctrl K"}
+              </kbd>
+            </button>
+
             {desktopAccount}
 
             <div className="flex lg:hidden items-center gap-1.5 sm:gap-2">
-              {/* Hidden on very narrow phones; the drawer has the same control */}
-              <div className="max-[359px]:hidden"><ThemeToggle /></div>
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                aria-label="Search features"
+                className={cx(
+                  "flex items-center justify-center gap-1.5 h-11 min-w-11 px-2.5 sm:px-3 rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--ink)] text-[13.5px] font-semibold hover:bg-[color:var(--inset)] active:scale-95 transition",
+                  FOCUS
+                )}
+              >
+                <Search className="w-[17px] h-[17px] text-[color:var(--accent-soft)] shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Search</span>
+              </button>
+              {/* Hidden on phones; the drawer has the same control */}
+              <div className="max-[419px]:hidden"><ThemeToggle /></div>
               {!authLoading && !user && (
                 <>
                   <Link to="/login" className={cx(pill(false), "hidden md:flex")}>Log in</Link>
@@ -468,7 +534,7 @@ const Navbar = () => {
                 </>
               )}
               {!authLoading && user && (
-                <Link to="/profile" aria-label="Your profile" className={cx("w-10 h-10 flex items-center justify-center rounded-full active:scale-95 transition-transform", onProfile && "ring-2 ring-[color:var(--brand-ring)]", FOCUS)}>
+                <Link to="/profile" aria-label="Your profile" className={cx("w-11 h-11 max-[359px]:hidden flex items-center justify-center rounded-full active:scale-95 transition-transform", onProfile && "ring-2 ring-[color:var(--brand-ring)]", FOCUS)}>
                   <Avatar name={displayName} />
                 </Link>
               )}
@@ -479,7 +545,7 @@ const Navbar = () => {
                 aria-label={menuOpen ? "Close menu" : "Open menu"}
                 aria-expanded={menuOpen}
                 aria-controls="site-menu"
-                className={cx("flex items-center justify-center gap-2.5 h-10 min-w-10 px-3 sm:px-4 rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--ink)] text-[13.5px] font-semibold hover:bg-[color:var(--inset)] active:scale-95 transition", FOCUS)}
+                className={cx("flex items-center justify-center gap-2.5 h-11 min-w-11 px-3 sm:px-4 rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--ink)] text-[13.5px] font-semibold hover:bg-[color:var(--inset)] active:scale-95 transition", FOCUS)}
               >
                 <MenuIcon open={menuOpen} />
                 <span className="hidden sm:block">Menu</span>
@@ -516,7 +582,7 @@ const Navbar = () => {
               type="button"
               onClick={() => setMenuOpen(false)}
               aria-label="Close menu"
-              className={cx("w-10 h-10 flex items-center justify-center rounded-xl bg-[color:var(--inset)] text-[color:var(--ink)] hover:bg-[color:var(--line-soft)] active:scale-95 transition", FOCUS)}
+              className={cx("w-11 h-11 flex items-center justify-center rounded-xl bg-[color:var(--inset)] text-[color:var(--ink)] hover:bg-[color:var(--line-soft)] active:scale-95 transition", FOCUS)}
             >
               <X className="w-[18px] h-[18px]" aria-hidden="true" />
             </button>
@@ -524,6 +590,8 @@ const Navbar = () => {
           <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">{renderMenu()}</div>
         </aside>
       </div>
+
+      <QuickSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
     </>
   );
 };

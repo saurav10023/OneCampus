@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Archive, ArchiveRestore, BookOpen, Check, ListPlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { subjectsApi, errMsg } from "../../api/endpoints";
 import { Alert, Badge, Button, Card, EmptyState, Field, Modal, Warnings, cx } from "../../components/Ui";
@@ -38,8 +39,17 @@ const IconBtn = ({ children, tone = "neutral", ...rest }) => (
 );
 
 const SubjectsTab = ({ setupId, readOnly }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [subjects, setSubjects] = useState([]);
-  const [view, setView] = useState("active");
+  const [view, setView] = useState(() => {
+    const v = searchParams.get("view");
+    return VIEWS.some((x) => x.key === v) ? v : "active";
+  });
+
+  useEffect(() => {
+    const v = searchParams.get("view");
+    if (v && VIEWS.some((x) => x.key === v)) setView(v);
+  }, [searchParams]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -77,6 +87,23 @@ const SubjectsTab = ({ setupId, readOnly }) => {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (loading || readOnly) return;
+    const action = searchParams.get("action");
+    if (action === "add") {
+      setEditing("new");
+      setForm(blank);
+      setFormError("");
+    } else if (action === "bulk") {
+      setBulkOpen(true);
+    } else {
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("action");
+    setSearchParams(next, { replace: true });
+  }, [loading, readOnly, searchParams, setSearchParams]);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
