@@ -30,6 +30,23 @@ export const todayInZone = (tz) => {
   }
 };
 
+export const nowMinutesInZone = (tz) => {
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: tz || "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date());
+    const h = Number(parts.find((p) => p.type === "hour")?.value ?? 0) % 24;
+    const m = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+    return h * 60 + m;
+  } catch {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  }
+};
+
 export const isWithinSetupDates = (isoDate, setup) => {
   const d = ymd(isoDate);
   if (!d || !setup) return true;

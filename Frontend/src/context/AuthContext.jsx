@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   loginUser,
   logoutUser,
@@ -6,7 +6,9 @@ import {
   getStoredUser,
   clearSession,
   registerUser,
+  hasStoredToken,
 } from "../api/axios";
+import { setCacheScope } from "../lib/appCache";
 import { resolveActiveSetup } from "../api/endpoints";
 
 export const AuthContext = createContext(null);
@@ -15,6 +17,8 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [lastLoginRestored, setLastLoginRestored] = useState(false);
+  const userRef = useRef(null);
+  userRef.current = user;
 
   const clearUser = useCallback(() => {
     clearSession();
@@ -48,10 +52,32 @@ export const AuthProvider = ({ children }) => {
       setLoading(false);
     }
 
+    const onStorage = (e) => {
+      if (e.key !== null && e.key !== "user" && e.key !== "accessToken") return;
+      const nextUser = getStoredUser();
+      const hasToken = hasStoredToken();
+      if (!nextUser || !hasToken) {
+        setCacheScope(null);
+        setUser(null);
+        setLoading(false);
+        return;
+      }
+      const prevId = String(userRef.current?._id || userRef.current?.id || "");
+      const nextId = String(nextUser._id || nextUser.id || "");
+      if (nextId !== prevId) {
+        setCacheScope(nextId);
+        setUser(nextUser);
+        refreshUser();
+        resolveActiveSetup().catch(() => {});
+      }
+    };
+
     window.addEventListener("auth:session-expired", clearUser);
+    window.addEventListener("storage", onStorage);
 
     return () => {
       window.removeEventListener("auth:session-expired", clearUser);
+      window.removeEventListener("storage", onStorage);
     };
   }, [refreshUser, clearUser]);
 

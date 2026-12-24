@@ -1,12 +1,18 @@
 import Occurrence from '../models/Schedule/occurrence.model.js';
 import OccurrenceStatus from '../models/Attendance/occurrenceStatus.model.js';
 import CalendarEvent from '../models/Calendar/calendarEvent.model.js';
+import ScheduleItem from '../models/Official/scheduleItem.model.js';
+import Subject from '../models/TimeTable/subject.model.js';
+import Setup from '../models/TimeTable/setup.model.js';
 import {
   ATTENDANCE_STATUS,
   CAUSE_TYPE,
   CAUSE_TYPE_TO_SOURCE,
+  ITEM_STATUS,
   STATUS_SOURCE,
 } from '../utils/constants.js';
+import { CANCEL_KINDS, itemAppliesToStudent, buildCancelFilter } from '../utils/officialJoinRules.js';
+import { optOutSet, isOptedOut } from '../utils/officialSyncRules.js';
 
 // A calendar event may take a class from these (rule 3). The mark from before is kept.
 const TAKEOVER_FROM = Object.freeze([CAUSE_TYPE.MASS_BUNK, CAUSE_TYPE.CLASS_CANCEL]);
@@ -316,4 +322,66 @@ const revertCause = async ({ setupId, userId, cause }) => {
   return result;
 };
 
-export { planCancellation, applyCancellation, revertCause };
+// Re-applies active official ScheduleItem cancellations (mass_bunk, class_cancel)
+// for a setup over [from, to] (optionally scoped to occurrenceIds).
+const applyOfficialItemCancellations = async ({
+  setupId,
+  setup: providedSetup = null,
+  userId,
+  from,
+  to,
+  occurrenceIds,
+  skipMarked = false,
+}) => {
+  const summary = { items: 0, cancelled: 0 };
+  if (!from || !to || from > to) return summary;
+  if (Array.isArray(occurrenceIds) && occurrenceIds.length === 0) return summary;
+
+  const setup =
+    providedSetup ??
+    (await Setup.findById(setupId).select('officialScheduleId officialGroups officialOptOuts').lean());
+  if (!setup?.officialScheduleId) return summary;
+
+  const items = await ScheduleItem.find({
+    scheduleId: setup.officialScheduleId,
+    status: ITEM_STATUS.ACTIVE,
+    kind: { $in: [...CANCEL_KINDS] },
+    startDate: { $lte: to },
+    endDate: { $gte: from },
+  })
+    .sort({ startDate: 1, _id: 1 })
+    .lean();
+  if (!items.length) return summary;
+
+  const subjects = await Subject.find({ setupId, officialKey: { $exists: true } })
+    .select('officialKey')
+    .lean();
+  const subjectIdByKey = new Map(subjects.map((s) => [s.officialKey, String(s._id)]));
+  const optOuts = optOutSet(setup.officialOptOuts);
+  const groups = setup.officialGroups ?? [];
+
+  for (const item of items) {
+    if (isOptedOut(optOuts, 'item', item._id) || !itemAppliesToStudent(item, groups)) continue;
+    const baseFilter = buildCancelFilter(item, subjectIdByKey);
+    if (!baseFilter) continue;
+
+    const filter = {
+      ...baseFilter,
+      from: baseFilter.from > from ? baseFilter.from : from,
+      to: baseFilter.to < to ? baseFilter.to : to,
+    };
+    if (filter.from > filter.to) continue;
+    if (Array.isArray(occurrenceIds)) filter.occurrenceIds = occurrenceIds;
+
+    const cause = {
+      type: item.kind === 'mass_bunk' ? CAUSE_TYPE.MASS_BUNK : CAUSE_TYPE.CLASS_CANCEL,
+      id: item._id,
+    };
+    const r = await applyCancellation({ setupId, userId, filter, cause, skipMarked });
+    summary.items += 1;
+    summary.cancelled += r.cancelled;
+  }
+  return summary;
+};
+
+export { planCancellation, applyCancellation, revertCause, applyOfficialItemCancellations };

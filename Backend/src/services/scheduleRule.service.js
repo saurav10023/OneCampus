@@ -1,7 +1,7 @@
 import ScheduleRule from '../models/Official/scheduleRule.model.js';
 import ScheduleSubject from '../models/Official/scheduleSubject.model.js';
 import ApiError from '../utils/ApiError.js';
-import { canonicalSnapshot } from '../utils/scheduleActions.js';
+import { canonicalSnapshot, statePatch } from '../utils/scheduleActions.js';
 import { findRuleClashes, describeRule } from '../utils/scheduleRuleClash.js';
 import { allocateRevision, recordAction } from './scheduleRevision.service.js';
 import { loadEditableSchedule, saveOrThrow, countAttachedStudents } from './officialSchedule.service.js';
@@ -262,14 +262,24 @@ const updateRule = async ({ user, scheduleId, ruleId, input }) => {
     }
   }
 
+  const prevRevision = rule.revision;
   rule.revision = await allocateRevision(schedule._id);
   await saveOrThrow(rule);
 
   const students = await studentsReached(schedule);
-  await logChange({
-    schedule, actor, rule, seq: rule.revision, op: ACTION_OP.UPDATE, before,
-    summary: `Changed ${describeRule(rule, subjectName)}`, note: input.note, students,
-  });
+  try {
+    await logChange({
+      schedule, actor, rule, seq: rule.revision, op: ACTION_OP.UPDATE, before,
+      summary: `Changed ${describeRule(rule, subjectName)}`, note: input.note, students,
+    });
+  } catch (err) {
+    try {
+      rule.set(statePatch('rule', before));
+      rule.revision = prevRevision;
+      await rule.save();
+    } catch {}
+    throw err;
+  }
 
   return {
     rule: shapeRule(rule, subjectName),
@@ -288,15 +298,25 @@ const withdrawRule = async ({ user, scheduleId, ruleId, input = {} }) => {
 
   const subject = await ScheduleSubject.findOne({ scheduleId: schedule._id, key: rule.subjectKey }).select('name').lean();
   const before = canonicalSnapshot('rule', rule);
+  const prevRevision = rule.revision;
   rule.revision = await allocateRevision(schedule._id);
   rule.status = ITEM_STATUS.WITHDRAWN;
   await saveOrThrow(rule);
 
   const students = await studentsReached(schedule);
-  await logChange({
-    schedule, actor, rule, seq: rule.revision, op: ACTION_OP.WITHDRAW, before,
-    summary: `Withdrew ${describeRule(rule, subject?.name ?? 'Subject')}`, note: input.note, students,
-  });
+  try {
+    await logChange({
+      schedule, actor, rule, seq: rule.revision, op: ACTION_OP.WITHDRAW, before,
+      summary: `Withdrew ${describeRule(rule, subject?.name ?? 'Subject')}`, note: input.note, students,
+    });
+  } catch (err) {
+    try {
+      rule.set(statePatch('rule', before));
+      rule.revision = prevRevision;
+      await rule.save();
+    } catch {}
+    throw err;
+  }
   return { rule: shapeRule(rule, subject?.name), affectedStudents: students };
 };
 
@@ -313,16 +333,26 @@ const restoreRule = async ({ user, scheduleId, ruleId, input = {} }) => {
   assertGroupKnown(schedule, rule.group);
 
   const before = canonicalSnapshot('rule', rule);
+  const prevRevision = rule.revision;
   rule.revision = await allocateRevision(schedule._id);
   rule.status = ITEM_STATUS.ACTIVE;
   await saveOrThrow(rule);
 
   const warnings = await clashMessages(schedule, rule, subject.name);
   const students = await studentsReached(schedule);
-  await logChange({
-    schedule, actor, rule, seq: rule.revision, op: ACTION_OP.UPDATE, before,
-    summary: `Restored ${describeRule(rule, subject.name)}`, note: input.note, students,
-  });
+  try {
+    await logChange({
+      schedule, actor, rule, seq: rule.revision, op: ACTION_OP.UPDATE, before,
+      summary: `Restored ${describeRule(rule, subject.name)}`, note: input.note, students,
+    });
+  } catch (err) {
+    try {
+      rule.set(statePatch('rule', before));
+      rule.revision = prevRevision;
+      await rule.save();
+    } catch {}
+    throw err;
+  }
   return { rule: shapeRule(rule, subject.name), warnings, affectedStudents: students };
 };
 

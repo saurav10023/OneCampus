@@ -32,7 +32,9 @@ export const getHomeBundle = asyncHandler(async (req, res) => {
     computeRangeData({ setup, userId, from: backlogFrom, to: backlogTo }).catch(() => ({ occurrences: [] })),
   ]);
 
-  const joined = Boolean(official?.joined ?? official?.isJoined ?? setup.officialScheduleId);
+  const joined = official
+    ? official.officialStatus === 'joined' || official.officialStatus === 'unavailable'
+    : Boolean(setup.officialScheduleId);
   let updates = [];
   let joinable = [];
 

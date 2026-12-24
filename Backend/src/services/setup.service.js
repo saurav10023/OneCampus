@@ -22,7 +22,7 @@ import {
   getOccurrenceIdsInRange,
   reconcileRangeStatuses,
 } from './occurrence.service.js';
-import { applyCancellation } from './cancellation.service.js';
+import { applyCancellation, applyOfficialItemCancellations } from './cancellation.service.js';
 import { applyRatingDelta } from './sharing.service.js';
 import { User } from '../models/user.model.js';
 import ApiError from '../utils/ApiError.js';
@@ -34,7 +34,7 @@ const dayAfter = (date) => new Date(date.getTime() + DAY_MS);
 // event that cancels classes (a holiday, break or official exam). Cancel them through the shared
 // service. Safe to run twice. Event overlaps are resolved the same way revertCause does:
 // the earliest-starting event takes the class.
-const applyEventCancellations = async ({ setupId, userId, from, to, occurrenceIds }) => {
+const applyEventCancellations = async ({ setupId, setup = null, userId, from, to, occurrenceIds }) => {
   const summary = { events: 0, cancelled: 0 };
   if (!from || !to || from > to) return summary;
   // An empty id list means "these exact classes, and there are none"
@@ -67,6 +67,16 @@ const applyEventCancellations = async ({ setupId, userId, from, to, occurrenceId
     summary.events += 1;
     summary.cancelled += result.cancelled;
   }
+
+  const officialResult = await applyOfficialItemCancellations({
+    setupId,
+    setup,
+    userId,
+    from,
+    to,
+    occurrenceIds,
+  });
+  summary.cancelled += officialResult.cancelled;
   return summary;
 };
 
@@ -83,6 +93,11 @@ const applyStartDateChange = async (setup, newStart, oldStart, userId) => {
   const shrinking = newStart > oldStart;
 
   if (shrinking) {
+    // Rules completely before newStart stay valid and are switched off rather than inverted
+    await RecurringRule.updateMany(
+      { setupId: setup._id, effectiveEndDate: { $lt: newStart } },
+      { $set: { effectiveStartDate: newStart, effectiveEndDate: newStart, isActive: false } }
+    );
     // Rules must not keep producing classes before the new start
     await RecurringRule.updateMany(
       { setupId: setup._id, effectiveStartDate: { $lt: newStart } },
@@ -106,14 +121,15 @@ const applyStartDateChange = async (setup, newStart, oldStart, userId) => {
     userId,
     shrinking,
     reason: STATUS_REASON.START_DATE_CHANGE,
-    newStatus: ATTENDANCE_STATUS.NOT_COUNTED,
+    newStatus: ATTENDANCE_STATUS.PENDING,
   });
 
   if (shrinking) return result;
 
-  // The range grew: the new and restored classes may land on a confirmed holiday
+  // The range grew: the new and restored classes may land on a confirmed holiday or official bunk
   const eventCancellation = await applyEventCancellations({
     setupId: setup._id,
+    setup,
     userId,
     from,
     to,
@@ -126,6 +142,11 @@ const applyEndDateChange = async (setup, newEnd, oldEnd, userId) => {
   const shrinking = newEnd < oldEnd;
 
   if (shrinking) {
+    // Rules starting after newEnd stay valid and are switched off rather than inverted
+    await RecurringRule.updateMany(
+      { setupId: setup._id, effectiveStartDate: { $gt: newEnd } },
+      { $set: { effectiveStartDate: newEnd, effectiveEndDate: newEnd, isActive: false } }
+    );
     await RecurringRule.updateMany(
       { setupId: setup._id, effectiveEndDate: { $gt: newEnd } },
       { $set: { effectiveEndDate: newEnd } }
@@ -147,15 +168,15 @@ const applyEndDateChange = async (setup, newEnd, oldEnd, userId) => {
     userId,
     shrinking,
     reason: STATUS_REASON.END_DATE_CHANGE,
-    // Per the spec, classes added by extending the finish date start as absent
-    newStatus: ATTENDANCE_STATUS.ABSENT,
+    newStatus: ATTENDANCE_STATUS.PENDING,
   });
 
   if (shrinking) return result;
 
-  // The range grew: the new and restored classes may land on a confirmed holiday
+  // The range grew: the new and restored classes may land on a confirmed holiday or official bunk
   const eventCancellation = await applyEventCancellations({
     setupId: setup._id,
+    setup,
     userId,
     from,
     to,

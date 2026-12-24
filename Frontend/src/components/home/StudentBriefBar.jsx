@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Card, Modal, cx } from "../Ui";
 import { ROUTES, fmtShort, mins } from "./Shared";
+import { nowMinutesInZone, todayInZone } from "../../lib/dates";
 import { useRemainingClasses } from "../../lib/useRemainingClasses";
 import { needToAttend, round1, semesterPlan, skipBudget } from "../../lib/attendance";
 
@@ -64,9 +65,8 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
   });
 
   const data = useMemo(() => {
-    const todayIso = vm?.today?.date || new Date().toISOString().slice(0, 10);
-    const now = new Date();
-    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const todayIso = vm?.today?.date || todayInZone(vm?.setup?.timezone);
+    const nowMin = nowMinutesInZone(vm?.setup?.timezone);
     const classes = (vm?.today?.classes || []).filter((c) => c.status !== "cancelled");
 
     let activeClass = null;

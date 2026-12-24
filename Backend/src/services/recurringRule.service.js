@@ -5,7 +5,7 @@ import Setup from '../models/TimeTable/setup.model.js';
 // CHECK PATH: adjust to wherever calendarEvent.model.js lives in your project
 import CalendarEvent from '../models/Calendar/calendarEvent.model.js';
 import { generateOccurrences } from './occurrence.service.js';
-import { applyCancellation } from './cancellation.service.js';
+import { applyCancellation, applyOfficialItemCancellations } from './cancellation.service.js';
 import { CAUSE_TYPE, DAY_MS, ORIGIN } from '../utils/constants.js';
 
 const maxDate = (a, b) => (a > b ? a : b);
@@ -87,6 +87,23 @@ const reapplyConfirmedEvents = async ({ setupId, userId, ruleId, from, to }) => 
     });
     cancelled += result.cancelled;
   }
+
+  const ruleOccurrenceIds = await Occurrence.distinct('_id', {
+    setupId,
+    recurringRuleId: ruleId,
+    date: { $gte: from, $lte: to },
+  });
+  if (ruleOccurrenceIds.length) {
+    const officialResult = await applyOfficialItemCancellations({
+      setupId,
+      userId,
+      from,
+      to,
+      occurrenceIds: ruleOccurrenceIds,
+      skipMarked: true,
+    });
+    cancelled += officialResult.cancelled;
+  }
   return cancelled;
 };
 
@@ -158,7 +175,8 @@ const syncRuleOccurrences = async ({ setupId, userId, desired, previous, boundar
   }
 
   // (b) Classes that no longer belong: wrong weekday, outside the new dates, or rule switched off
-  const fromBoundary = { setupId, recurringRuleId: ruleId, date: { $gte: boundary } };
+  // Customized classes were individually rescheduled/edited by the student, so preserve them here.
+  const fromBoundary = { setupId, recurringRuleId: ruleId, isCustomized: { $ne: true }, date: { $gte: boundary } };
   const staleFilter = desired.isActive
     ? {
         ...fromBoundary,

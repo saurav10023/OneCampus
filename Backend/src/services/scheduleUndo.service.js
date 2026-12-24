@@ -18,7 +18,8 @@ import {
 } from '../utils/scheduleUndoRules.js';
 import { allocateRevision, recordAction } from './scheduleRevision.service.js';
 import { loadActiveRoles } from './scheduleRole.service.js';
-import { loadEditableSchedule, countAttachedStudents } from './officialSchedule.service.js';
+import { loadEditableSchedule, countAttachedStudents, archiveAttachedSetups } from './officialSchedule.service.js';
+import { clearOfficialScheduleCache } from '../utils/officialScheduleCache.js';
 import { checkRefs } from './scheduleItem.service.js';
 import { ACTION_OP, ACTION_TARGET, ITEM_STATUS, SCHEDULE_STATUS } from '../utils/constants.js';
 
@@ -262,8 +263,10 @@ const guardTarget = async ({ schedule, kind, current, to }) => {
 
 // ---------- The reversal ----------
 
+const undoLocks = new Map();
+
 // mode: 'undo' | 'redo' | 'revert'
-const reverse = async ({ user, scheduleId, actionId, mode, note }) => {
+const runReverse = async ({ user, scheduleId, actionId, mode, note }) => {
   const { schedule, actor } = await loadEditableSchedule({ user, scheduleId, allowArchived: true });
 
   if (mode === 'revert') {
@@ -298,6 +301,11 @@ const reverse = async ({ user, scheduleId, actionId, mode, note }) => {
   const seq = await allocateRevision(schedule._id);
   if (kind !== ACTION_TARGET.SCHEDULE) current.revision = seq;
   await saveOrThrow(current, { duplicate: DUPLICATE[kind] });
+  clearOfficialScheduleCache(schedule._id);
+
+  if (kind === ACTION_TARGET.SCHEDULE && current.status === SCHEDULE_STATUS.ARCHIVED) {
+    await archiveAttachedSetups(schedule._id);
+  }
 
   let entry;
   try {
@@ -320,6 +328,7 @@ const reverse = async ({ user, scheduleId, actionId, mode, note }) => {
       current.set(previous.patch);
       if (kind !== ACTION_TARGET.SCHEDULE) current.revision = previous.revision;
       await current.save();
+      clearOfficialScheduleCache(schedule._id);
     } catch {
       // best effort: the log gap is harmless, the next sync re-reads the record
     }
@@ -335,6 +344,17 @@ const reverse = async ({ user, scheduleId, actionId, mode, note }) => {
     revision: seq,
     target: { kind, id: current._id },
   };
+};
+
+const reverse = (params) => {
+  const key = String(params.scheduleId);
+  const prev = undoLocks.get(key) ?? Promise.resolve();
+  const run = prev.catch(() => {}).then(() => runReverse(params));
+  const tracked = run.finally(() => {
+    if (undoLocks.get(key) === tracked) undoLocks.delete(key);
+  });
+  undoLocks.set(key, tracked);
+  return tracked;
 };
 
 const undoAction = ({ user, scheduleId, actionId, note }) => reverse({ user, scheduleId, actionId, mode: 'undo', note });

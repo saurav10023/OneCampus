@@ -35,6 +35,12 @@ import { generateOccurrences } from './occurrence.service.js';
 import { applyCancellation, revertCause } from './cancellation.service.js';
 import { updateEvent, deleteEvent } from './calendarEvent.service.js';
 import { ensureOfficialEvent, clipToSetup } from './officialJoin.service.js';
+import { clearSetupCache } from '../middlewares/setup.middleware.js';
+import {
+  getCachedOfficialSchedule,
+  setCachedOfficialSchedule,
+  clearOfficialScheduleCache,
+} from '../utils/officialScheduleCache.js';
 import {
   CAUSE_TYPE,
   ITEM_STATUS,
@@ -89,6 +95,22 @@ const recordUpdate = async (ctx, { targetKind, targetId, change, revision, statu
 
 // ---------- Subjects ----------
 
+const resolveSubjectConflicts = async (ctx, officialSubject) => {
+  const res = await SetupOfficialUpdate.updateMany(
+    {
+      setupId: ctx.setup._id,
+      targetKind: UPDATE_TARGET.SUBJECT,
+      targetId: officialSubject._id,
+      change: UPDATE_CHANGE.CONFLICT,
+      status: UPDATE_STATUS.PENDING,
+    },
+    { $set: { status: UPDATE_STATUS.APPLIED, readAt: new Date() } }
+  );
+  if (res.modifiedCount > 0 && officialSubject.key) {
+    ctx.resolvedSubjectKeys.add(officialSubject.key);
+  }
+};
+
 const syncSubjects = async (ctx, officialSubjects) => {
   const { setup, summary } = ctx;
   if (!officialSubjects.length) return;
@@ -131,7 +153,12 @@ const syncSubjects = async (ctx, officialSubjects) => {
       else update.$unset = { code: 1 };
       await Subject.updateOne({ _id: existing._id }, update);
       names.delete(existing.nameKey);
-      names.set(nameKey, { ...existing, name: s.name, nameKey });
+      if (existing.code) codes.delete(existing.code);
+      const updatedRef = { ...existing, name: s.name, nameKey, code: s.code ?? null };
+      names.set(nameKey, updatedRef);
+      byKey.set(s.key, updatedRef);
+      if (s.code) codes.set(s.code, updatedRef);
+      await resolveSubjectConflicts(ctx, s);
       if (existing.name !== s.name || (existing.code ?? null) !== (s.code ?? null)) {
         await recordUpdate(ctx, {
           targetKind: UPDATE_TARGET.SUBJECT, targetId: s._id, change: UPDATE_CHANGE.UPDATED, revision: s.revision,
@@ -153,7 +180,9 @@ const syncSubjects = async (ctx, officialSubjects) => {
         { $set: { origin: ORIGIN.OFFICIAL, officialKey: s.key, officialRevisionSeen: s.revision, officialDetached: false } }
       );
       eligible = eligible.filter((r) => String(r._id) !== String(exact.studentSubjectId));
-      byKey.set(s.key, { _id: exact.studentSubjectId });
+      const matchedRow = rows.find((r) => String(r._id) === String(exact.studentSubjectId)) ?? { _id: exact.studentSubjectId, name: s.name, nameKey, code: s.code ?? null };
+      byKey.set(s.key, { ...matchedRow, officialKey: s.key });
+      await resolveSubjectConflicts(ctx, s);
       await recordUpdate(ctx, {
         targetKind: UPDATE_TARGET.SUBJECT, targetId: s._id, change: UPDATE_CHANGE.ADDED, revision: s.revision,
         status: UPDATE_STATUS.APPLIED, summary: `Your subject was linked to the official "${s.name}"`,
@@ -172,7 +201,7 @@ const syncSubjects = async (ctx, officialSubjects) => {
       summary.subjects.conflicts += 1;
       continue;
     }
-    await Subject.updateOne(
+    const createdDoc = await Subject.findOneAndUpdate(
       { setupId: setup._id, officialKey: s.key },
       {
         $setOnInsert: {
@@ -180,10 +209,16 @@ const syncSubjects = async (ctx, officialSubjects) => {
           origin: ORIGIN.OFFICIAL, officialRevisionSeen: s.revision, officialDetached: false,
         },
       },
-      { upsert: true }
-    );
-    names.set(nameKey, { name: s.name, nameKey });
-    if (s.code) codes.set(s.code, { name: s.name });
+      { upsert: true, returnDocument: 'after' }
+    )
+      .select('name nameKey code origin officialKey officialRevisionSeen officialDetached isActive')
+      .lean();
+    if (createdDoc) {
+      byKey.set(s.key, createdDoc);
+      names.set(nameKey, createdDoc);
+      if (s.code) codes.set(s.code, createdDoc);
+    }
+    await resolveSubjectConflicts(ctx, s);
     await recordUpdate(ctx, {
       targetKind: UPDATE_TARGET.SUBJECT, targetId: s._id, change: UPDATE_CHANGE.ADDED, revision: s.revision,
       status: UPDATE_STATUS.APPLIED, summary: `Subject added: "${s.name}"`,
@@ -265,7 +300,17 @@ const syncRules = async (ctx, officialRules) => {
       }
       continue;
     }
-    if (rule.group && !ctx.groups.includes(rule.group)) continue;
+    if (rule.group && !ctx.groups.includes(rule.group)) {
+      if (existing && !existing.detachedFromOfficial && existing.isActive) {
+        await recordUpdate(ctx, {
+          targetKind: UPDATE_TARGET.RULE, targetId: rule._id, change: UPDATE_CHANGE.WITHDRAWN, revision: rule.revision,
+          status: UPDATE_STATUS.PENDING,
+          summary: `Your CR moved ${describeOfficialRule(rule, subjectName)} to group ${rule.group}. Remove it from your timetable too?`,
+        });
+        summary.classes.removalsWaiting += 1;
+      }
+      continue;
+    }
 
     if (existing) {
       if (existing.detachedFromOfficial || (existing.officialRevisionSeen ?? 0) >= rule.revision) continue;
@@ -347,7 +392,7 @@ const syncEventItem = async (ctx, item) => {
   }
 
   if (!event) {
-    const created = await ensureOfficialEvent({ setup, item });
+    const created = await ensureOfficialEvent({ setup, item, revisionSeen: 0 });
     if (created.affectsClasses) {
       const range = clipToSetup(setup, created.startDate, created.endDate);
       if (range.from <= range.to) {
@@ -355,6 +400,7 @@ const syncEventItem = async (ctx, item) => {
         summary.cancellations.applied += r.cancelled;
       }
     }
+    await CalendarEvent.updateOne({ _id: created._id }, { $set: { officialRevisionSeen: item.revision } });
     await recordUpdate(ctx, {
       targetKind: UPDATE_TARGET.ITEM, targetId: item._id, change: UPDATE_CHANGE.ADDED, revision: item.revision,
       status: UPDATE_STATUS.APPLIED, summary: `Added to your calendar: ${item.title}`,
@@ -413,12 +459,10 @@ const syncCancelItem = async (ctx, item) => {
 
   const filter = buildCancelFilter(item, ctx.subjectIdByKey);
   if (!filter) return;
-  // New or changed since the student last synced: drop the old footprint first, so a changed range
-  // is exact. An item only seen again through the overlap window is just applied (it adds what
-  // was missed and changes nothing else).
   const isNewOrChanged = item.revision > ctx.lastSeen;
-  let hadBefore = 0;
-  if (isNewOrChanged) hadBefore = (await revertCause({ setupId: setup._id, userId, cause })).total;
+  // Drop prior holds for active cancel items in the sync window so out-of-order range shrinks
+  // stay exact; only record a new student update notification when revision > lastSeen.
+  const hadBefore = (await revertCause({ setupId: setup._id, userId, cause })).total;
 
   const r = await applyCancellation({ setupId: setup._id, userId, filter, cause });
   summary.cancellations.applied += r.cancelled;
@@ -436,7 +480,22 @@ const syncItems = async (ctx, items) => {
   const ordered = [...items].sort((a, b) => Number(CANCEL_KINDS.has(a.kind)) - Number(CANCEL_KINDS.has(b.kind)));
   for (const item of ordered) {
     if (isOptedOut(ctx.optOuts, 'item', item._id)) continue;
-    if (!itemAppliesToStudent(item, ctx.groups)) continue;
+    if (!itemAppliesToStudent(item, ctx.groups)) {
+      if (CANCEL_KINDS.has(item.kind)) {
+        const type = item.kind === 'mass_bunk' ? CAUSE_TYPE.MASS_BUNK : CAUSE_TYPE.CLASS_CANCEL;
+        const r = await revertCause({ setupId: ctx.setup._id, userId: ctx.userId, cause: { type, id: item._id } });
+        if (r.total) {
+          await recordUpdate(ctx, {
+            targetKind: UPDATE_TARGET.ITEM, targetId: item._id, change: UPDATE_CHANGE.WITHDRAWN, revision: item.revision,
+            status: UPDATE_STATUS.APPLIED,
+            summary: `${item.title} was scoped to another group. ${r.total} class(es) were restored.`,
+            data: { restored: r.total },
+          });
+          ctx.summary.cancellations.restored += r.total;
+        }
+      }
+      continue;
+    }
     if (EVENT_KINDS.has(item.kind)) await syncEventItem(ctx, item);
     else if (CANCEL_KINDS.has(item.kind)) await syncCancelItem(ctx, item);
   }
@@ -444,30 +503,18 @@ const syncItems = async (ctx, items) => {
 
 // ---------- Entry point ----------
 
-// Cache official schedule metadata to prevent repetitive DB queries across parallel student reads
-const scheduleCache = new Map();
-const SCHEDULE_CACHE_TTL = 30 * 1000; // 30 seconds
+export { clearOfficialScheduleCache };
 
-export const clearOfficialScheduleCache = (id) => {
-  if (id) scheduleCache.delete(String(id));
-};
+const syncLocks = new Map();
 
-// Returns null (nothing to do), { status: 'unavailable' }, { status: 'current' } or { status: 'synced', ... }
-const syncSetup = async ({ setup }) => {
+const runSyncSetup = async ({ setup }) => {
   if (!setup.officialScheduleId || setup.status === 'archived') return null;
 
   const schedId = String(setup.officialScheduleId);
-  const now = Date.now();
-  const cached = scheduleCache.get(schedId);
-
-  let schedule;
-  if (cached && cached.expiresAt > now) {
-    schedule = cached.schedule;
-  } else {
+  let schedule = getCachedOfficialSchedule(schedId);
+  if (!schedule) {
     schedule = await OfficialSchedule.findById(setup.officialScheduleId).select('status contentRevision groups').lean();
-    if (schedule) {
-      scheduleCache.set(schedId, { schedule, expiresAt: now + SCHEDULE_CACHE_TTL });
-    }
+    if (schedule) setCachedOfficialSchedule(schedId, schedule);
   }
 
   if (!schedule || schedule.status !== SCHEDULE_STATUS.PUBLISHED) return { status: 'unavailable' };
@@ -491,20 +538,49 @@ const syncSetup = async ({ setup }) => {
     summary: newSummary(),
     subjectInfo: new Map(), // official subject key -> { id, name } (what the classes need)
     subjectIdByKey: new Map(), // official subject key -> id (what the cancel filters need)
+    resolvedSubjectKeys: new Set(), // subjects whose prior CONFLICT just cleared
   };
 
   await syncSubjects(ctx, subjects);
   // read after the subjects step, so a subject added just now is included
   ctx.subjectInfo = await loadSubjectMap(setup);
   ctx.subjectIdByKey = new Map([...ctx.subjectInfo].map(([key, v]) => [key, v.id]));
-  await syncRules(ctx, rules);
+
+  let rulesToSync = rules;
+  if (ctx.resolvedSubjectKeys.size) {
+    const seenRuleIds = new Set(rules.map((r) => String(r._id)));
+    const extraRules = await ScheduleRule.find({
+      scheduleId: schedule._id,
+      subjectKey: { $in: [...ctx.resolvedSubjectKeys] },
+      status: ITEM_STATUS.ACTIVE,
+    })
+      .sort({ revision: 1 })
+      .lean();
+    rulesToSync = [...rules, ...extraRules.filter((r) => !seenRuleIds.has(String(r._id)))];
+  }
+
+  await syncRules(ctx, rulesToSync);
   await syncItems(ctx, items);
 
   // Last: if anything above failed, the next read starts again from the same place
   await Setup.updateOne({ _id: setup._id }, { $max: { lastSyncedContentRevision: target } });
   setup.lastSyncedContentRevision = Math.max(lastSeen, target);
+  clearSetupCache(setup._id);
 
   return { status: 'synced', fromRevision: from, toRevision: target, ...ctx.summary };
+};
+
+// Returns null (nothing to do), { status: 'unavailable' }, { status: 'current' } or { status: 'synced', ... }
+const syncSetup = ({ setup }) => {
+  if (!setup?._id) return Promise.resolve(null);
+  const key = String(setup._id);
+  const prev = syncLocks.get(key) ?? Promise.resolve();
+  const run = prev.catch(() => {}).then(() => runSyncSetup({ setup }));
+  const tracked = run.finally(() => {
+    if (syncLocks.get(key) === tracked) syncLocks.delete(key);
+  });
+  syncLocks.set(key, tracked);
+  return tracked;
 };
 
 // ---------- The Official updates list ----------

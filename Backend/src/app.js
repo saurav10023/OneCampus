@@ -159,6 +159,12 @@ app.use((req, res) =>
 
 // Turns library errors into the same JSON shape as ApiError
 const normalizeError = (err) => {
+  if (err.type === 'entity.parse.failed') {
+    return { statusCode: 400, message: 'Invalid JSON body', errors: [] };
+  }
+  if (err.type === 'entity.too.large') {
+    return { statusCode: 413, message: 'Request body too large', errors: [] };
+  }
   if (err.statusCode) return err;
 
   if (err.name === 'ValidationError' && err.errors) {
@@ -173,12 +179,6 @@ const normalizeError = (err) => {
   }
   if (err.code === 11000) {
     return { statusCode: 409, message: 'Duplicate value', errors: Object.keys(err.keyPattern || {}) };
-  }
-  if (err.type === 'entity.parse.failed') {
-    return { statusCode: 400, message: 'Invalid JSON body', errors: [] };
-  }
-  if (err.type === 'entity.too.large') {
-    return { statusCode: 413, message: 'Request body too large', errors: [] };
   }
   if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError') {
     return { statusCode: 401, message: 'Invalid or expired token', errors: [] };

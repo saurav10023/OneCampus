@@ -69,10 +69,10 @@ const Attendance = () => {
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
 
-  const [data, setData] = useState(() => getCachedSetupOverview(setupId, false, 180000));
+  const [data, setData] = useState(() => getCachedSetupOverview(setupId, false, 180000, { freshOnly: true }));
   const [extras, setExtras] = useState([]);
   const [showArchived, setShowArchived] = useState(false);
-  const [loading, setLoading] = useState(() => !getCachedSetupOverview(setupId, false, 180000));
+  const [loading, setLoading] = useState(() => !getCachedSetupOverview(setupId, false, 180000, { freshOnly: true }));
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("all"); // "all" | "critical"
   const [openIds, setOpenIds] = useState(() => new Set());
@@ -97,6 +97,9 @@ const Attendance = () => {
 
   const load = useCallback(async () => {
     setError("");
+    const fresh = getCachedSetupOverview(setupId, showArchived, 180000, { freshOnly: true });
+    setData(fresh);
+    setLoading(!fresh);
     try {
       const [overview, exRes] = await Promise.all([
         attendanceApi.overview(setupId, showArchived),

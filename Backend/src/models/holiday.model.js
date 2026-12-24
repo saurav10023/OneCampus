@@ -24,11 +24,10 @@ const holidaySchema = new Schema(
 
 holidaySchema.index({ setupId: 1, startDate: 1, endDate: 1 });
 
-holidaySchema.pre('validate', function (next) {
+holidaySchema.pre('validate', function () {
   if (this.startDate && this.endDate && this.endDate < this.startDate) {
     this.invalidate('endDate', 'endDate must be on or after startDate');
   }
-  next();
 });
 
 const Holiday = mongoose.model('Holiday', holidaySchema);

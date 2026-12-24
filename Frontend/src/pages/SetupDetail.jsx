@@ -331,7 +331,17 @@ const SetupDetail = () => {
           {tab === "subjects" && <SubjectsTab setupId={setupId} readOnly={readOnly} />}
           {tab === "classes" && <ClassesTab setupId={setupId} setup={setup} readOnly={readOnly} />}
           {tab === "calendar" && <CalendarTab setupId={setupId} readOnly={readOnly} />}
-          {tab === "official" && <OfficialJoin setupId={setupId} readOnly={readOnly} />}
+          {tab === "official" && (
+            <OfficialJoin
+              setupId={setupId}
+              readOnly={readOnly}
+              onJoined={() => {
+                setImportKey((k) => k + 1);
+                setupsApi.get(setupId).then(setSetup).catch(() => {});
+                refreshUser();
+              }}
+            />
+          )}
           {tab === "settings" && <SettingsTab setup={setup} onUpdated={setSetup} readOnly={readOnly} />}
         </FadeIn>
       </div>

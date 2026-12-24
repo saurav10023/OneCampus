@@ -73,7 +73,17 @@ const recurringRuleSchema = new Schema(
     },
     
     // Double periods count as more than one class
-    attendanceUnits: { type: Number, required: true, min: 1, default: 1 },
+    attendanceUnits: {
+      type: Number,
+      required: true,
+      min: 1,
+      max: 6,
+      default: 1,
+      validate: {
+        validator: Number.isInteger,
+        message: 'attendanceUnits must be a whole number from 1 to 6',
+      },
+    },
     isActive: { type: Boolean, default: true },
     // Bumped automatically on save when a generation field changes (see the save hook)
     ruleVersion: { type: Number, default: 1, min: 1 },

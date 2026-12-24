@@ -1,5 +1,10 @@
 // jobs/permanentDeletion.job.js
 import { User } from "../models/user.model.js";
+import Setup from "../models/TimeTable/setup.model.js";
+import ScheduleRole from "../models/Official/scheduleRole.model.js";
+import { deleteSetupWithChildren } from "../services/setup.service.js";
+import { deleteFromCloudinary } from "../utils/cloudinary.js";
+import { clearUserCache } from "../middlewares/auth.middleware.js";
 import { ACCOUNT_DELETION_GRACE_DAYS } from "../utils/constants.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -12,23 +17,42 @@ const runPermanentDeletion = async () => {
         isDeleted: true,
         deletedAt: { $lte: cutoff }
     })
-        .select("_id")
+        .select("_id avatarPublicId")
         .lean();
 
     let deletedCount = 0;
 
-    for (const { _id } of candidates) {
-        // Re-check the state inside the delete itself, so an account restored
-        // after the find() above is never removed.
-        const result = await User.deleteOne({
+    for (const { _id, avatarPublicId } of candidates) {
+        // Re-check inside atomic claim/delete check so restored users are never removed.
+        const stillExpired = await User.exists({
             _id,
             isDeleted: true,
             deletedAt: { $lte: cutoff }
         });
+        if (!stillExpired) continue;
 
-        if (result.deletedCount === 1) {
-            deletedCount++;
-            // TODO: handle related records here once the data-retention policy is decided.
+        try {
+            const setups = await Setup.find({ ownerId: _id });
+            for (const setup of setups) {
+                await deleteSetupWithChildren(setup, _id, { alsoUnpublish: true });
+            }
+            await ScheduleRole.deleteMany({ userId: _id });
+
+            const result = await User.deleteOne({
+                _id,
+                isDeleted: true,
+                deletedAt: { $lte: cutoff }
+            });
+
+            if (result.deletedCount === 1) {
+                deletedCount++;
+                clearUserCache(_id);
+                if (avatarPublicId) {
+                    await deleteFromCloudinary(avatarPublicId).catch(() => {});
+                }
+            }
+        } catch (err) {
+            console.error(`Permanent deletion failed for user ${_id}:`, err.message);
         }
     }
 

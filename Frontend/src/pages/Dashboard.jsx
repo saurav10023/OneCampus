@@ -63,7 +63,7 @@ export default function Dashboard() {
     return normalizeDay(c.value, setup);
   });
   const [att, setAtt] = useState(() => {
-    const c = getCachedSetupOverview(setupId, false, 180000);
+    const c = getCachedSetupOverview(setupId, false, 180000, { freshOnly: true });
     return c ? normAttendance(c, target) : null;
   });
   const [tomorrow, setTomorrow] = useState(null);
@@ -83,6 +83,8 @@ export default function Dashboard() {
   const [helpOpen, setHelpOpen] = useState(false);
 
   const aliveRef = useRef(true);
+  const todayDateRef = useRef(today?.date || "");
+  todayDateRef.current = today?.date || "";
 
   const remaining = useRemainingClasses(setup, {
     subjects: att?.subjects,
@@ -94,8 +96,7 @@ export default function Dashboard() {
       if (!silent) setLoading((prev) => prev || (!today && !att));
       setError("");
       try {
-        const now = new Date();
-        const todayIso = now.toISOString().slice(0, 10);
+        const todayIso = todayInZone(setup.timezone);
         const tomIso = addDays(todayIso, 1);
         const backFrom = addDays(todayIso, -7);
         const futTo = addDays(todayIso, 14);
@@ -167,16 +168,29 @@ export default function Dashboard() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [setupId, target]
+    [setupId, setup, target]
   );
 
   useEffect(() => {
     aliveRef.current = true;
     loadAll();
+    const onFocus = () => loadAll({ silent: true });
+    const onVis = () => {
+      if (document.visibilityState === "visible") loadAll({ silent: true });
+    };
+    const midnightTimer = setInterval(() => {
+      const liveDate = todayDateRef.current;
+      if (liveDate && liveDate !== todayInZone(setup.timezone)) loadAll({ silent: true });
+    }, 60000);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
     return () => {
       aliveRef.current = false;
+      clearInterval(midnightTimer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
     };
-  }, [loadAll]);
+  }, [loadAll, setup.timezone]);
 
   const bySubject = useMemo(() => {
     const m = {};
@@ -280,7 +294,7 @@ export default function Dashboard() {
     }
   };
 
-  const todayIso = today?.date || isoUtc(new Date());
+  const todayIso = today?.date || todayInZone(setup.timezone);
   const pendingTodayCount = (today?.classes || []).filter((c) => (!c.status || c.status === "pending") && !c.lock?.locked).length;
   const totalBacklog = backlog.reduce((a, g) => a + g.classes.length, 0);
 

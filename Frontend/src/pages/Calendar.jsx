@@ -8,7 +8,7 @@ import {
 import { attendanceApi, errMsg, eventsApi, extraApi, occurrencesApi, toDateInput } from "../api/endpoints";
 import { normAttendance, normOcc } from "../api/home";
 import { adviceOf, round1 } from "../lib/attendance";
-import { isVisibleClass } from "../lib/dates";
+import { isVisibleClass, todayInZone } from "../lib/dates";
 import { AttendanceClassRow, projectAttendance } from "../components/AttendanceClassRow";
 import { Alert, Badge, Button, Card, Field, Modal, PageHeader, cx } from "../components/Ui";
 import { SkeletonCards } from "../components/Ux";
@@ -32,7 +32,6 @@ const shiftMonth = (y, m, n) => {
   const t = new Date(Date.UTC(y, m + n, 1));
   return { y: t.getUTCFullYear(), m: t.getUTCMonth() };
 };
-const todayIn = (tz) => new Intl.DateTimeFormat("en-CA", { timeZone: tz || "Asia/Kolkata" }).format(new Date());
 
 const F_MONTH = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "long", year: "numeric" });
 const F_LONG = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" });
@@ -92,8 +91,27 @@ export default function Calendar() {
   const location = useLocation();
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
-  const today = useMemo(() => todayIn(setup.timezone), [setup.timezone]);
+  const [today, setToday] = useState(() => todayInZone(setup.timezone));
   const focusDate = location.state?.focusDate;
+
+  useEffect(() => {
+    const syncToday = () => {
+      const next = todayInZone(setup.timezone);
+      setToday((prev) => (prev === next ? prev : next));
+    };
+    syncToday();
+    const timer = setInterval(syncToday, 60000);
+    const onVis = () => {
+      if (document.visibilityState === "visible") syncToday();
+    };
+    window.addEventListener("focus", syncToday);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", syncToday);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [setup.timezone]);
 
   const initialDate = focusDate && /^\d{4}-\d{2}-\d{2}$/.test(focusDate) ? focusDate : today;
   const [cursor, setCursor] = useState(() => ({

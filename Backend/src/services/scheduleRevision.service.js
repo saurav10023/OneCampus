@@ -1,6 +1,7 @@
 import ApiError from '../utils/ApiError.js';
 import OfficialSchedule from '../models/Official/officialSchedule.model.js';
 import ScheduleAction from '../models/Official/scheduleAction.model.js';
+import { clearOfficialScheduleCache } from '../utils/officialScheduleCache.js';
 
 // Takes the next revision number. One atomic increment, so two CR edits can never share one.
 const allocateRevision = async (scheduleId) => {
@@ -12,6 +13,7 @@ const allocateRevision = async (scheduleId) => {
     .select('contentRevision')
     .lean();
   if (!updated) throw new ApiError(404, 'Schedule not found');
+  clearOfficialScheduleCache(scheduleId);
   return updated.contentRevision;
 };
 

@@ -4,6 +4,7 @@ import RecurringRule from '../models/TimeTable/recurringRule.model.js';
 import Occurrence from '../models/Schedule/occurrence.model.js';
 import OccurrenceStatus from '../models/Attendance/occurrenceStatus.model.js';
 import ExtraClassAdjustment from '../models/Attendance/extraClassAdjustment.model.js';
+import { resyncPendingSubjectConflicts } from './officialUpdate.service.js';
 import { planRuleMerge, unionRange, pickStatusRow, combineExtras } from '../utils/subjectMergePlan.js';
 
 // Merges `source` into `target`: the source subject disappears and everything it owned moves to
@@ -244,6 +245,7 @@ const mergeSubjects = async ({ setup, userId, sourceId, targetId, prefer = 'targ
   const plan = await buildPlan({ setup, userId, source, target, prefer });
   const summary = describe(plan, source, target);
   await executePlan({ setup, source, target, plan });
+  await resyncPendingSubjectConflicts(setup).catch(() => null);
   return { ...summary, merged: true };
 };
 

@@ -3,7 +3,7 @@ import { homeApi, normOcc, normEvent, normAttendance, msg } from "../../api/home
 import { occurrencesApi, resolveActiveSetup } from "../../api/endpoints";
 import { getCached, getFreshCached, hydrateCached, setCached } from "../../lib/appCache";
 import { shiftCounts, statusDelta } from "../../lib/attendance";
-import { isVisibleClass, todayInZone } from "../../lib/dates";
+import { isVisibleClass, todayInZone, addDays as addDaysIso } from "../../lib/dates";
 import { toIso, addDays, pad } from "./Shared";
 
 const mergeDays = (...lists) => {
@@ -265,10 +265,9 @@ export const useLive = (enabled) => {
       }
       const setup = resolved.setup;
       const id = setup._id;
-      const now = new Date();
-      const todayGuess = toIso(now);
-      const backlogFrom = toIso(addDays(now, -7));
-      const backlogTo = toIso(addDays(now, -1));
+      const todayGuess = todayInZone(setup.timezone);
+      const backlogFrom = addDaysIso(todayGuess, -7);
+      const backlogTo = addDaysIso(todayGuess, -1);
 
       const bundled = await homeApi.bundle(id);
       if (!aliveRef.current || mine !== seqRef.current) return;
@@ -283,7 +282,11 @@ export const useLive = (enabled) => {
         status = bundled.official;
         rolesList = bundled.roles || [];
         backlogRaw = bundled.backlog || [];
-        joined = Boolean(status?.joined ?? status?.isJoined ?? setup.officialScheduleId);
+        joined = Boolean(
+          status
+            ? status.officialStatus === "joined" || status.officialStatus === "unavailable" || status.joined || status.isJoined
+            : setup.officialScheduleId
+        );
         extra = joined ? bundled.updates || [] : bundled.joinable || [];
       } else {
         const guessJoined = Boolean(setup.officialScheduleId);
@@ -308,7 +311,11 @@ export const useLive = (enabled) => {
         status = ok(4);
         rolesList = ok(5) || [];
         backlogRaw = occList(ok(6));
-        joined = Boolean(status?.joined ?? status?.isJoined ?? setup.officialScheduleId);
+        joined = Boolean(
+          status
+            ? status.officialStatus === "joined" || status.officialStatus === "unavailable" || status.joined || status.isJoined
+            : setup.officialScheduleId
+        );
         extra =
           joined === guessJoined
             ? ok(7) || []
@@ -380,9 +387,14 @@ export const useLive = (enabled) => {
     const onVis = () => {
       if (document.visibilityState === "visible") load();
     };
+    const midnightTimer = setInterval(() => {
+      const cur = vmRef.current;
+      if (cur && !isCurrentDayVm(cur)) load();
+    }, 60000);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
     return () => {
+      clearInterval(midnightTimer);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVis);
     };
@@ -450,6 +462,7 @@ export const useLive = (enabled) => {
     const dLeft = classDate >= todayIso ? rawDelta.dLeft : 0;
 
     setNote("");
+    const prevBacklog = curVm.backlog;
     patch(c.id, nextStatus, c, dAtt, dHeld, dLeft);
     try {
       await (clearing ? homeApi.clear(sid, c.id) : homeApi.mark(sid, c.id, status, override));
@@ -458,18 +471,26 @@ export const useLive = (enabled) => {
         if (!p.vm) return p;
         const wDays = w ? normDays(w, p.vm.setup) : null;
         const refreshedToday = wDays?.find((d) => d.date === p.vm.today?.date);
+        const nextBacklog =
+          nextStatus !== "pending"
+            ? (p.vm.backlog || [])
+                .map((grp) => ({ ...grp, classes: (grp.classes || []).filter((x) => x.id !== c.id) }))
+                .filter((grp) => grp.classes.length > 0)
+            : p.vm.backlog;
         const nextVm = {
           ...p.vm,
           today: refreshedToday ? { ...p.vm.today, classes: refreshedToday.classes } : p.vm.today,
           att: normAttendance(a, p.vm.target),
           week: wDays || p.vm.week,
           days: wDays ? mergeDays(p.vm.days, wDays) : p.vm.days,
+          backlog: nextBacklog,
         };
         setCached(HOME_VM_KEY, nextVm, { persist: true });
         return { ...p, vm: nextVm };
       });
     } catch (e) {
       patch(c.id, prevStatus, c, -dAtt, -dHeld, -dLeft);
+      setSt((p) => (p.vm ? { ...p, vm: { ...p.vm, backlog: prevBacklog } } : p));
       setNote(msg(e));
     }
   };

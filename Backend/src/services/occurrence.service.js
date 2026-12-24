@@ -146,13 +146,15 @@ const reconcileRangeStatuses = async ({
       );
       restoredIds.push(occurrenceId);
     } else if (!row) {
-      operations.push(
-        statusUpsert(occurrenceId, userId, setupId, {
-          status: newStatus,
-          previousStatus: null,
-          reason,
-        })
-      );
+      if (newStatus && newStatus !== ATTENDANCE_STATUS.PENDING) {
+        operations.push(
+          statusUpsert(occurrenceId, userId, setupId, {
+            status: newStatus,
+            previousStatus: null,
+            reason,
+          })
+        );
+      }
       addedIds.push(occurrenceId);
     }
   }

@@ -14,6 +14,8 @@ import { canEditSchedule, isCollegeAdmin } from '../utils/schedulePermissions.js
 import { canonicalSnapshot } from '../utils/scheduleActions.js';
 import { allocateRevision, recordAction } from './scheduleRevision.service.js';
 import { loadActiveRoles } from './scheduleRole.service.js';
+import { clearSetupCache } from '../middlewares/setup.middleware.js';
+import { clearOfficialScheduleCache } from '../utils/officialScheduleCache.js';
 import {
   ACTION_OP,
   ACTION_TARGET,
@@ -411,6 +413,7 @@ const updateSchedule = async ({ user, scheduleId, input }) => {
     schedule.semesterEnd = input.semesterEnd;
   }
   await saveOrThrow(schedule);
+  clearOfficialScheduleCache(schedule._id);
 
   if (groupsChanged) {
     await recordAction({
@@ -432,10 +435,8 @@ const updateSchedule = async ({ user, scheduleId, input }) => {
 
 // from: the statuses this change may start from.
 // guard: an extra check that may throw.
-// beforeChange: side effects that run after the checks but BEFORE the status flips. They must be
-//   repeatable: if one fails or the process crashes, the schedule keeps its old status and the
-//   request can simply be sent again.
-const changeStatus = async ({ user, scheduleId, from, to, op, summary, verb, note, guard, beforeChange }) => {
+// afterChange: repeatable side effects that run AFTER the schedule status flip saves.
+const changeStatus = async ({ user, scheduleId, from, to, op, summary, verb, note, guard, afterChange }) => {
   const { schedule, actor } = await loadEditableSchedule({ user, scheduleId });
   if (!from.includes(schedule.status)) {
     throw new ApiError(409, `This schedule is ${schedule.status}, so it cannot be ${verb}`);
@@ -444,12 +445,13 @@ const changeStatus = async ({ user, scheduleId, from, to, op, summary, verb, not
   const students = await countAttachedStudents(schedule._id);
   if (guard) guard({ schedule, students });
 
-  if (beforeChange) await beforeChange({ schedule, students });
-
   const before = canonicalSnapshot('schedule', schedule);
   const seq = await allocateRevision(schedule._id);
   schedule.status = to;
   await saveOrThrow(schedule);
+  clearOfficialScheduleCache(schedule._id);
+
+  if (afterChange) await afterChange({ schedule, students });
 
   await recordAction({
     scheduleId: schedule._id,
@@ -521,6 +523,7 @@ const archiveAttachedSetups = async (scheduleIds, reason = 'official_schedule_ar
     { _id: { $in: setupIds }, status: SETUP_STATUS.ACTIVE },
     { $set: { status: SETUP_STATUS.ARCHIVED, archivedAt: new Date(), archivedReason: reason } }
   );
+  setupIds.forEach((id) => clearSetupCache(id));
   // An archived setup must not stay selected as the user's active one
   await User.updateMany({ activeSetupId: { $in: setupIds } }, { $unset: { activeSetupId: 1 } });
   // Waiting official changes mean nothing on an ended setup
@@ -539,7 +542,7 @@ const archiveSchedule = ({ user, scheduleId, note }) =>
     op: ACTION_OP.UPDATE,
     verb: 'archived',
     summary: 'Archived the schedule',
-    beforeChange: ({ schedule }) => archiveAttachedSetups(schedule._id),
+    afterChange: ({ schedule }) => archiveAttachedSetups(schedule._id),
   });
 
 // One-off repair: schedules archived before the cascade existed left their students' setups

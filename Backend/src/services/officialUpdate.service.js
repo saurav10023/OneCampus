@@ -28,6 +28,7 @@ import {
   deleteRuleWithChildren,
 } from './recurringRule.service.js';
 import { syncSetup } from './officialSync.service.js';
+import { clearSetupCache } from '../middlewares/setup.middleware.js';
 import { ITEM_STATUS, ORIGIN } from '../utils/constants.js';
 
 // What a student can do with the Official updates list, their hidden official items and the link
@@ -150,6 +151,8 @@ const applyRuleChange = async ({ setup, userId, update, confirmOverlap }) => {
 
   if (VERSION_FIELDS.some((f) => rule.isModified(f))) rule.ruleVersion = previous.ruleVersion + 1;
 
+  await rule.validate();
+
   let sync = null;
   if (SCHEDULE_FIELDS.some((f) => rule.isModified(f))) {
     const today = fromDateText(nowInZone(setup.timezone).date);
@@ -264,8 +267,26 @@ const listOptOuts = async ({ setup }) => {
 // Lowers the sync mark so the record is read again, then syncs now so the student sees the result
 const resyncFrom = async (setup, revision) => {
   await Setup.updateOne({ _id: setup._id }, { $min: { lastSyncedContentRevision: markBefore(revision) } });
+  clearSetupCache(setup._id);
   const fresh = await Setup.findById(setup._id);
   return syncSetup({ setup: fresh });
+};
+
+// If the student resolved a subject clash (by renaming or merging), re-sync from the earliest
+// pending subject conflict so the skipped official subject and its classes arrive right away.
+const resyncPendingSubjectConflicts = async (setup) => {
+  if (!setup?.officialScheduleId) return null;
+  const earliestConflict = await SetupOfficialUpdate.findOne({
+    setupId: setup._id,
+    targetKind: 'subject',
+    change: 'conflict',
+    status: UPDATE_STATUS.PENDING,
+  })
+    .sort({ revision: 1 })
+    .select('revision')
+    .lean();
+  if (!earliestConflict) return null;
+  return resyncFrom(setup, earliestConflict.revision);
 };
 
 // Un-hides an official item. The next sync adds it back (a deleted class or event comes back).
@@ -275,6 +296,7 @@ const restoreOptOut = async ({ setup, kind, id }) => {
   if (!hasOptOut(setup.officialOptOuts, kind, id)) throw new ApiError(404, 'You have not hidden this item');
 
   await Setup.updateOne({ _id: setup._id }, { $pull: { officialOptOuts: { kind, id } } });
+  clearSetupCache(setup._id);
   const record = await loadOfficialRecord(setup, kind, id);
   // The CR's record may be gone: then there is nothing to bring back and the entry is just cleared
   const sync = record ? await resyncFrom(setup, record.revision) : null;
@@ -354,4 +376,5 @@ export {
   reattachRule,
   detachSubject,
   reattachSubject,
+  resyncPendingSubjectConflicts,
 };

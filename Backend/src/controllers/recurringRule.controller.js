@@ -115,8 +115,10 @@ const normalizeRuleInput = (input) => {
     if (out[field] === undefined) continue;
     const value =
       typeof out[field] === 'string' && out[field].trim() !== '' ? Number(out[field]) : out[field];
-    if (typeof value !== 'number' || Number.isNaN(value)) errors.push(`${field} must be a number`);
-    else out[field] = value;
+    if (typeof value !== 'number' || !Number.isFinite(value)) errors.push(`${field} must be a valid number`);
+    else if (field === 'attendanceUnits' && (!Number.isInteger(value) || value < 1 || value > 6)) {
+      errors.push('attendanceUnits must be a whole number from 1 to 6');
+    } else out[field] = value;
   }
 
   for (const field of TEXT_FIELDS) {
@@ -370,6 +372,9 @@ const updateRule = asyncHandler(async (req, res) => {
   if (VERSION_FIELDS.some((field) => rule.isModified(field))) {
     rule.ruleVersion = previous.ruleVersion + 1;
   }
+
+  // Validate before touching occurrences so validation failures leave classes intact
+  await rule.validate();
 
   let sync = null;
   if (scheduleChanged) {

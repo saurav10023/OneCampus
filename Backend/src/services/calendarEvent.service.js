@@ -1,4 +1,5 @@
 import CalendarEvent from '../models/Calendar/calendarEvent.model.js';
+import ApiError from '../utils/ApiError.js';
 import {
   CAUSE_TYPE,
   EVENT_SOURCE,
@@ -121,6 +122,16 @@ const createEvent = async ({ setup, userId, input }) => {
 const updateEvent = async ({ setup, userId, event, input }) => {
   const fields = pickFields(input);
   const wasCancelling = isCancelling(event);
+  const previousSnapshot = {
+    title: event.title,
+    type: event.type,
+    startDate: event.startDate,
+    endDate: event.endDate,
+    startTime: event.startTime,
+    endTime: event.endTime,
+    affectsClasses: event.affectsClasses,
+    note: event.note,
+  };
 
   const nextType = fields.type ?? event.type;
   if (fields.type !== undefined && fields.type !== event.type && fields.affectsClasses === undefined) {
@@ -156,9 +167,22 @@ const updateEvent = async ({ setup, userId, event, input }) => {
     throw err;
   }
 
-  // Always applied when the event cancels classes: safe to run twice, and it makes a retry
-  // after a crash finish the job
-  const cancellation = await applyFootprint(setup, userId, event);
+  let cancellation;
+  try {
+    // Always applied when the event cancels classes: safe to run twice, and makes a retry
+    // after a crash finish the job
+    cancellation = await applyFootprint(setup, userId, event);
+  } catch (err) {
+    try {
+      await revertFootprint(setup, userId, event).catch(() => {});
+      for (const [key, value] of Object.entries(previousSnapshot)) {
+        event.set(key, value);
+      }
+      await event.save();
+      if (wasCancelling) await applyFootprint(setup, userId, event).catch(() => {});
+    } catch {}
+    throw err;
+  }
   return { event, cancellation, warnings: buildWarnings(setup, event) };
 };
 
@@ -178,9 +202,7 @@ const deleteEvent = async ({ setup, userId, event }) => {
 // Turns a draft into a real event. Only drafts can be confirmed.
 const confirmEvent = async ({ setup, userId, event }) => {
   if (event.confirmedAt) {
-    const err = new Error('Event is already confirmed');
-    err.statusCode = 409;
-    throw err;
+    throw new ApiError(409, 'Event is already confirmed');
   }
 
   event.confirmedAt = new Date();

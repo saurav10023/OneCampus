@@ -23,6 +23,12 @@ setInterval(() => {
   }
 }, 5 * 60 * 1000).unref();
 
+const cloneSetupDoc = (doc) => ({
+  ...doc,
+  officialGroups: Array.isArray(doc.officialGroups) ? [...doc.officialGroups] : [],
+  officialOptOuts: Array.isArray(doc.officialOptOuts) ? doc.officialOptOuts.map((o) => ({ ...o })) : [],
+});
+
 // Never trust a client-supplied setup id: ownership is checked in the query itself
 const loadOwnedSetup = asyncHandler(async (req, _res, next) => {
   const { setupId } = req.params;
@@ -31,18 +37,22 @@ const loadOwnedSetup = asyncHandler(async (req, _res, next) => {
     throw new ApiError(400, 'Invalid setup id');
   }
 
+  const isRead = req.method === 'GET' || req.method === 'HEAD';
   const cacheKey = `${setupId}:${req.user._id}`;
   const now = Date.now();
-  const cached = setupCache.get(cacheKey);
+  const cached = isRead ? setupCache.get(cacheKey) : null;
 
   let setup;
   if (cached && cached.expiresAt > now) {
-    setup = cached.setup;
+    setup = Setup.hydrate(cloneSetupDoc(cached.doc));
+  } else if (isRead) {
+    const doc = await Setup.findOne({ _id: setupId, ownerId: req.user._id }).lean();
+    if (doc) {
+      setupCache.set(cacheKey, { doc, expiresAt: now + SETUP_CACHE_TTL });
+      setup = Setup.hydrate(cloneSetupDoc(doc));
+    }
   } else {
     setup = await Setup.findOne({ _id: setupId, ownerId: req.user._id });
-    if (setup) {
-      setupCache.set(cacheKey, { setup, expiresAt: now + SETUP_CACHE_TTL });
-    }
   }
 
   // 404 (not 403) so other users' setup ids are not revealed

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { verifyJWT } from '../middlewares/auth.middleware.js';
+import { scheduleEditLimiter } from '../middlewares/rateLimiting.middleware.js';
 import { validateScheduleIdParam } from '../validators/officialSchedule.validator.js';
 import {
   validateActionIdParam,
@@ -14,7 +15,7 @@ import { list, get, undo, redo, revert, impact } from '../controllers/scheduleAc
 const router = Router({ mergeParams: true }); // so :scheduleId from the mount path is visible
 
 // Behind verifyJWT only: the services check the caller's ScheduleRole for this schedule
-router.use(verifyJWT, validateScheduleIdParam);
+router.use(verifyJWT, scheduleEditLimiter, validateScheduleIdParam);
 
 router.get('/', validateActionListQuery, list);
 // Before /:actionId, so "impact-preview" is not read as an id

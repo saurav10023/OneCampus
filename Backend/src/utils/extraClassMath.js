@@ -104,6 +104,8 @@ const matchCollegeRecord = ({
 // and the setup started a while ago
 const shouldSuggestStartingBalance = ({ adjustmentCount, setupStart, today, hasMarks }) => {
   if (adjustmentCount > 0 || hasMarks) return false;
+  if (!(setupStart instanceof Date) || !(today instanceof Date)) return false;
+  if (Number.isNaN(setupStart.getTime()) || Number.isNaN(today.getTime())) return false;
   return (today.getTime() - setupStart.getTime()) / DAY_MS >= SUGGEST_AFTER_DAYS;
 };
 

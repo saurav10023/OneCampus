@@ -1,5 +1,6 @@
 // controllers/user.controller.js
 import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
 import { User, normalizeMobile } from "../models/user.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
@@ -12,6 +13,7 @@ import {
 
 import fs from "fs";
 import { uploadOnCloudinary, deleteFromCloudinary } from "../utils/cloudinary.js";
+import { clearUserCache } from "../middlewares/auth.middleware.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -262,6 +264,7 @@ const loginUser = asyncHandler(async (req, res) => {
     // One save for the restore (if any) and the login time
     user.lastLoginAt = new Date();
     await user.save({ validateBeforeSave: false });
+    if (accountRestored) clearUserCache(user._id);
 
     const accessToken = user.generateAccessToken();
     const loggedInUser = await User.findById(user._id).select("-password");
@@ -284,6 +287,21 @@ const loginUser = asyncHandler(async (req, res) => {
 // ---- LOGOUT ----
 // Clears this device's cookie only. The frontend deletes its stored token. Other devices stay logged in.
 const logoutUser = asyncHandler(async (req, res) => {
+    let uid = req.user?._id;
+    if (!uid) {
+        const header = req.header("Authorization");
+        const match = typeof header === "string" ? header.match(/^Bearer\s+(.+)$/i) : null;
+        const token = match?.[1]?.trim() || req.cookies?.accessToken || null;
+        if (token) {
+            try {
+                const decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET);
+                uid = decoded?._id;
+            } catch {
+                /* ignore invalid/expired token on logout */
+            }
+        }
+    }
+    clearUserCache(uid);
     return res
         .status(200)
         .clearCookie("accessToken", baseCookieOptions)
@@ -291,11 +309,19 @@ const logoutUser = asyncHandler(async (req, res) => {
 });
 
 // ---- GET CURRENT USER ----
-// verifyJWT has already attached req.user (password excluded, toJSON strips internals).
+// Strip internal auth fields explicitly because verifyJWT attaches a .lean() object.
 const getCurrentUser = asyncHandler(async (req, res) => {
+    const {
+        password: _password,
+        passwordChangedAt: _passwordChangedAt,
+        tokenVersion: _tokenVersion,
+        avatarPublicId: _avatarPublicId,
+        __v: _v,
+        ...safeUser
+    } = req.user || {};
     return res
         .status(200)
-        .json(new ApiResponse(200, req.user, "Current user fetched successfully"));
+        .json(new ApiResponse(200, safeUser, "Current user fetched successfully"));
 });
 
 // ---- UPDATE CURRENT USER ----
@@ -359,6 +385,7 @@ const updateCurrentUser = asyncHandler(async (req, res) => {
             if (uploaded) deleteFromCloudinary(uploaded.public_id); // don't leave an orphan
             throw toApiError(error);
         }
+        clearUserCache(user._id);
 
         // Delete the previous image only after the save succeeded.
         if (oldPublicId && oldPublicId !== user.avatarPublicId) {
@@ -392,12 +419,14 @@ const changePassword = asyncHandler(async (req, res) => {
 
     user.password = newPassword; // hashed by the pre-save hook
     user.passwordChangedAt = new Date(); // verifyJWT rejects tokens issued before this
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
 
     try {
         await user.save();
     } catch (error) {
         throw toApiError(error);
     }
+    clearUserCache(user._id);
 
     const accessToken = user.generateAccessToken();
 
@@ -410,9 +439,10 @@ const changePassword = asyncHandler(async (req, res) => {
 // ---- REQUEST ACCOUNT DELETION (own account) ----
 const requestAccountDeletion = asyncHandler(async (req, res) => {
     await User.findByIdAndUpdate(req.user._id, {
-        isDeleted: true,
-        deletedAt: new Date()
+        $set: { isDeleted: true, deletedAt: new Date() },
+        $inc: { tokenVersion: 1 },
     });
+    clearUserCache(req.user._id);
 
     return res
         .status(200)
@@ -447,7 +477,9 @@ const adminDeleteUser = asyncHandler(async (req, res) => {
 
     target.isDeleted = true;
     target.deletedAt = new Date();
+    target.tokenVersion = (target.tokenVersion ?? 0) + 1;
     await target.save({ validateBeforeSave: false });
+    clearUserCache(target._id);
 
     return res
         .status(200)
@@ -505,6 +537,7 @@ const manageUserRole = asyncHandler(async (req, res) => {
         { role: newRole },
         { returnDocument: "after" }
     ).select("-password");
+    clearUserCache(target._id);
 
     return res
         .status(200)

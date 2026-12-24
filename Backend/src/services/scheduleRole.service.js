@@ -164,12 +164,20 @@ const approveRole = async ({ roleId, adminUserId, note }) => {
   if (role.role === SCHEDULE_ROLE.CR) {
     // Two approvals sent at the exact same moment could both pass this check, so the limit can
     // be exceeded by one at worst. An admin can revoke the extra CR.
-    const activeCrs = await ScheduleRole.countDocuments({
+    const activeRoleHolders = await ScheduleRole.find({
       role: SCHEDULE_ROLE.CR,
       branch: role.branch,
       section: role.section,
       status: STATUS.ACTIVE,
-    });
+    })
+      .select('userId')
+      .lean();
+    const activeCrs = activeRoleHolders.length
+      ? await User.countDocuments({
+          _id: { $in: activeRoleHolders.map((r) => r.userId) },
+          isDeleted: { $ne: true },
+        })
+      : 0;
     if (!hasFreeCrSeat(activeCrs, MAX_ACTIVE_CRS_PER_SCHEDULE)) {
       throw new ApiError(409, `This class already has ${MAX_ACTIVE_CRS_PER_SCHEDULE} active CRs. Revoke one first.`);
     }

@@ -49,11 +49,11 @@ const storage = {
 };
 
 const setSession = ({ user, accessToken } = {}) => {
+  if (accessToken) storage.set("accessToken", accessToken);
   if (user) {
     storage.set("user", JSON.stringify(user));
     setCacheScope(user?._id || user?.id);
   }
-  if (accessToken) storage.set("accessToken", accessToken);
 };
 
 const clearSession = () => {
@@ -168,7 +168,7 @@ export const changePassword = async ({ currentPassword, newPassword }) => {
 };
 
 // ---------------------------------------------------------------------------
-// Saved accounts on device for One-Tap Login
+// Saved accounts on device for Quick-Fill Login (identifier & display info only)
 // ---------------------------------------------------------------------------
 
 const SAVED_ACCOUNTS_KEY = "savedLoginAccounts";
@@ -177,11 +177,9 @@ const MAX_SAVED_ACCOUNTS = 5;
 const normalizeSavedAccount = (item) => {
   if (!item || typeof item !== "object") return null;
   const identifier = String(item.identifier || "").trim();
-  const password = String(item.password || "");
-  if (!identifier || !password) return null;
+  if (!identifier) return null;
   return {
     identifier,
-    password,
     fullName: String(item.fullName || "").trim(),
     username: String(item.username || "").trim(),
     role: String(item.role || "").trim(),
@@ -195,16 +193,21 @@ export const getSavedAccounts = async () => {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map(normalizeSavedAccount).filter(Boolean).slice(0, MAX_SAVED_ACCOUNTS);
+    const hadLegacyPassword = parsed.some((item) => item && typeof item === "object" && "password" in item);
+    const clean = parsed.map(normalizeSavedAccount).filter(Boolean).slice(0, MAX_SAVED_ACCOUNTS);
+    if (hadLegacyPassword) {
+      if (clean.length) storage.set(SAVED_ACCOUNTS_KEY, JSON.stringify(clean));
+      else storage.remove(SAVED_ACCOUNTS_KEY);
+    }
+    return clean;
   } catch {
     return [];
   }
 };
 
-export const saveLoginAccount = async ({ identifier, password, user } = {}) => {
+export const saveLoginAccount = async ({ identifier, user } = {}) => {
   const cleanId = String(identifier || user?.username || user?.mobile || "").trim();
-  const cleanPw = String(password || "");
-  if (!cleanId || !cleanPw) return getSavedAccounts();
+  if (!cleanId) return getSavedAccounts();
 
   const existing = await getSavedAccounts();
   const idLower = cleanId.toLowerCase();
@@ -212,7 +215,6 @@ export const saveLoginAccount = async ({ identifier, password, user } = {}) => {
 
   const entry = {
     identifier: cleanId,
-    password: cleanPw,
     fullName: String(user?.fullName || "").trim(),
     username: String(user?.username || "").trim(),
     role: String(user?.role || "").trim(),
@@ -244,6 +246,8 @@ export const removeSavedAccount = async (identifier) => {
   return next;
 };
 
-export { getStoredUser, clearSession };
+const hasStoredToken = () => Boolean(storage.get("accessToken"));
+
+export { getStoredUser, clearSession, hasStoredToken };
 
 export default API;

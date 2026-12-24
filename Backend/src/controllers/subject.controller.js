@@ -10,6 +10,7 @@ import {
   isValidId,
 } from '../services/subject.service.js';
 import { previewSubjectMerge, mergeSubjects } from '../services/subjectMerge.service.js';
+import { resyncPendingSubjectConflicts } from '../services/officialUpdate.service.js';
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const assertWritable = (setup) => {
@@ -163,6 +164,7 @@ const updateSubject = asyncHandler(async (req, res) => {
     if (isDuplicateKey(err)) throw duplicateSubjectError(err);
     throw err;
   }
+  await resyncPendingSubjectConflicts(req.setup).catch(() => null);
   return res.status(200).json(new ApiResponse(200, { subject, warnings }, 'Subject updated successfully'));
 });
 

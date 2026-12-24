@@ -4,6 +4,7 @@ import Setup from '../models/TimeTable/setup.model.js';
 import RecurringRule from '../models/TimeTable/recurringRule.model.js';
 import CalendarEvent from '../models/Calendar/calendarEvent.model.js';
 import { ORIGIN, OPT_OUT_KIND } from '../utils/constants.js';
+import { clearSetupCache } from '../middlewares/setup.middleware.js';
 import { updateEvent, deleteEvent } from './calendarEvent.service.js';
 
 // What a student may change on an official event. type and affectsClasses come from the
@@ -31,6 +32,7 @@ const assertStudentMayChange = (event) => {
 const addOptOuts = async (setupId, entries) => {
   if (!entries.length) return 0;
   await Setup.updateOne({ _id: setupId }, { $addToSet: { officialOptOuts: { $each: entries } } });
+  clearSetupCache(setupId);
   return entries.length;
 };
 

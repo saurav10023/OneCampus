@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { verifyJWT } from '../middlewares/auth.middleware.js';
+import { scheduleEditLimiter } from '../middlewares/rateLimiting.middleware.js';
 import {
   validateCreateSubject,
   validateUpdateSubject,
@@ -11,7 +12,7 @@ import { list, get, create, update, withdraw, restore } from '../controllers/sch
 const router = Router({ mergeParams: true }); // so :scheduleId from the mount path is visible
 
 // Behind verifyJWT only: the service checks the caller's ScheduleRole for this schedule
-router.use(verifyJWT);
+router.use(verifyJWT, scheduleEditLimiter);
 
 router.route('/').get(validateSubjectListQuery, list).post(validateCreateSubject, create);
 router.route('/:subjectId').get(get).patch(validateUpdateSubject, update);

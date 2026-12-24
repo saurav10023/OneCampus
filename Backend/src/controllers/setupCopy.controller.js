@@ -74,6 +74,9 @@ const copyPublication = asyncHandler(async (req, res) => {
       { _id: userId, activeSetupId: localSetupId },
       { $unset: { activeSetupId: 1 } }
     );
+    if (error?.code === 11000) {
+      throw new ApiError(409, 'You already have an active setup for this academic year, semester, branch and section. Archive it first.');
+    }
     throw error;
   }
 });

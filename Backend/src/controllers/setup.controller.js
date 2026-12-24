@@ -90,6 +90,7 @@ const createSetup = asyncHandler(async (req, res) => {
 
   // The newest setup becomes the active one
   await User.updateOne({ _id: userId }, { $set: { activeSetupId: setup._id } });
+  if (previous) clearSetupCache(previous._id);
 
   return res
     .status(201)
@@ -280,66 +281,67 @@ const updateSetup = asyncHandler(async (req, res) => {
   const warnings = [];
   const userId = req.user._id;
 
-  if (startDate && startDate.getTime() !== oldStart.getTime()) {
-    const { affected, restored, eventCancellation } = await applyStartDateChange(
-      setup,
-      startDate,
-      oldStart,
-      userId
-    );
-    // Saved right away, so a failure in the end-date step cannot leave classes and dates out of step
-    setup.startDate = startDate;
-    await Setup.updateOne({ _id: setup._id }, { $set: { startDate } });
+  try {
+    if (startDate && startDate.getTime() !== oldStart.getTime()) {
+      const { affected, restored, eventCancellation } = await applyStartDateChange(
+        setup,
+        startDate,
+        oldStart,
+        userId
+      );
+      // Saved right away, so a failure in the end-date step cannot leave classes and dates out of step
+      setup.startDate = startDate;
+      await Setup.updateOne({ _id: setup._id }, { $set: { startDate } });
 
-    if (startDate > oldStart && affected) {
-      warnings.push(
-        `${affected} class(es) before ${formatDateOnly(startDate)} are now "Not Counted" ` +
-          'and excluded from your attendance percentage.'
+      if (startDate > oldStart && affected) {
+        warnings.push(
+          `${affected} class(es) before ${formatDateOnly(startDate)} are now "Not Counted" ` +
+            'and excluded from your attendance percentage.'
+        );
+      }
+      if (startDate < oldStart && affected) {
+        warnings.push(
+          `${affected} new class(es) from ${formatDateOnly(startDate)} were added as "Pending".`
+        );
+      }
+      if (restored) {
+        warnings.push(`${restored} previously uncounted class(es) were restored.`);
+      }
+      pushEventCancellationWarning(warnings, eventCancellation);
+    }
+
+    if (endDate && endDate.getTime() !== oldEnd.getTime()) {
+      const { affected, restored, eventCancellation } = await applyEndDateChange(
+        setup,
+        endDate,
+        oldEnd,
+        userId
       );
+      setup.endDate = endDate;
+      await Setup.updateOne({ _id: setup._id }, { $set: { endDate } });
+
+      if (endDate > oldEnd && affected) {
+        warnings.push(
+          `${affected} new class(es) up to ${formatDateOnly(endDate)} were added as "Pending".`
+        );
+      }
+      if (endDate < oldEnd && affected) {
+        warnings.push(
+          `${affected} class(es) after ${formatDateOnly(endDate)} are now "Not Counted" ` +
+            'and excluded from your attendance percentage.'
+        );
+      }
+      if (restored) {
+        warnings.push(`${restored} previously uncounted class(es) were restored.`);
+      }
+      pushEventCancellationWarning(warnings, eventCancellation);
     }
-    if (startDate < oldStart && affected) {
-      warnings.push(
-        `${affected} new class(es) from ${formatDateOnly(startDate)} were added as ` +
-          '"Not Counted" so they do not change your attendance percentage.'
-      );
-    }
-    if (restored) {
-      warnings.push(`${restored} previously uncounted class(es) were restored.`);
-    }
-    pushEventCancellationWarning(warnings, eventCancellation);
+
+    await setup.save();
+  } finally {
+    clearSetupCache(setup._id);
   }
 
-  if (endDate && endDate.getTime() !== oldEnd.getTime()) {
-    const { affected, restored, eventCancellation } = await applyEndDateChange(
-      setup,
-      endDate,
-      oldEnd,
-      userId
-    );
-    setup.endDate = endDate;
-    await Setup.updateOne({ _id: setup._id }, { $set: { endDate } });
-
-    if (endDate > oldEnd && affected) {
-      warnings.push(
-        `${affected} new class(es) up to ${formatDateOnly(endDate)} were added as ` +
-          '"Absent". Update them as you attend, or your attendance percentage will drop.'
-      );
-    }
-    if (endDate < oldEnd && affected) {
-      warnings.push(
-        `${affected} class(es) after ${formatDateOnly(endDate)} are now "Not Counted" ` +
-          'and excluded from your attendance percentage.'
-      );
-    }
-    if (restored) {
-      warnings.push(`${restored} previously uncounted class(es) were restored.`);
-    }
-    pushEventCancellationWarning(warnings, eventCancellation);
-  }
-
-  await setup.save();
-
-  clearSetupCache(setup._id);
   return res
     .status(200)
     .json(new ApiResponse(200, { setup, warnings }, 'Setup updated successfully'));

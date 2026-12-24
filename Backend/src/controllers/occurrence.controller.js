@@ -64,7 +64,8 @@ const PROBLEMS = {
 };
 
 // Returns a problem code, or null when the mark is allowed
-const checkMarkable = ({ occurrence, row, status, override, today }) => {
+const checkMarkable = ({ occurrence, row, status, override, today, setup }) => {
+  if (!isWithinSetupRange(occurrence.date, setup)) return 'not_counted';
   if (row?.status === ATTENDANCE_STATUS.NOT_COUNTED) return 'not_counted';
   if (row?.locked) return 'locked_by_official'; // no override for official cancellations
   if (row?.causeType && !override) return 'cancelled_by_cause';
@@ -74,7 +75,8 @@ const checkMarkable = ({ occurrence, row, status, override, today }) => {
 
 // Returns a problem code, or null when the student's mark can be cleared (back to pending).
 // A class with no row is already pending, so it is never a problem.
-const checkClearable = ({ row }) => {
+const checkClearable = ({ occurrence, row, setup }) => {
+  if (!isWithinSetupRange(occurrence?.date, setup)) return 'not_counted';
   if (row?.status === ATTENDANCE_STATUS.NOT_COUNTED) return 'not_counted';
   if (row?.locked) return 'locked_by_official';
   if (row?.causeType) return 'held_by_cause';
@@ -265,17 +267,37 @@ const markOccurrence = asyncHandler(async (req, res) => {
     status,
     override: overrideCancellation,
     today: todayIn(req.setup.timezone),
+    setup: req.setup,
   });
   if (problem) throw new ApiError(PROBLEMS[problem].httpStatus, PROBLEMS[problem].message);
 
   let saved = row;
-  const changed = !isAlreadyMarked(row, status);
-  if (changed) {
-    saved = await OccurrenceStatus.findOneAndUpdate(
-      { occurrenceId: occurrence._id, userId },
-      { $set: markFields(status, req.setup._id) },
-      { upsert: true, new: true }
-    ).lean();
+  let changed;
+  if (status === ATTENDANCE_STATUS.PENDING) {
+    changed = Boolean(row) && row.status !== ATTENDANCE_STATUS.PENDING;
+    if (row) {
+      await OccurrenceStatus.deleteOne({ occurrenceId: occurrence._id, userId });
+      saved = null;
+    }
+  } else {
+    changed = !isAlreadyMarked(row, status);
+    if (changed) {
+      const update = { $set: markFields(status, req.setup._id) };
+      try {
+        saved = await OccurrenceStatus.findOneAndUpdate(
+          { occurrenceId: occurrence._id, userId },
+          update,
+          { upsert: true, returnDocument: 'after' }
+        ).lean();
+      } catch (err) {
+        if (err?.code !== 11000) throw err;
+        saved = await OccurrenceStatus.findOneAndUpdate(
+          { occurrenceId: occurrence._id, userId },
+          update,
+          { returnDocument: 'after' }
+        ).lean();
+      }
+    }
   }
 
   const { subjectById } = await loadRowsAndSubjects(userId, [occurrence]);
@@ -331,7 +353,7 @@ const bulkMarkOccurrences = asyncHandler(async (req, res) => {
 
   for (const occurrence of occurrences) {
     const row = rowByOccurrence.get(String(occurrence._id));
-    const problem = checkMarkable({ occurrence, row, status, override: overrideCancellation, today });
+    const problem = checkMarkable({ occurrence, row, status, override: overrideCancellation, today, setup: req.setup });
     if (problem) {
       skipped.push({ id: occurrence._id, date: dateOf(occurrence), reason: problem });
       continue;
@@ -374,7 +396,7 @@ const clearOccurrenceMark = asyncHandler(async (req, res) => {
 
   const row = await OccurrenceStatus.findOne({ occurrenceId: occurrence._id, userId }).lean();
   if (row) await annotateLocks([row]);
-  const problem = checkClearable({ row });
+  const problem = checkClearable({ occurrence, row, setup: req.setup });
   if (problem) throw new ApiError(PROBLEMS[problem].httpStatus, PROBLEMS[problem].message);
 
   const changed = Boolean(row) && row.status !== ATTENDANCE_STATUS.PENDING;
@@ -437,7 +459,7 @@ const bulkClearOccurrences = asyncHandler(async (req, res) => {
 
   for (const occurrence of occurrences) {
     const row = rowByOccurrence.get(String(occurrence._id));
-    const problem = checkClearable({ row });
+    const problem = checkClearable({ occurrence, row, setup: req.setup });
     if (problem) {
       skipped.push({ id: occurrence._id, date: dateOf(occurrence), reason: problem });
       continue;

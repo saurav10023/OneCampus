@@ -189,10 +189,20 @@ const updateSubject = async ({ user, scheduleId, subjectId, input }) => {
   }
 
   const students = await studentsReached(schedule);
-  await logChange({
-    schedule, actor, subject, seq: subject.revision, op: ACTION_OP.UPDATE, before,
-    summary: `Changed the subject ${label(subject)}`, note: input.note, students,
-  });
+  try {
+    await logChange({
+      schedule, actor, subject, seq: subject.revision, op: ACTION_OP.UPDATE, before,
+      summary: `Changed the subject ${label(subject)}`, note: input.note, students,
+    });
+  } catch (err) {
+    try {
+      subject.set('name', before.name);
+      subject.set('code', before.code ?? null);
+      subject.revision = before.revision;
+      await subject.save();
+    } catch {}
+    throw err;
+  }
   return { subject: shapeSubject(subject), changed: true, affectedStudents: students };
 };
 
@@ -217,10 +227,19 @@ const withdrawSubject = async ({ user, scheduleId, subjectId, input = {} }) => {
   await saveOrThrow(subject);
 
   const students = await studentsReached(schedule);
-  await logChange({
-    schedule, actor, subject, seq: subject.revision, op: ACTION_OP.WITHDRAW, before,
-    summary: `Withdrew the subject ${label(subject)}`, note: input.note, students,
-  });
+  try {
+    await logChange({
+      schedule, actor, subject, seq: subject.revision, op: ACTION_OP.WITHDRAW, before,
+      summary: `Withdrew the subject ${label(subject)}`, note: input.note, students,
+    });
+  } catch (err) {
+    try {
+      subject.status = before.status;
+      subject.revision = before.revision;
+      await subject.save();
+    } catch {}
+    throw err;
+  }
   return { subject: shapeSubject(subject), affectedStudents: students };
 };
 
@@ -243,10 +262,19 @@ const restoreSubject = async ({ user, scheduleId, subjectId, input = {} }) => {
   }
 
   const students = await studentsReached(schedule);
-  await logChange({
-    schedule, actor, subject, seq: subject.revision, op: ACTION_OP.UPDATE, before,
-    summary: `Restored the subject ${label(subject)}`, note: input.note, students,
-  });
+  try {
+    await logChange({
+      schedule, actor, subject, seq: subject.revision, op: ACTION_OP.UPDATE, before,
+      summary: `Restored the subject ${label(subject)}`, note: input.note, students,
+    });
+  } catch (err) {
+    try {
+      subject.status = before.status;
+      subject.revision = before.revision;
+      await subject.save();
+    } catch {}
+    throw err;
+  }
   return { subject: shapeSubject(subject), affectedStudents: students };
 };
 

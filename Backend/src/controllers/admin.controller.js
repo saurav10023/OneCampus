@@ -6,6 +6,7 @@ import { User } from "../models/user.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { clearUserCache } from "../middlewares/auth.middleware.js";
 import { ACCOUNT_DELETION_GRACE_DAYS, USER_ROLES } from "../utils/constants.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -244,7 +245,9 @@ const resetUserPassword = asyncHandler(async (req, res) => {
 
     target.password = password; // hashed by the pre-save hook
     target.passwordChangedAt = new Date();
+    target.tokenVersion = (target.tokenVersion ?? 0) + 1;
     await target.save({ validateBeforeSave: false }); // password already checked above
+    clearUserCache(target._id);
 
     res.set("Cache-Control", "no-store");
 
@@ -285,6 +288,7 @@ const setUserRole = asyncHandler(async (req, res) => {
         { role: newRole },
         { returnDocument: "after" }
     ).select(LIST_FIELDS);
+    clearUserCache(target._id);
 
     return res.status(200).json(new ApiResponse(200, updated, "User role updated successfully"));
 });
@@ -312,8 +316,12 @@ const setUserActiveStatus = asyncHandler(async (req, res) => {
     }
 
     target.isActive = isActive;
-    if (!isActive) target.passwordChangedAt = new Date();
+    if (!isActive) {
+        target.passwordChangedAt = new Date();
+        target.tokenVersion = (target.tokenVersion ?? 0) + 1;
+    }
     await target.save({ validateBeforeSave: false });
+    clearUserCache(target._id);
 
     return res.status(200).json(
         new ApiResponse(
@@ -336,7 +344,9 @@ const forceLogoutUser = asyncHandler(async (req, res) => {
     }
 
     target.passwordChangedAt = new Date();
+    target.tokenVersion = (target.tokenVersion ?? 0) + 1;
     await target.save({ validateBeforeSave: false });
+    clearUserCache(target._id);
 
     return res
         .status(200)
@@ -364,6 +374,7 @@ const restoreDeletedUser = asyncHandler(async (req, res) => {
     target.isDeleted = false;
     target.deletedAt = null;
     await target.save({ validateBeforeSave: false });
+    clearUserCache(target._id);
 
     return res
         .status(200)

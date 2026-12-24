@@ -95,7 +95,7 @@ const calendarEventSchema = new Schema(
   { timestamps: true }
 );
 
-calendarEventSchema.pre('validate', function (next) {
+calendarEventSchema.pre('validate', function () {
   // Dates
   if (this.startDate && this.endDate && this.endDate < this.startDate) {
     this.invalidate('endDate', 'endDate cannot be before startDate');

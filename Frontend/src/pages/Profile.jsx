@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Camera, ChevronDown, GraduationCap, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
+import { CalendarDays, Camera, ChevronDown, GraduationCap, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { changePassword } from "../api/axios";
 import { profileApi, errMsg } from "../api/endpoints";
 import { BRANCHES, SECTIONS } from "../lib/academic";
-import { Alert, Badge, Button, Card, Field, Modal, PageHeader, cx, fmtDate } from "../components/Ui";
+import { Alert, Badge, Button, Card, Field, Modal, cx, fmtDate } from "../components/Ui";
 
 // Fields PATCH /users/me accepts (college is not editable).
 const FIELDS = [
@@ -25,7 +25,8 @@ const avatarOf = (u) => (typeof u?.avatar === "string" ? u.avatar : u?.avatar?.u
 
 const roleLabel = { student: "Student", cr: "Class Representative", moderator: "Moderator", admin: "Admin" };
 
-const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1";
+const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)] focus-visible:ring-offset-1";
+const ICON_BOX = "w-9 h-9 rounded-xl bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] text-[color:var(--accent-soft)] flex items-center justify-center shrink-0";
 const CARD_PAD = "p-3.5 min-[380px]:p-4 sm:p-5";
 
 // ---------------------------------------------------------------------------
@@ -173,245 +174,282 @@ const Profile = () => {
   const shownAvatar = removeAvatar ? "" : preview || avatarOf(user);
   const name = user?.fullName || user?.username || "Student";
 
-  return (
-    <div className="max-w-3xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 py-6 sm:py-10">
-      <PageHeader title="Your account" subtitle="Update your details, photo and password." />
+  const field = (fieldName, className) => {
+    const f = FIELDS.find((x) => x.name === fieldName);
+    return (
+      <div className={cx("min-w-0", className)}>
+        <Field
+          label={f.label}
+          type={f.type}
+          placeholder={f.placeholder}
+          hint={f.hint}
+          value={form[f.name]}
+          onChange={set(f.name)}
+          required={f.required}
+          autoComplete="off"
+        />
+      </div>
+    );
+  };
 
-      <div className="space-y-2.5 sm:space-y-4">
-        {/* identity */}
-        <Card className={`${CARD_PAD} flex flex-col sm:flex-row sm:items-center gap-5`}>
-          <div className="relative shrink-0 self-start">
-            {shownAvatar ? (
-              <img src={shownAvatar} alt="" className="w-24 h-24 rounded-full object-cover border border-[color:var(--line)]" />
-            ) : (
-              <span className="w-24 h-24 rounded-full bg-[#4F46E5] text-white text-[34px] font-semibold flex items-center justify-center uppercase">
-                {name.charAt(0)}
-              </span>
+  const choices = (fieldName, label, options) => (
+    <fieldset className="sm:col-span-2 min-w-0">
+      <legend className="mb-2 text-[13px] font-medium text-[color:var(--body)]">{label}</legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((o) => (
+          <button
+            key={o}
+            type="button"
+            aria-pressed={form[fieldName] === o}
+            onClick={() => setForm((f) => ({ ...f, [fieldName]: o }))}
+            className={cx(
+              "h-11 sm:h-9 min-w-11 px-3.5 rounded-xl border text-[13px] font-semibold transition-colors motion-reduce:transition-none",
+              FOCUS,
+              form[fieldName] === o
+                ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
+                : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--body)] hover:text-[color:var(--ink)] hover:border-[color:var(--accent)]"
             )}
+          >
+            {o}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+
+  const groupTitle = "sm:col-span-2 text-[11.5px] font-semibold uppercase tracking-wider text-[color:var(--muted)]";
+  const grid = "grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3.5";
+
+  return (
+    // Extra bottom space below lg keeps the last card clear of a bottom navbar.
+    <div className="max-w-5xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 pt-3 pb-24 sm:pt-6 lg:pb-10">
+      <header className="mb-3 sm:mb-5">
+        <h1 className="text-[20px] sm:text-[24px] font-semibold tracking-tight text-[color:var(--ink)]">Your account</h1>
+        <p className="text-[13px] text-[color:var(--muted)]">Update your details, photo and password.</p>
+      </header>
+
+      <div className="grid grid-cols-1 items-start gap-3 sm:gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
+        {/* ---------------- sidebar: identity and admin ---------------- */}
+        <aside className="min-w-0 space-y-3 sm:space-y-4 lg:sticky lg:top-20">
+          <Card className={CARD_PAD}>
+            <div className="flex items-center gap-4 lg:flex-col lg:text-center">
+              <div className="relative shrink-0">
+                {shownAvatar ? (
+                  <img src={shownAvatar} alt="" className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border border-[color:var(--line)]" />
+                ) : (
+                  <span className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[color:var(--accent)] text-white text-[30px] sm:text-[34px] font-semibold flex items-center justify-center uppercase">
+                    {name.charAt(0)}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  aria-label="Change photo"
+                  className={cx(
+                    "absolute -bottom-1 -right-1 w-10 h-10 sm:w-9 sm:h-9 rounded-full bg-[color:var(--surface)] text-[color:var(--ink)] border border-[color:var(--line)] shadow-md flex items-center justify-center hover:bg-[color:var(--inset)] transition-colors",
+                    FOCUS
+                  )}
+                >
+                  <Camera className="w-4 h-4" />
+                </button>
+                <input ref={fileRef} type="file" accept="image/*" onChange={pickFile} className="hidden" />
+              </div>
+
+              <div className="min-w-0 flex-1 lg:w-full">
+                <h2 className="text-[19px] font-semibold tracking-tight text-[color:var(--ink)] break-words">{name}</h2>
+                <p className="text-[13px] text-[color:var(--muted)] break-all">@{user?.username}</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 lg:justify-center">
+                  <Badge tone="brand">{roleLabel[user?.role] || "Student"}</Badge>
+                  {(avatarOf(user) || avatarFile) && !removeAvatar && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvatarFile(null);
+                        setRemoveAvatar(true);
+                      }}
+                      className={cx("min-h-9 text-[13px] text-[color:var(--bad-fg)] hover:underline rounded", FOCUS)}
+                    >
+                      Remove photo
+                    </button>
+                  )}
+                  {removeAvatar && (
+                    <button type="button" onClick={() => setRemoveAvatar(false)} className={cx("min-h-9 text-[13px] text-[color:var(--accent-soft)] hover:underline rounded", FOCUS)}>
+                      Keep current photo
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {(user?.college || user?.createdAt) && (
+              <dl className="mt-3 space-y-1.5 border-t border-[color:var(--line-soft)] pt-3 text-[12.5px]">
+                {user?.college && (
+                  <div className="flex items-start gap-2 text-[color:var(--body)]">
+                    <dt className="shrink-0"><GraduationCap className="w-4 h-4 text-[color:var(--muted)]" aria-label="College" /></dt>
+                    <dd className="min-w-0 break-words">{user.college}</dd>
+                  </div>
+                )}
+                {user?.createdAt && (
+                  <div className="flex items-start gap-2 text-[color:var(--muted)]">
+                    <dt className="shrink-0"><CalendarDays className="w-4 h-4" aria-label="Member since" /></dt>
+                    <dd>Joined {fmtDate(user.createdAt)}</dd>
+                  </div>
+                )}
+              </dl>
+            )}
+          </Card>
+
+          {user?.role === "admin" && (
+            <Card className={CARD_PAD}>
+              <div className="flex items-start gap-3">
+                <span className={ICON_BOX}>
+                  <ShieldCheck className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-[15px] font-semibold text-[color:var(--ink)]">Admin tools</h2>
+                  <p className="text-[12.5px] text-[color:var(--muted)]">Search users, change roles, reset passwords and manage account access.</p>
+                </div>
+              </div>
+              <Link to="/admin/users" className="mt-3 block">
+                <Button type="button" className="w-full">Manage users</Button>
+              </Link>
+            </Card>
+          )}
+        </aside>
+
+        {/* ---------------- main column ---------------- */}
+        <div className="min-w-0 space-y-3 sm:space-y-4">
+          <Card className={CARD_PAD}>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h2 className="text-[17px] font-semibold text-[color:var(--ink)]">Personal details</h2>
+              {dirty && <Badge tone="amber">Unsaved changes</Badge>}
+            </div>
+
+            <form onSubmit={saveProfile} className="space-y-5">
+              <div className={grid}>
+                <p className={groupTitle}>Basic information</p>
+                {field("fullName")}
+                {field("username")}
+                {field("mobile")}
+                {field("email")}
+              </div>
+
+              <div className={cx(grid, "border-t border-[color:var(--line-soft)] pt-4")}>
+                <p className={groupTitle}>Academic</p>
+                <div className="min-w-0 sm:col-span-2">
+                  <Field label="College" value={user?.college || ""} disabled readOnly hint="Your college cannot be changed here." />
+                </div>
+                {field("rollNo", "sm:col-span-2")}
+                {choices("branch", "Branch", BRANCHES)}
+                {choices("section", "Section", SECTIONS)}
+              </div>
+
+              {/* stays in view while there is something to save or read */}
+              <div
+                className={cx(
+                  "space-y-2",
+                  (dirty || msg.text) && "sticky bottom-20 lg:bottom-4 z-10 rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] p-2.5 shadow-lg"
+                )}
+              >
+                <Alert type={msg.type || "info"}>{msg.text}</Alert>
+                <div className="flex gap-2 sm:justify-end">
+                  {dirty && (
+                    <Button type="button" variant="ghost" onClick={reset} disabled={saving} className="flex-1 sm:flex-none">
+                      Discard
+                    </Button>
+                  )}
+                  <Button type="submit" loading={saving} disabled={!dirty} className="flex-1 sm:flex-none">
+                    Save changes
+                  </Button>
+                </div>
+              </div>
+            </form>
+          </Card>
+
+          {/* password (collapsible) */}
+          <Card className={CARD_PAD}>
             <button
               type="button"
-              onClick={() => fileRef.current?.click()}
-              aria-label="Change photo"
-              className={`absolute -bottom-1 -right-1 w-10 h-10 sm:w-9 sm:h-9 rounded-full bg-[color:var(--ink)] text-white border-2 border-white flex items-center justify-center hover:bg-[color:var(--body)] transition-colors ${FOCUS}`}
+              onClick={() => setPwOpen((v) => !v)}
+              aria-expanded={pwOpen}
+              className={cx("w-full min-h-11 flex items-center justify-between gap-3 text-left rounded-lg", FOCUS)}
             >
-              <Camera className="w-4 h-4" />
+              <span className="flex min-w-0 items-center gap-3">
+                <span className={ICON_BOX}>
+                  <KeyRound className="w-4 h-4" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-semibold text-[color:var(--ink)]">Change password</span>
+                  <span className="block text-[12.5px] text-[color:var(--muted)]">Update your account security</span>
+                </span>
+              </span>
+              <ChevronDown className={cx("w-5 h-5 shrink-0 text-[color:var(--muted)] transition-transform motion-reduce:transition-none", pwOpen && "rotate-180")} />
             </button>
-            <input ref={fileRef} type="file" accept="image/*" onChange={pickFile} className="hidden" />
-          </div>
 
-          <div className="min-w-0 flex-1">
-            <h2 className="text-[22px] font-semibold tracking-tight text-[color:var(--ink)] truncate">{name}</h2>
-            <p className="text-[14px] text-[color:var(--muted)]">@{user?.username}</p>
-            <div className="flex flex-wrap items-center gap-2 mt-3">
-              <Badge tone="brand">{roleLabel[user?.role] || "Student"}</Badge>
-              {user?.college && (
-                <Badge>
-                  <GraduationCap className="w-3.5 h-3.5 mr-1" />
-                  {user.college}
-                </Badge>
-              )}
-              {user?.createdAt && <Badge>Joined {fmtDate(user.createdAt)}</Badge>}
-            </div>
-            {(avatarOf(user) || avatarFile) && !removeAvatar && (
-              <button
-                type="button"
-                onClick={() => {
-                  setAvatarFile(null);
-                  setRemoveAvatar(true);
-                }}
-                className={`mt-3 text-[13px] text-[#A32A42] hover:underline rounded ${FOCUS}`}
-              >
-                Remove photo
-              </button>
+            {pwOpen && (
+              <form onSubmit={savePassword} className="mt-3 pt-4 space-y-3.5 border-t border-[color:var(--line-soft)]">
+                <Alert type={pwMsg.type || "info"}>{pwMsg.text}</Alert>
+                <Field label="Current password" type="password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" required />
+                <div className={cx(grid, "items-start")}>
+                  <Field label="New password" type="password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" minLength={8} required hint="At least 8 characters. Mix uppercase, numbers & symbols for strength." />
+                  <Field label="Confirm new password" type="password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} autoComplete="new-password" required />
+                </div>
+                <div className="flex sm:justify-end">
+                  <Button type="submit" loading={pwSaving} className="w-full sm:w-auto">
+                    Update password
+                  </Button>
+                </div>
+              </form>
             )}
-            {removeAvatar && (
-              <button type="button" onClick={() => setRemoveAvatar(false)} className={`mt-3 text-[13px] text-[#4F46E5] hover:underline rounded ${FOCUS}`}>
-                Keep current photo
-              </button>
-            )}
-          </div>
-        </Card>
-
-        {/* admin tools (admins only) */}
-        {user?.role === "admin" && (
-          <Card className={`${CARD_PAD} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
-            <div className="flex items-start gap-3">
-              <span className="w-10 h-10 rounded-xl bg-indigo-50 text-[#4F46E5] flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-5 h-5" />
-              </span>
-              <div>
-                <h2 className="text-[17px] font-semibold text-[color:var(--ink)]">Admin tools</h2>
-                <p className="text-[13.5px] text-[color:var(--muted)]">
-                  Search users, change roles, reset passwords and manage account access.
-                </p>
-              </div>
-            </div>
-            <Link to="/admin/users" className="shrink-0">
-              <Button type="button">Manage users</Button>
-            </Link>
           </Card>
-        )}
 
-        {/* details */}
-        <Card className={CARD_PAD}>
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-            <h2 className="text-[17px] font-semibold text-[color:var(--ink)]">Personal details</h2>
-            {dirty && <Badge tone="amber">Unsaved changes</Badge>}
-          </div>
-          <p className="text-[13.5px] text-[color:var(--muted)] mb-5">Your college cannot be changed here.</p>
-
-          <form onSubmit={saveProfile} className="space-y-4">
-            <Alert type={msg.type || "info"}>{msg.text}</Alert>
-
-            <div className="grid sm:grid-cols-2 gap-4">
-              <Field label="College" value={user?.college || ""} disabled readOnly className="sm:col-span-2" />
-              {FIELDS.filter((f) => f.name !== "branch" && f.name !== "section").map((f) => (
-                <Field
-                  key={f.name}
-                  label={f.label}
-                  type={f.type}
-                  placeholder={f.placeholder}
-                  hint={f.hint}
-                  value={form[f.name]}
-                  onChange={set(f.name)}
-                  required={f.required}
-                  autoComplete="off"
-                />
-              ))}
-
-              <div className="sm:col-span-2 space-y-2">
-                <span className="block text-[13px] font-medium text-[color:var(--body)]">Branch</span>
-                <div className="flex flex-wrap gap-2">
-                  {BRANCHES.map((b) => (
-                    <button
-                      key={b}
-                      type="button"
-                      onClick={() => setForm((f) => ({ ...f, branch: b }))}
-                      className={cx(
-                        "h-9 px-3.5 rounded-xl border text-[13px] font-semibold transition-colors",
-                        form.branch === b
-                          ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
-                          : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--body)] hover:text-[color:var(--ink)]"
-                      )}
-                    >
-                      {b}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="sm:col-span-2 space-y-2">
-                <span className="block text-[13px] font-medium text-[color:var(--body)]">Section</span>
-                <div className="flex flex-wrap gap-2">
-                  {SECTIONS.map((sec) => (
-                    <button
-                      key={sec}
-                      type="button"
-                      onClick={() => setForm((f) => ({ ...f, section: sec }))}
-                      className={cx(
-                        "h-9 w-11 rounded-xl border text-[13.5px] font-bold transition-colors",
-                        form.section === sec
-                          ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
-                          : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--body)] hover:text-[color:var(--ink)]"
-                      )}
-                    >
-                      {sec}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-3 pt-1">
-              <Button type="submit" loading={saving} disabled={!dirty}>
-                Save changes
-              </Button>
-              {dirty && (
-                <Button type="button" variant="ghost" onClick={reset} disabled={saving}>
-                  Discard
-                </Button>
-              )}
-            </div>
-          </form>
-        </Card>
-
-        {/* password (collapsible) */}
-        <Card className={CARD_PAD}>
-          <button
-            type="button"
-            onClick={() => setPwOpen((v) => !v)}
-            aria-expanded={pwOpen}
-            className="w-full flex items-center justify-between gap-3 text-left"
-          >
-            <div className="flex items-center gap-3">
-              <span className="w-9 h-9 rounded-xl bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] text-[color:var(--accent-soft)] flex items-center justify-center shrink-0">
-                <KeyRound className="w-4 h-4" />
+          {/* danger (collapsible) */}
+          <Card className={cx(CARD_PAD, "border-[color:var(--bad-line)]")}>
+            <button
+              type="button"
+              onClick={() => setDangerOpen((v) => !v)}
+              aria-expanded={dangerOpen}
+              className={cx("w-full min-h-11 flex items-center justify-between gap-3 text-left rounded-lg", FOCUS)}
+            >
+              <span className="flex min-w-0 items-center gap-3 text-[color:var(--bad-fg)]">
+                <span className="w-9 h-9 rounded-xl border border-[color:var(--bad-line)] flex items-center justify-center shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-semibold">Danger zone</span>
+                  <span className="block text-[12.5px] text-[color:var(--muted)]">Deactivate or delete your account</span>
+                </span>
               </span>
-              <div>
-                <h2 className="text-[17px] font-semibold text-[color:var(--ink)]">Change password</h2>
-                <p className="text-[13px] text-[color:var(--muted)]">Update your account security</p>
+              <ChevronDown className={cx("w-5 h-5 shrink-0 text-[color:var(--muted)] transition-transform motion-reduce:transition-none", dangerOpen && "rotate-180")} />
+            </button>
+
+            {dangerOpen && (
+              <div className="mt-3 pt-3 border-t border-[color:var(--bad-line)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <p className="text-[13px] text-[color:var(--muted)]">
+                  Your account is deactivated right away. If you log in again within the grace period, it is restored with your data.
+                </p>
+                <Button variant="danger" className="shrink-0 w-full sm:w-auto" onClick={() => { setDelConfirm(""); setDelError(""); setDelOpen(true); }}>
+                  Delete my account
+                </Button>
               </div>
-            </div>
-            <ChevronDown className={cx("w-5 h-5 text-[color:var(--muted)] transition-transform", pwOpen && "rotate-180")} />
-          </button>
-
-          {pwOpen && (
-            <form onSubmit={savePassword} className="space-y-4 max-w-md mt-5 pt-4 border-t border-[color:var(--line-soft)]">
-              <Alert type={pwMsg.type || "info"}>{pwMsg.text}</Alert>
-              <Field label="Current password" type="password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" required />
-              <Field label="New password" type="password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" minLength={8} required hint="At least 8 characters. Mix uppercase, numbers & symbols for strength." />
-              <Field label="Confirm new password" type="password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} autoComplete="new-password" required />
-              <Button type="submit" loading={pwSaving}>
-                Update password
-              </Button>
-            </form>
-          )}
-        </Card>
-
-        {/* danger (collapsible) */}
-        <Card className={`${CARD_PAD} border-[color:var(--bad-line)]`}>
-          <button
-            type="button"
-            onClick={() => setDangerOpen((v) => !v)}
-            aria-expanded={dangerOpen}
-            className="w-full flex items-center justify-between gap-3 text-left"
-          >
-            <div className="flex items-center gap-3 text-[color:var(--bad-fg)]">
-              <Trash2 className="w-5 h-5 shrink-0" />
-              <div>
-                <h2 className="text-[17px] font-semibold">Danger zone</h2>
-                <p className="text-[13px] text-[color:var(--muted)]">Deactivate or delete your account</p>
-              </div>
-            </div>
-            <ChevronDown className={cx("w-5 h-5 text-[color:var(--muted)] transition-transform", dangerOpen && "rotate-180")} />
-          </button>
-
-          {dangerOpen && (
-            <div className="mt-4 pt-4 border-t border-[color:var(--bad-line)] space-y-3">
-              <p className="text-[13.5px] text-[color:var(--muted)] max-w-xl">
-                Your account is deactivated right away. If you log in again within the grace period, it is restored with your data.
-              </p>
-              <Button variant="danger" onClick={() => { setDelConfirm(""); setDelError(""); setDelOpen(true); }}>
-                Delete my account
-              </Button>
-            </div>
-          )}
-        </Card>
+            )}
+          </Card>
+        </div>
       </div>
 
       <Modal open={delOpen} onClose={() => !deleting && setDelOpen(false)} title="Delete your account?">
         <div className="space-y-4">
           <p className="text-[14px] text-[color:var(--body)]">
-            Type your username <span className="font-semibold text-[color:var(--ink)]">{user?.username}</span> to confirm.
+            Type your username <span className="font-semibold text-[color:var(--ink)] break-all">{user?.username}</span> to confirm.
           </p>
           <Alert type="error">{delError}</Alert>
-          <Field value={delConfirm} onChange={(e) => setDelConfirm(e.target.value)} placeholder={user?.username} />
-          <div className="flex gap-3">
-            <Button variant="danger" loading={deleting} disabled={delConfirm !== user?.username} onClick={deleteAccount}>
-              Delete account
-            </Button>
+          <Field value={delConfirm} onChange={(e) => setDelConfirm(e.target.value)} placeholder={user?.username} aria-label="Type your username to confirm" />
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
             <Button variant="glass" disabled={deleting} onClick={() => setDelOpen(false)}>
               Cancel
+            </Button>
+            <Button variant="danger" loading={deleting} disabled={delConfirm !== user?.username} onClick={deleteAccount}>
+              Delete account
             </Button>
           </div>
         </div>

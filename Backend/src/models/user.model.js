@@ -146,6 +146,12 @@ const userSchema = new Schema(
         passwordChangedAt: {
             type: Date,
             default: null
+        },
+        // Incremented on password change, force-logout, deactivation, or deletion so tokens
+        // issued even within the same second are invalidated immediately.
+        tokenVersion: {
+            type: Number,
+            default: 0
         }
     },
     { timestamps: true }
@@ -165,6 +171,7 @@ userSchema.set("toJSON", {
     transform: (doc, ret) => {
         delete ret.password;
         delete ret.passwordChangedAt;
+        delete ret.tokenVersion;
         delete ret.__v;
         delete ret.avatarPublicId;
         return ret;
@@ -183,7 +190,7 @@ userSchema.methods.isPasswordCorrect = async function (password) {
 
 userSchema.methods.generateAccessToken = function () {
     return jwt.sign(
-        { _id: this._id },
+        { _id: this._id, tokenVersion: this.tokenVersion ?? 0 },
         process.env.ACCESS_TOKEN_SECRET,
         { expiresIn: `${SESSION_DAYS}d` }
     );

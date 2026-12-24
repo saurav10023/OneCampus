@@ -8,7 +8,7 @@ import ApiError from '../utils/ApiError.js';
 import { validateOrThrow } from '../utils/saveOrThrow.js';
 import { dateText } from '../utils/scheduleItemRules.js';
 import { loadEditableSchedule, countAttachedStudents } from './officialSchedule.service.js';
-import { ATTENDANCE_STATUS, ITEM_STATUS } from '../utils/constants.js';
+import { ATTENDANCE_STATUS, ITEM_STATUS, SETUP_STATUS } from '../utils/constants.js';
 
 // Impact preview: "if I publish this item, how many students and classes does it reach?"
 // A dry run. It reads and counts; it never writes, takes no revision and logs nothing.
@@ -86,8 +86,8 @@ const previewImpact = async ({ user, scheduleId, input }) => {
   const item = await resolveItem({ schedule, input });
   const attachedStudents = await countAttachedStudents(schedule._id);
 
-  // Students in scope: everyone attached, or only those who picked the item's group
-  const setupFilter = { officialScheduleId: schedule._id };
+  // Students in scope: active setups attached, or only those who picked the item's group
+  const setupFilter = { officialScheduleId: schedule._id, status: SETUP_STATUS.ACTIVE };
   if (item.group) setupFilter.officialGroups = item.group;
   const setups = await Setup.find(setupFilter).select('_id').lean();
   const scopedStudents = setups.length;

@@ -21,6 +21,9 @@ const syncOnRead = async (req, res, next) => {
     }
     if (setup?.officialScheduleId) {
       const result = await syncOnce(setup);
+      if (result?.status === 'synced' && typeof result.toRevision === 'number') {
+        setup.lastSyncedContentRevision = Math.max(setup.lastSyncedContentRevision ?? 0, result.toRevision);
+      }
       req.officialSync = result;
       if (result?.status === 'synced' && result.updates) res.set('X-Official-Updates', String(result.updates));
       if (result?.status === 'unavailable') res.set('X-Official-Status', 'unavailable');

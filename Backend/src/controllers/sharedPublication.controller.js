@@ -5,6 +5,7 @@ import Setup from '../models/TimeTable/setup.model.js';
 import SharedPublication from '../models/Sharing/sharedPublication.model.js';
 import SetupCopy from '../models/Sharing/setupCopy.model.js';
 import { buildSnapshot } from '../services/sharing.service.js';
+import { clearSetupCache } from '../middlewares/setup.middleware.js';
 import { normalizeScopePart } from '../utils/scopeKey.js';
 
 const collegeKeyOf = (user) => (user.college ? normalizeScopePart(user.college) : null);
@@ -45,24 +46,33 @@ const publishSetup = asyncHandler(async (req, res) => {
   }
 
   const now = new Date();
-  const publication = await SharedPublication.create({
-    publisherId: req.user._id,
-    sourceSetupId: setup._id,
-    title: req.body.title ?? setup.name,
-    description: req.body.description,
-    collegeId,
-    branch: setup.branch,
-    semesterLabel: setup.semesterLabel,
-    academicYear: setup.academicYear,
-    section: setup.section,
-    subjectCount: snapshot.subjects.length,
-    subjectNames: snapshot.subjects.map((s) => s.name),
-    snapshot,
-    publishedAt: now,
-    snapshotUpdatedAt: now,
-  });
+  let publication;
+  try {
+    publication = await SharedPublication.create({
+      publisherId: req.user._id,
+      sourceSetupId: setup._id,
+      title: req.body.title ?? setup.name,
+      description: req.body.description,
+      collegeId,
+      branch: setup.branch,
+      semesterLabel: setup.semesterLabel,
+      academicYear: setup.academicYear,
+      section: setup.section,
+      subjectCount: snapshot.subjects.length,
+      subjectNames: snapshot.subjects.map((s) => s.name),
+      snapshot,
+      publishedAt: now,
+      snapshotUpdatedAt: now,
+    });
+  } catch (err) {
+    if (err?.code === 11000) {
+      throw new ApiError(409, 'This setup is already published. Refresh the listing instead');
+    }
+    throw err;
+  }
 
   await Setup.updateOne({ _id: setup._id }, { $set: { publishedAs: publication._id } });
+  clearSetupCache(setup._id);
 
   publication.snapshot = undefined;
 
@@ -180,7 +190,7 @@ const unpublishPublication = asyncHandler(async (req, res) => {
   const publication = await SharedPublication.findOneAndUpdate(
     { _id: req.params.publicationId, publisherId: req.user._id, status: 'published' },
     { $set: { status: 'unpublished' } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!publication) throw new ApiError(404, 'Published listing not found');
 
@@ -190,6 +200,7 @@ const unpublishPublication = asyncHandler(async (req, res) => {
       { _id: publication.sourceSetupId, publishedAs: publication._id },
       { $set: { publishedAs: null } }
     );
+    clearSetupCache(publication.sourceSetupId);
   }
 
   return res

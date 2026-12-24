@@ -11,6 +11,7 @@ import OccurrenceStatus from '../models/Attendance/occurrenceStatus.model.js';
 import ExtraClassAdjustment from '../models/Attendance/extraClassAdjustment.model.js';
 import SetupOfficialUpdate from '../models/Official/setupOfficialUpdate.model.js';
 import ApiError from '../utils/ApiError.js';
+import { clearSetupCache } from '../middlewares/setup.middleware.js';
 import { normalizeScopePart, buildScopeKey } from '../utils/scopeKey.js';
 import { semesterMatches } from '../utils/semester.js';
 import {
@@ -515,7 +516,7 @@ const previewJoin = async ({ setup, input }) => {
 
 // ---------- Join ----------
 
-const ensureOfficialEvent = async ({ setup, item }) => {
+const ensureOfficialEvent = async ({ setup, item, revisionSeen = item.revision }) => {
   const filter = { setupId: setup._id, 'officialRef.id': item._id };
   const existing = await CalendarEvent.findOne(filter);
   if (existing) return existing;
@@ -534,7 +535,7 @@ const ensureOfficialEvent = async ({ setup, item }) => {
       confirmedAt: new Date(),
       officialRef: { kind: 'item', id: item._id },
       followOfficial: true,
-      officialRevisionSeen: item.revision,
+      officialRevisionSeen: revisionSeen,
     });
   } catch (err) {
     if (err?.code === 11000) return CalendarEvent.findOne(filter); // a retry that raced itself
@@ -740,6 +741,7 @@ const executeJoin = async ({ setup, plan }) => {
     }
     throw err;
   }
+  clearSetupCache(fresh._id);
   return { setup: fresh, summary };
 };
 
@@ -1050,6 +1052,7 @@ const changeGroups = async ({ setup, input }) => {
   if (!changed) {
     setup.set({ officialGroups: nextGroups });
     await setup.save();
+    clearSetupCache(setupId);
     return {
       changed: false,
       schedule: shapeSummary(schedule),
@@ -1149,6 +1152,7 @@ const changeGroups = async ({ setup, input }) => {
   const nextOptOuts = (fresh.officialOptOuts ?? []).filter((o) => !reactivatedIds.has(String(o.id)));
   fresh.set({ officialGroups: nextGroups, officialOptOuts: nextOptOuts });
   await fresh.save();
+  clearSetupCache(setupId);
 
   // 6. Build the list of newly touched subjects so the client can prompt Match Attendance inline
   const touchedIds = new Set();
@@ -1172,8 +1176,8 @@ const changeGroups = async ({ setup, input }) => {
           id,
           name: entry.subject.name,
           code: entry.subject.code ?? null,
-          attended: entry.combined?.attendedUnits ?? 0,
-          held: entry.combined?.heldUnits ?? 0,
+          attended: entry.attendedUnits ?? 0,
+          held: entry.heldUnits ?? 0,
           isNew: newlyAddedIds.has(id),
         };
       })
@@ -1239,6 +1243,7 @@ const leaveSchedule = async ({ setup }) => {
     officialOptOuts: [],
   });
   await setup.save();
+  clearSetupCache(setupId);
 
   return {
     left: true,

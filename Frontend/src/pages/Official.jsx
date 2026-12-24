@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { CheckCheck, ChevronDown, Megaphone, RefreshCw, RotateCcw } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { Badge, cx } from "../components/Ui";
@@ -137,6 +137,8 @@ const Skeleton = () => (
 
 const Official = () => {
   const { user, loading: authLoading, refreshUser } = useAuth();
+  const outlet = useOutletContext() || {};
+  const reloadRouteSetup = outlet.reload;
   const [st, setSt] = useState({ loading: true, error: "", noSetup: false, setup: null, status: null, joined: false, updates: [], optOuts: [] });
   const [busy, setBusy] = useState("");
   const [flash, setFlash] = useState(null);
@@ -167,13 +169,17 @@ const Official = () => {
 
   useEffect(() => { if (user) load(); }, [user, load]);
 
+  const reloadAll = useCallback(async () => {
+    await Promise.all([load(), reloadRouteSetup ? Promise.resolve(reloadRouteSetup()) : Promise.resolve()]);
+  }, [load, reloadRouteSetup]);
+
   // One wrapper for every write: busy state, success or error message, then re-read from the server.
   const run = async (key, fn, { ok, reload = true, quiet = false } = {}) => {
     setBusy(key); setFlash(null);
     try {
       await fn();
       if (ok) setFlash({ tone: "ok", text: ok });
-      if (reload) await load();
+      if (reload) await reloadAll();
     } catch (e) {
       if (!quiet) setFlash({ tone: "err", text: msg(e) });
     } finally { setBusy(""); }
@@ -230,11 +236,11 @@ const Official = () => {
               setup={setup}
               onArchived={async () => {
                 await refreshUser();
-                await load();
+                await reloadAll();
               }}
               onDeleted={async () => {
                 await refreshUser();
-                await load();
+                await reloadAll();
               }}
             />
           )}
@@ -296,7 +302,7 @@ const Official = () => {
           )}
 
           {/* Not joined: the same join flow used in Onboarding and Setup details. */}
-          {setup && !joined && !loading && <OfficialJoin setupId={sid} onJoined={load} />}
+          {setup && !joined && !loading && <OfficialJoin setupId={sid} onJoined={reloadAll} />}
         </div>
       )}
     </div>

@@ -10,7 +10,7 @@ import { hideOfficialSubject } from './officialOverride.service.js';
 // subjectId. If Occurrence only links to its rule, the ruleId branch below still finds them.
 const occurrenceFilter = (setupId, subjectId, ruleIds) => ({
   setupId,
-  $or: [{ subjectId }, ...(ruleIds.length ? [{ ruleId: { $in: ruleIds } }] : [])],
+  $or: [{ subjectId }, ...(ruleIds.length ? [{ recurringRuleId: { $in: ruleIds } }] : [])],
 });
 
 // What deleting the subject would destroy, so the app can show a real confirmation

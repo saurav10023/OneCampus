@@ -9,10 +9,10 @@ import { generateOccurrences } from './occurrence.service.js';
 // Structure only, never attendance or user data
 const buildSnapshot = async (setup) => {
   const [subjects, rules, events] = await Promise.all([
-    Subject.find({ setupId: setup._id }).sort({ name: 1 }),
+    Subject.find({ setupId: setup._id, isActive: { $ne: false } }).sort({ name: 1 }),
     RecurringRule.find({ setupId: setup._id, isActive: true }),
-    // The student's own confirmed events only (official events come from the schedule)
-    CalendarEvent.find({ setupId: setup._id, confirmedAt: { $ne: null }, source: 'manual' }),
+    // Confirmed non-official events (official events come from the CR schedule)
+    CalendarEvent.find({ setupId: setup._id, confirmedAt: { $ne: null }, source: { $ne: 'official' } }),
   ]);
 
   return {
@@ -109,20 +109,24 @@ const createSetupFromSnapshot = async ({ snapshot, ownerId, setupId, publication
 };
 
 const applyRatingDelta = (publicationId, ratingSumDelta, ratingCountDelta) =>
-  SharedPublication.updateOne({ _id: publicationId }, [
-    {
-      $set: {
-        ratingSum: { $max: [0, { $add: ['$ratingSum', ratingSumDelta] }] },
-        ratingCount: { $max: [0, { $add: ['$ratingCount', ratingCountDelta] }] },
-      },
-    },
-    {
-      $set: {
-        ratingAverage: {
-          $cond: [{ $gt: ['$ratingCount', 0] }, { $divide: ['$ratingSum', '$ratingCount'] }, 0],
+  SharedPublication.updateOne(
+    { _id: publicationId },
+    [
+      {
+        $set: {
+          ratingSum: { $max: [0, { $add: ['$ratingSum', ratingSumDelta] }] },
+          ratingCount: { $max: [0, { $add: ['$ratingCount', ratingCountDelta] }] },
         },
       },
-    },
-  ]);
+      {
+        $set: {
+          ratingAverage: {
+            $cond: [{ $gt: ['$ratingCount', 0] }, { $divide: ['$ratingSum', '$ratingCount'] }, 0],
+          },
+        },
+      },
+    ],
+    { updatePipeline: true }
+  );
 
 export { buildSnapshot, createSetupFromSnapshot, applyRatingDelta };

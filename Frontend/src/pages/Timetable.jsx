@@ -16,7 +16,7 @@ import {
   User,
 } from "lucide-react";
 import { errMsg, occurrencesApi, rulesApi } from "../api/endpoints";
-import { addDays, dayLabel, isVisibleClass } from "../lib/dates";
+import { addDays, dayLabel, isVisibleClass, nowMinutesInZone, todayInZone } from "../lib/dates";
 import { dayNum } from "../lib/dateui";
 import OfficialConnectPrompt from "../components/OfficialConnectPrompt";
 import SetupEndedPrompt from "../components/SetupEndedPrompt";
@@ -56,10 +56,6 @@ const toMin = (t) => {
   const [h, m] = String(t || "0:0").split(":").map(Number);
   return h * 60 + (m || 0);
 };
-const nowMin = () => {
-  const d = new Date();
-  return d.getHours() * 60 + d.getMinutes();
-};
 const sortClasses = (list = []) => [...list].sort((a, b) => toMin(a.plannedStartTime) - toMin(b.plannedStartTime));
 const subjectOf = (c) => c.subject || c.subjectId || {};
 const subjectName = (c) => subjectOf(c).name || "Class";
@@ -87,20 +83,20 @@ const fmtMins = (m) => {
 const tint = (color, pct) => `color-mix(in srgb, ${color} ${pct}%, var(--surface))`;
 
 /* Re-renders every 30s so the live class and countdown stay correct */
-const useClock = () => {
-  const [now, setNow] = useState(nowMin);
+const useClock = (timezone) => {
+  const [, setTick] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => setNow(nowMin()), 30000);
+    const t = setInterval(() => setTick((n) => n + 1), 30000);
     return () => clearInterval(t);
-  }, []);
-  return now;
+  }, [timezone]);
+  return nowMinutesInZone(timezone);
 };
 
-const NowCard = ({ days = [] }) => {
+const NowCard = ({ days = [], timezone }) => {
   const todayDay = days.find((d) => d.isToday);
   if (!todayDay) return null;
   const activeList = sortClasses(todayDay.classes || []).filter((c) => c.status !== "cancelled");
-  const nm = nowMin();
+  const nm = nowMinutesInZone(timezone);
 
   const current = activeList.find((c) => toMin(c.plannedStartTime) <= nm && nm < toMin(c.plannedEndTime));
   const next = !current ? activeList.find((c) => nm < toMin(c.plannedStartTime)) : null;
@@ -287,7 +283,9 @@ export default function Timetable() {
   const [sheet, setSheet] = useState(null);
   const [manage, setManage] = useState(false);
   const manageRef = useRef(null);
-  const now = useClock();
+  const daysRef = useRef(days);
+  daysRef.current = days;
+  const now = useClock(setup.timezone);
 
   const load = useCallback(async (date) => {
     setLoading(true);
@@ -305,7 +303,6 @@ export default function Timetable() {
       setRules(rulesRes);
       if (d.length) {
         const tod = d.find((x) => x.isToday)?.date || d[0].date;
-        setAnchor((a) => a || weekRes.weekStart || d[0].date);
         setSelected((s) => (d.some((x) => x.date === s) ? s : tod));
       }
     } catch (e) {
@@ -318,6 +315,24 @@ export default function Timetable() {
   useEffect(() => {
     load(anchor);
   }, [anchor, load]);
+
+  useEffect(() => {
+    const checkDay = () => {
+      const todayDay = daysRef.current.find((d) => d.isToday);
+      if (todayDay && todayDay.date !== todayInZone(setup.timezone)) load(anchor);
+    };
+    const timer = setInterval(checkDay, 60000);
+    const onVis = () => {
+      if (document.visibilityState === "visible") checkDay();
+    };
+    window.addEventListener("focus", checkDay);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", checkDay);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [anchor, load, setup.timezone]);
 
   const setViewSync = (v) => {
     setView(v);
@@ -370,7 +385,7 @@ export default function Timetable() {
 
       {error && <Alert type="error">{error}</Alert>}
 
-      <NowCard days={days} />
+      <NowCard days={days} timezone={setup.timezone} />
 
       {loading && !days.length ? (
         <div className="space-y-3">

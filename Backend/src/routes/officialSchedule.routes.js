@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { verifyJWT } from '../middlewares/auth.middleware.js';
+import { scheduleEditLimiter } from '../middlewares/rateLimiting.middleware.js';
 import {
   validateCreateScheduleBody,
   validateUpdateScheduleBody,
@@ -22,7 +23,7 @@ import {
 // the caller's active ScheduleRole on every request.
 const router = Router();
 
-router.use(verifyJWT);
+router.use(verifyJWT, scheduleEditLimiter);
 
 router.route('/').get(validateScheduleListQuery, getSchedules).post(validateCreateScheduleBody, createDraftSchedule);
 

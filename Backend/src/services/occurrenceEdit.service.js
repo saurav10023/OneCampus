@@ -3,10 +3,9 @@ import Subject from '../models/TimeTable/subject.model.js';
 import Occurrence from '../models/Schedule/occurrence.model.js';
 import OccurrenceStatus from '../models/Attendance/occurrenceStatus.model.js';
 import CalendarEvent from '../models/Calendar/calendarEvent.model.js';
-import { applyCancellation } from './cancellation.service.js';
+import { applyCancellation, applyOfficialItemCancellations } from './cancellation.service.js';
 import { ATTENDANCE_STATUS, CAUSE_TYPE } from '../utils/constants.js';
 import { toDateText, timesOverlap } from '../utils/dateWindow.js';
-import asyncHandler from '../utils/asyncHandler.js';
 
 const ONE_OFF = 'manual_import';
 const RULE_BASED = 'recurring_rule';
@@ -94,6 +93,16 @@ const createOneOffClass = async ({ setup, userId, input }) => {
       });
       cancelledByEvents += result.cancelled;
     }
+
+    const officialResult = await applyOfficialItemCancellations({
+      setupId: setup._id,
+      setup,
+      userId,
+      from: input.date,
+      to: input.date,
+      occurrenceIds: [occurrence._id],
+    });
+    cancelledByEvents += officialResult.cancelled;
   } catch (err) {
     // Leave nothing half-done, so the request can simply be sent again
     await OccurrenceStatus.deleteMany({ occurrenceId: occurrence._id });
@@ -183,175 +192,4 @@ const deleteOneOffClass = async ({ setup, userId, occurrenceId, confirm }) => {
   return { deleted: true, hadRecordedAttendance: recorded };
 };
 
-// ---------- One-off class, single-class edit, delete ----------
-
-const createClass = asyncHandler(async (req, res) => {
-  assertWritable(req.setup);
-  const result = await createOneOffClass({ setup: req.setup, userId: req.user._id, input: req.body });
-  return res.status(201).json(new ApiResponse(201, result, 'Class added successfully'));
-});
-
-const editClass = asyncHandler(async (req, res) => {
-  assertWritable(req.setup);
-  const { occurrenceId } = req.params;
-  if (!mongoose.isValidObjectId(occurrenceId)) throw new ApiError(400, 'Invalid occurrenceId');
-  const result = await editOccurrenceDetails({
-    setup: req.setup,
-    userId: req.user._id,
-    occurrenceId,
-    input: req.body,
-  });
-  return res
-    .status(200)
-    .json(new ApiResponse(200, result, result.changed ? 'Class updated' : 'Nothing changed'));
-});
-
-const deleteClass = asyncHandler(async (req, res) => {
-  assertWritable(req.setup);
-  const { occurrenceId } = req.params;
-  if (!mongoose.isValidObjectId(occurrenceId)) throw new ApiError(400, 'Invalid occurrenceId');
-  const result = await deleteOneOffClass({
-    setup: req.setup,
-    userId: req.user._id,
-    occurrenceId,
-    confirm: req.body.confirm,
-  });
-  return res.status(200).json(new ApiResponse(200, result, 'Class deleted'));
-});
-
-// ---------- Day and week views ----------
-
-const countByStatus = (classes) => {
-  const summary = {};
-  for (const item of classes) summary[item.status] = (summary[item.status] ?? 0) + 1;
-  return summary;
-};
-
-const eventFields = (event) => ({
-  id: event._id,
-  title: event.title,
-  type: event.type,
-  startDate: toDateText(event.startDate),
-  endDate: toDateText(event.endDate),
-  affectsClasses: event.affectsClasses,
-});
-
-// The main screen: one day's classes with their marks, the next class, and what comes after.
-// GET /occurrences/today            today in the setup's timezone
-// GET /occurrences/today?date=...   any other day
-const getDay = asyncHandler(async (req, res) => {
-  const { setup, user } = req;
-  const now = nowInZone(setup.timezone);
-  const date = req.validatedQuery.date ?? fromDateText(now.date);
-  const dateText = toDateText(date);
-  const isToday = dateText === now.date;
-
-  const occurrences = await Occurrence.find({ setupId: setup._id, date })
-    .sort({ plannedStartTime: 1, _id: 1 })
-    .lean();
-  const { rowByOccurrence, subjectById } = await loadRowsAndSubjects(user._id, occurrences);
-  const classes = occurrences.map((o) =>
-    shapeOccurrence(o, rowByOccurrence.get(String(o._id)), subjectById.get(String(o.subjectId)))
-  );
-
-  const [events, following] = await Promise.all([
-    CalendarEvent.find({
-      setupId: setup._id,
-      confirmedAt: { $ne: null },
-      startDate: { $lte: date },
-      endDate: { $gte: date },
-    })
-      .select('title type startDate endDate affectsClasses')
-      .lean(),
-    Occurrence.findOne({ setupId: setup._id, date: { $gt: date } }).sort({ date: 1 }).select('date').lean(),
-  ]);
-
-  let nextDay = null;
-  if (following) {
-    const classCount = await Occurrence.countDocuments({ setupId: setup._id, date: following.date });
-    nextDay = { date: toDateText(following.date), classCount };
-  }
-
-  return res.status(200).json(
-    new ApiResponse(
-      200,
-      {
-        date: dateText,
-        isToday,
-        isWithinSetup: date >= setup.startDate && date <= setup.endDate,
-        now: isToday ? now.time : null,
-        classes,
-        count: classes.length,
-        summary: countByStatus(classes),
-        // only for today: the first class that has not started and is still going ahead
-        nextClass: isToday ? pickNextClass(classes, now.time) : null,
-        events: events.map(eventFields),
-        nextDay,
-      },
-      'Day fetched successfully'
-    )
-  );
-});
-
-// Seven days grouped by date, with the calendar events that touch the week
-// GET /occurrences/week?date=2026-10-22&weekStart=1
-const getWeek = asyncHandler(async (req, res) => {
-  const { setup, user } = req;
-  const { date, weekStart } = req.validatedQuery;
-  const now = nowInZone(setup.timezone);
-  const { start, end } = weekBounds(date ?? fromDateText(now.date), weekStart);
-
-  const occurrences = await Occurrence.find({ setupId: setup._id, date: { $gte: start, $lte: end } })
-    .sort({ date: 1, plannedStartTime: 1, _id: 1 })
-    .lean();
-  const [{ rowByOccurrence, subjectById }, events] = await Promise.all([
-    loadRowsAndSubjects(user._id, occurrences),
-    CalendarEvent.find({
-      setupId: setup._id,
-      confirmedAt: { $ne: null },
-      startDate: { $lte: end },
-      endDate: { $gte: start },
-    })
-      .select('title type startDate endDate affectsClasses')
-      .sort({ startDate: 1 })
-      .lean(),
-  ]);
-
-  const byDate = new Map();
-  for (const o of occurrences) {
-    const key = toDateText(o.date);
-    if (!byDate.has(key)) byDate.set(key, []);
-    byDate
-      .get(key)
-      .push(shapeOccurrence(o, rowByOccurrence.get(String(o._id)), subjectById.get(String(o.subjectId))));
-  }
-
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const day = addDays(start, i);
-    const key = toDateText(day);
-    const classes = byDate.get(key) ?? [];
-    return {
-      date: key,
-      weekday: day.getUTCDay(),
-      isToday: key === now.date,
-      classes,
-      count: classes.length,
-      summary: countByStatus(classes),
-    };
-  });
-
-  return res.status(200).json(
-    new ApiResponse(
-      200,
-      {
-        weekStart: toDateText(start),
-        weekEnd: toDateText(end),
-        days,
-        totalClasses: occurrences.length,
-        events: events.map(eventFields),
-      },
-      'Week fetched successfully'
-    )
-  );
-});
-export { createOneOffClass, editOccurrenceDetails, deleteOneOffClass ,createClass , editClass , getDay , getWeek , deleteClass , countByStatus , eventFields};
+export { createOneOffClass, editOccurrenceDetails, deleteOneOffClass };

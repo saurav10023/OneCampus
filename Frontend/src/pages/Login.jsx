@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, ChevronDown, Eye, EyeOff, Lock, Sparkles, Trash2, User } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -22,7 +22,7 @@ export default function Login() {
   const [errorInfo, setErrorInfo] = useState(null);
   const [showErrDetails, setShowErrDetails] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [quickBusy, setQuickBusy] = useState("");
+  const passwordRef = useRef(null);
 
   useEffect(() => {
     getSavedAccounts().then(setSavedAccounts).catch(() => {});
@@ -39,7 +39,7 @@ export default function Login() {
     try {
       const loggedIn = await login({ identifier: id.trim(), password: pw });
       if (shouldSave) {
-        const next = await saveLoginAccount({ identifier: id.trim(), password: pw, user: loggedIn });
+        const next = await saveLoginAccount({ identifier: id.trim(), user: loggedIn });
         setSavedAccounts(next);
       }
       navigate(from, { replace: true });
@@ -64,15 +64,11 @@ export default function Login() {
     }
   };
 
-  const quickLogin = async (acc) => {
-    setQuickBusy(acc.identifier);
+  const pickSavedAccount = (acc) => {
     setIdentifier(acc.identifier);
-    setPassword(acc.password);
-    try {
-      await performLogin({ id: acc.identifier, pw: acc.password, shouldSave: true });
-    } finally {
-      setQuickBusy("");
-    }
+    setPassword("");
+    setErrorInfo(null);
+    setTimeout(() => passwordRef.current?.focus(), 0);
   };
 
   const removeAcc = async (e, id) => {
@@ -98,22 +94,21 @@ export default function Login() {
               <div className="mb-5 space-y-2">
                 <p className="text-[11.5px] font-bold uppercase tracking-wider text-[color:var(--muted)] flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-[color:var(--accent-soft)]" />
-                  One-tap saved accounts
+                  Saved accounts
                 </p>
                 <div className="space-y-1.5">
                   {savedAccounts.map((acc) => {
-                    const busy = quickBusy === acc.identifier;
                     const label = acc.fullName || acc.username || acc.identifier;
                     return (
                       <div
                         key={acc.identifier}
-                        onClick={() => !busy && !loading && quickLogin(acc)}
+                        onClick={() => !loading && pickSavedAccount(acc)}
                         role="button"
                         tabIndex={0}
                         onKeyDown={(e) => {
-                          if ((e.key === "Enter" || e.key === " ") && !busy && !loading) {
+                          if ((e.key === "Enter" || e.key === " ") && !loading) {
                             e.preventDefault();
-                            quickLogin(acc);
+                            pickSavedAccount(acc);
                           }
                         }}
                         className="rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] hover:border-[color:var(--accent-soft)] px-3 py-2.5 flex items-center justify-between gap-2.5 cursor-pointer transition-colors"
@@ -132,7 +127,7 @@ export default function Login() {
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <span className="text-[12px] font-semibold text-[color:var(--accent-soft)]">
-                            {busy ? "Signing in…" : "Tap to log in"}
+                            Tap to fill
                           </span>
                           <button
                             type="button"
@@ -192,6 +187,7 @@ export default function Login() {
               />
 
               <AuthInput
+                ref={passwordRef}
                 id="password"
                 label="Password"
                 icon={Lock}
@@ -223,10 +219,10 @@ export default function Login() {
                   onChange={(e) => setRememberAccount(e.target.checked)}
                   className="w-4 h-4 accent-[color:var(--accent)]"
                 />
-                Save on this device for one-tap login
+                Remember my username on this device
               </label>
 
-              <Button type="submit" loading={loading} disabled={Boolean(quickBusy)} className="w-full">
+              <Button type="submit" loading={loading} className="w-full">
                 {loading ? "Logging in..." : "Log in"}
                 {!loading && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
               </Button>

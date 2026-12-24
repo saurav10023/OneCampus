@@ -2,7 +2,7 @@ import ScheduleItem from '../models/Official/scheduleItem.model.js';
 import ScheduleSubject from '../models/Official/scheduleSubject.model.js';
 import ApiError from '../utils/ApiError.js';
 import saveOrThrow, { validateOrThrow } from '../utils/saveOrThrow.js';
-import { canonicalSnapshot } from '../utils/scheduleActions.js';
+import { canonicalSnapshot, statePatch } from '../utils/scheduleActions.js';
 import {
   CLEARABLE_FIELDS,
   ALL_REFS_CHANGED,
@@ -365,22 +365,32 @@ const updateItem = async ({ user, scheduleId, itemId, input }) => {
     excludeId: item._id,
   });
 
+  const prevRevision = item.revision;
   const seq = await allocateRevision(schedule._id);
   item.revision = seq;
   await saveOrThrow(item, { duplicate: SLOT_TAKEN });
 
-  await recordAction({
-    scheduleId: schedule._id,
-    seq,
-    target: targetOf(item),
-    op: ACTION_OP.UPDATE,
-    before,
-    after: canonicalSnapshot('item', item),
-    actor,
-    summary: `Changed ${describeItem(item)}`,
-    note: input.note ?? '',
-    affectedStudents: await countAttachedStudents(schedule._id),
-  });
+  try {
+    await recordAction({
+      scheduleId: schedule._id,
+      seq,
+      target: targetOf(item),
+      op: ACTION_OP.UPDATE,
+      before,
+      after: canonicalSnapshot('item', item),
+      actor,
+      summary: `Changed ${describeItem(item)}`,
+      note: input.note ?? '',
+      affectedStudents: await countAttachedStudents(schedule._id),
+    });
+  } catch (err) {
+    try {
+      item.set(statePatch('item', before));
+      item.revision = prevRevision;
+      await item.save();
+    } catch {}
+    throw err;
+  }
 
   return {
     item: await shapeOne(schedule._id, item.toObject()),
@@ -399,23 +409,33 @@ const withdrawItem = async ({ user, scheduleId, itemId, note }) => {
   if (item.status !== ITEM_STATUS.ACTIVE) throw new ApiError(409, 'This item is already withdrawn');
 
   const before = canonicalSnapshot('item', item);
+  const prevRevision = item.revision;
   const seq = await allocateRevision(schedule._id);
   item.status = ITEM_STATUS.WITHDRAWN;
   item.revision = seq;
   await saveOrThrow(item);
 
-  await recordAction({
-    scheduleId: schedule._id,
-    seq,
-    target: targetOf(item),
-    op: ACTION_OP.WITHDRAW,
-    before,
-    after: canonicalSnapshot('item', item),
-    actor,
-    summary: `Withdrew ${describeItem(item)}`,
-    note: note ?? '',
-    affectedStudents: await countAttachedStudents(schedule._id),
-  });
+  try {
+    await recordAction({
+      scheduleId: schedule._id,
+      seq,
+      target: targetOf(item),
+      op: ACTION_OP.WITHDRAW,
+      before,
+      after: canonicalSnapshot('item', item),
+      actor,
+      summary: `Withdrew ${describeItem(item)}`,
+      note: note ?? '',
+      affectedStudents: await countAttachedStudents(schedule._id),
+    });
+  } catch (err) {
+    try {
+      item.set(statePatch('item', before));
+      item.revision = prevRevision;
+      await item.save();
+    } catch {}
+    throw err;
+  }
   return { item: await shapeOne(schedule._id, item.toObject()) };
 };
 
@@ -434,23 +454,33 @@ const restoreItem = async ({ user, scheduleId, itemId, note }) => {
   });
 
   const before = canonicalSnapshot('item', item);
+  const prevRevision = item.revision;
   const seq = await allocateRevision(schedule._id);
   item.status = ITEM_STATUS.ACTIVE;
   item.revision = seq;
   await saveOrThrow(item, { duplicate: SLOT_TAKEN });
 
-  await recordAction({
-    scheduleId: schedule._id,
-    seq,
-    target: targetOf(item),
-    op: ACTION_OP.UPDATE,
-    before,
-    after: canonicalSnapshot('item', item),
-    actor,
-    summary: `Restored ${describeItem(item)}`,
-    note: note ?? '',
-    affectedStudents: await countAttachedStudents(schedule._id),
-  });
+  try {
+    await recordAction({
+      scheduleId: schedule._id,
+      seq,
+      target: targetOf(item),
+      op: ACTION_OP.UPDATE,
+      before,
+      after: canonicalSnapshot('item', item),
+      actor,
+      summary: `Restored ${describeItem(item)}`,
+      note: note ?? '',
+      affectedStudents: await countAttachedStudents(schedule._id),
+    });
+  } catch (err) {
+    try {
+      item.set(statePatch('item', before));
+      item.revision = prevRevision;
+      await item.save();
+    } catch {}
+    throw err;
+  }
   return {
     item: await shapeOne(schedule._id, item.toObject()),
     warnings: itemWarnings(item, schedule, LONG_RANGE_WARNING_DAYS),

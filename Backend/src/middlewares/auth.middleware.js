@@ -70,7 +70,11 @@ export const verifyJWT = asyncHandler(async (req, res, next) => {
     throw new ApiError(403, "This account is not active. Please contact the administrator.");
   }
 
-  // Tokens issued before the last password change stop working.
+  // Tokens issued before a password change, force-logout, or deactivation stop working.
+  if (typeof decoded.tokenVersion === "number" && decoded.tokenVersion !== (user.tokenVersion ?? 0)) {
+    userCache.delete(String(userId));
+    throw new ApiError(401, "Session is no longer valid. Please log in again.");
+  }
   if (user.passwordChangedAt) {
     const changedAtSeconds = Math.floor(new Date(user.passwordChangedAt).getTime() / 1000);
     if (typeof decoded.iat === "number" && decoded.iat < changedAtSeconds) {

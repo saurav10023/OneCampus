@@ -7,7 +7,7 @@ const cleanString = (value) =>
   typeof value === 'string' && value.trim() ? value.trim() : undefined;
 
 const optionalText = (body, field, maxLength, errors) => {
-  const value = body[field];
+  const value = body?.[field];
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || !value.trim() || value.trim().length > maxLength) {
     errors.push(`${field} must be a non-empty string up to ${maxLength} characters`);
@@ -17,11 +17,12 @@ const optionalText = (body, field, maxLength, errors) => {
 };
 
 const validatePublishBody = (req, _res, next) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
   const errors = [];
   const clean = {
-    title: optionalText(req.body, 'title', 120, errors),
-    description: optionalText(req.body, 'description', 1000, errors),
-    collegeId: optionalText(req.body, 'collegeId', 100, errors),
+    title: optionalText(body, 'title', 120, errors),
+    description: optionalText(body, 'description', 1000, errors),
+    collegeId: optionalText(body, 'collegeId', 100, errors),
   };
   if (errors.length) throw new ApiError(400, 'Validation failed', errors);
 
@@ -30,8 +31,9 @@ const validatePublishBody = (req, _res, next) => {
 };
 
 const validateVersionBody = (req, _res, next) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
   const errors = [];
-  const changeSummary = optionalText(req.body, 'changeSummary', 500, errors);
+  const changeSummary = optionalText(body, 'changeSummary', 500, errors);
   if (errors.length) throw new ApiError(400, 'Validation failed', errors);
 
   req.body = { changeSummary };
