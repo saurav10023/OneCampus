@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { Archive, ArrowLeft, BookOpen, CalendarClock, CalendarRange, ChevronDown, History, ImagePlus, Layers, Pencil, RefreshCw, Rocket, Undo2, User, Users } from "lucide-react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Archive, ArrowLeft, BookOpen, CalendarClock, CalendarRange, ChevronDown, ChevronRight, History, ImagePlus, Layers, Pencil, RefreshCw, Rocket, Undo2, User, Users } from "lucide-react";
 import { officialSchedulesApi, scheduleRolesApi, errMsg, toDateInput } from "../api/endpoints";
 import { useAuth } from "../context/AuthContext";
 import { fromApiGroups, cleanGroups } from "../lib/groups";
@@ -15,6 +15,7 @@ import { BetaBadge, ImportBetaModal } from "../components/ImportBetaWarning";
 import SubjectsPanel from "./cr/SubjectsPanel";
 import OfficialRules from "./cr/OfficialRules";
 import ItemsPanel from "./cr/ItemsPanel";
+import StudentsPanel from "./cr/StudentsPanel";
 import HistoryPanel from "./cr/HistoryPanel";
 
 // `short` is the label below xl, `label` from xl up. `hint` explains the open section.
@@ -22,8 +23,10 @@ const TABS = [
   { key: "subjects", label: "Subjects", short: "Subjects", hint: "Subjects taught in this class.", icon: BookOpen },
   { key: "rules", label: "Weekly and makeup classes", short: "Weekly", hint: "Weekly timetable and makeup classes.", icon: CalendarClock },
   { key: "items", label: "Exams, holidays and cancellations", short: "Calendar", hint: "Exams, holidays and cancelled classes.", icon: CalendarRange },
+  { key: "students", label: "Joined students", short: "Students", hint: "Students following this official schedule.", icon: Users },
   { key: "history", label: "History", short: "History", hint: "Changes made to this schedule.", icon: History },
 ];
+const TAB_KEYS = new Set(TABS.map((t) => t.key));
 const tone = { published: "green", draft: "amber", archived: "neutral" };
 const statusText = { published: "Live", draft: "Draft", archived: "Archived" };
 const statusHint = {
@@ -57,7 +60,7 @@ const PANEL = "oc-card";
 // Phones: four equal tiles, icon over label, so actions never wrap unevenly. From sm: a normal button row.
 const ACTION = "relative w-full !h-12 flex-col !gap-0.5 !px-1 !text-[11px] leading-tight sm:w-auto sm:!h-10 sm:flex-row sm:!gap-2 sm:!px-3.5 sm:!text-[13px]";
 
-// Inset block: grey, no border.
+// Inset block: grey, no border. Used in the edit dialog.
 const Fact = ({ icon: Icon, label, children, className }) => (
   <div className={cx("rounded-xl bg-[color:var(--inset)] px-3 py-2.5 min-w-0", className)}>
     <p className="flex items-center gap-1.5 text-[12px] text-[color:var(--muted)]">
@@ -68,9 +71,18 @@ const Fact = ({ icon: Icon, label, children, className }) => (
   </div>
 );
 
-// Normal in-flow tab bar (not sticky). Four equal tabs, icon over label on phones.
+// Compact one-line detail for the overview. The label is read by screen readers only.
+const Meta = ({ icon: Icon, label, children }) => (
+  <li className="inline-flex max-w-full items-center gap-1.5 rounded-lg bg-[color:var(--inset)] px-2.5 py-1.5 text-[12.5px] font-medium text-[color:var(--ink)]">
+    <Icon className="w-3.5 h-3.5 shrink-0 text-[color:var(--muted)]" aria-hidden="true" />
+    <span className="sr-only">{label}: </span>
+    <span className="min-w-0 break-words">{children}</span>
+  </li>
+);
+
+// Normal in-flow tab bar (not sticky). Five equal tabs, icon over label on phones.
 // Long labels only from xl, so they never run out of room. Arrow keys, Home and End move between tabs.
-const SectionTabs = ({ value, onChange }) => {
+const SectionTabs = ({ value, onChange, studentsCount }) => {
   const refs = useRef({});
   const onKeyDown = (e) => {
     const i = TABS.findIndex((t) => t.key === value);
@@ -90,10 +102,11 @@ const SectionTabs = ({ value, onChange }) => {
       role="tablist"
       aria-label="Schedule sections"
       onKeyDown={onKeyDown}
-      className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line)]"
+      className="grid grid-cols-5 gap-1 sm:gap-1.5 p-1 sm:p-1.5 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--line)] shadow-sm"
     >
       {TABS.map(({ key, label, short, icon: Icon }) => {
         const on = value === key;
+        const showCount = key === "students" && typeof studentsCount === "number" && studentsCount > 0;
         return (
           <button
             key={key}
@@ -103,18 +116,32 @@ const SectionTabs = ({ value, onChange }) => {
             role="tab"
             aria-selected={on}
             aria-controls="schedule-panel"
-            aria-label={label}
+            aria-label={showCount ? `${label} (${studentsCount})` : label}
+            title={label}
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(key)}
             className={cx(
-              "flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 h-12 sm:h-10 min-w-0 px-1 sm:px-3 rounded-xl text-[11px] min-[380px]:text-[11.5px] sm:text-[13.5px] font-medium transition-colors motion-reduce:transition-none whitespace-nowrap",
+              "relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 h-14 sm:h-11 min-w-0 px-0.5 sm:px-2.5 rounded-xl text-[10.5px] min-[380px]:text-[11.5px] sm:text-[13px] font-semibold transition-colors motion-reduce:transition-none whitespace-nowrap",
               FOCUS,
-              on ? "bg-[#4F46E5] text-white" : "text-[color:var(--body)] hover:bg-[color:var(--surface)]"
+              on
+                ? "bg-[#4F46E5] text-white shadow-md"
+                : "bg-[color:var(--inset)] text-[color:var(--body)] hover:bg-[color:var(--hover)] hover:text-[color:var(--ink)]"
             )}
           >
             <Icon className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
             <span className="max-w-full truncate xl:hidden">{short}</span>
             <span className="hidden xl:inline truncate">{label}</span>
+            {showCount && (
+              <span
+                className={cx(
+                  // Phones: small corner badge. From md: sits beside the label.
+                  "absolute top-0.5 right-0.5 md:static inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] md:text-[10.5px] font-semibold leading-none tabular-nums",
+                  on ? "bg-white/25 text-white" : "bg-[color:var(--surface)] text-[color:var(--muted)] border border-[color:var(--line)]"
+                )}
+              >
+                {studentsCount}
+              </span>
+            )}
           </button>
         );
       })}
@@ -124,12 +151,30 @@ const SectionTabs = ({ value, onChange }) => {
 
 const CRSchedule = () => {
   const { scheduleId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const [schedule, setSchedule] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState("subjects");
+  const rawTab = searchParams.get("tab");
+  const tab = TAB_KEYS.has(rawTab) ? rawTab : "subjects";
+  const tabsRef = useRef(null);
+  const setTab = useCallback(
+    (next) => {
+      const key = TAB_KEYS.has(next) ? next : "subjects";
+      setSearchParams(
+        (prev) => {
+          const p = new URLSearchParams(prev);
+          if (key === "subjects") p.delete("tab");
+          else p.set("tab", key);
+          return p;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
   const [version, setVersion] = useState(0); // bump to refresh History after changes
   const [showGroups, setShowGroups] = useState(false);
 
@@ -181,6 +226,13 @@ const CRSchedule = () => {
   }, [load]);
 
   const changed = () => setVersion((v) => v + 1);
+  const handleStudentsCountLoaded = useCallback((count) => {
+    setSchedule((prev) => (prev ? { ...prev, counts: { ...(prev.counts || {}), students: count } } : prev));
+  }, []);
+  const jumpToStudents = () => {
+    setTab("students");
+    tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const openLife = (kind) => {
     setLifeError("");
@@ -292,6 +344,7 @@ const CRSchedule = () => {
   const groupList = Array.isArray(schedule.groups) ? schedule.groups : [];
   const semesterText = [schedule.semesterLabel, schedule.academicYear].filter(Boolean).join(" · ");
   const activeTab = TABS.find((x) => x.key === tab) || TABS[0];
+  const studentCount = schedule.counts?.students ?? 0;
 
   return (
     // Extra bottom space below lg keeps the last row clear of the bottom navbar.
@@ -321,23 +374,39 @@ const CRSchedule = () => {
               </h1>
               {schedule.college && <p className="text-[12.5px] text-[color:var(--muted)] break-words">{schedule.college}</p>}
             </div>
-            <span className="shrink-0 pt-1">
+
+            {/* status and students button: stacked on phones, side by side from sm */}
+            <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center sm:gap-3">
               <Badge tone={tone[schedule.status] || "neutral"}>{statusText[schedule.status] || schedule.status}</Badge>
-            </span>
+              <button
+                type="button"
+                onClick={jumpToStudents}
+                aria-label={archived ? "View joined students" : `View joined students (${studentCount})`}
+                className={cx(
+                  "inline-flex h-10 items-center gap-1.5 rounded-full border border-[color:var(--brand-line)] bg-[color:var(--brand-bg)] pl-3 pr-2 text-[13px] font-semibold text-[color:var(--accent-soft)] transition-shadow hover:shadow-md motion-reduce:transition-none",
+                  FOCUS
+                )}
+              >
+                <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {!archived && <span className="tabular-nums">{studentCount}</span>}
+                <span className={archived ? "" : "hidden sm:inline"}>{archived ? "Students" : "joined"}</span>
+                <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           {/* details on the left, semester progress on the right on wide screens */}
           <div className="mt-3 grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)] lg:gap-5">
             <div className="min-w-0 space-y-2">
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                <Fact icon={BookOpen} label="Semester">{semesterText || "-"}</Fact>
-                {schedule.createdByName && (
-                  <Fact icon={User} label="Created by">{schedule.mine ? "You" : schedule.createdByName}</Fact>
-                )}
-                <Fact icon={CalendarRange} label="Dates" className="col-span-2 md:col-span-1">
+              <ul className="flex flex-wrap gap-1.5">
+                <Meta icon={BookOpen} label="Semester">{semesterText || "-"}</Meta>
+                <Meta icon={CalendarRange} label="Dates">
                   <span className="tabular-nums">{fmtDate(schedule.semesterStart)} to {fmtDate(schedule.semesterEnd)}</span>
-                </Fact>
-              </div>
+                </Meta>
+                {schedule.createdByName && (
+                  <Meta icon={User} label="Created by">By {schedule.mine ? "you" : schedule.createdByName}</Meta>
+                )}
+              </ul>
 
               {groupList.length > 0 && (
                 <div className="rounded-xl border border-[color:var(--line)]">
@@ -413,7 +482,9 @@ const CRSchedule = () => {
       <Alert type="error" className="mb-3 sm:mb-4">{error}</Alert>
 
       {/* ---------------- sections ---------------- */}
-      <SectionTabs value={tab} onChange={setTab} />
+      <div ref={tabsRef} className="scroll-mt-20">
+        <SectionTabs value={tab} onChange={setTab} studentsCount={schedule.counts?.students} />
+      </div>
       <p className="mt-2 mb-3 px-1 text-[12.5px] text-[color:var(--muted)]">
         <span className="font-semibold text-[color:var(--ink)]">{activeTab.label}.</span> {activeTab.hint}
       </p>
@@ -423,6 +494,7 @@ const CRSchedule = () => {
         {tab === "subjects" && <SubjectsPanel key={importKey} scheduleId={scheduleId} readOnly={archived} onChanged={changed} />}
         {tab === "rules" && <OfficialRules key={importKey} schedule={schedule} scheduleId={scheduleId} readOnly={archived} onChanged={changed} />}
         {tab === "items" && <ItemsPanel key={importKey} schedule={schedule} scheduleId={scheduleId} readOnly={archived} onChanged={changed} />}
+        {tab === "students" && <StudentsPanel schedule={schedule} scheduleId={scheduleId} version={version} onCountLoaded={handleStudentsCountLoaded} />}
         {tab === "history" && <HistoryPanel scheduleId={scheduleId} isAdmin={isAdmin} readOnly={archived} version={version} onChanged={changed} />}
       </div>
 

@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
-import { Copy, KeyRound, LogOut, RotateCcw, Search, ShieldCheck, UserCheck, UserX } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, Navigate } from "react-router-dom";
+import { CalendarCheck2, Copy, KeyRound, LogOut, RotateCcw, Search, ShieldCheck, UserCheck, UserX } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { adminUsersApi, errMsg } from "../api/endpoints";
 import { Alert, Badge, Button, Card, Field, Modal, PageHeader, fmtDate } from "../components/Ui";
 
 const ROLES = ["student", "cr", "moderator", "admin"];
 const roleLabel = { student: "Student", cr: "CR", moderator: "Moderator", admin: "Admin" };
+const schedStatusTone = { published: "green", draft: "amber", archived: "neutral" };
 const PAGE_SIZE = 20;
 
 // Schedule roles (CR for one branch + section, or college admin) come from the ScheduleRole collection.
@@ -42,12 +43,14 @@ const AdminUsers = () => {
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
   const [flash, setFlash] = useState({ type: "", text: "" });
+  const usersReqIdRef = useRef(0);
 
   // filters
   const [search, setSearch] = useState("");
   const [q, setQ] = useState(""); // debounced search
   const [role, setRole] = useState("");
   const [status, setStatus] = useState(""); // "", "true", "false"
+  const [followingOfficial, setFollowingOfficial] = useState(""); // "", "true", "false"
   const [deleted, setDeleted] = useState(false);
   const [page, setPage] = useState(1);
 
@@ -76,24 +79,28 @@ const AdminUsers = () => {
   }, []);
 
   const loadUsers = useCallback(async () => {
+    const reqId = ++usersReqIdRef.current;
     setLoading(true);
     try {
       const d = await adminUsersApi.list({
         q: q || undefined,
         role: role || undefined,
         isActive: status || undefined,
+        followingOfficial: followingOfficial || undefined,
         isDeleted: deleted ? "true" : "false",
         page,
         limit: PAGE_SIZE,
       });
+      if (reqId !== usersReqIdRef.current) return;
       setUsers(d.users || []);
       setPagination(d.pagination || { page: 1, totalPages: 1, total: 0 });
     } catch (err) {
+      if (reqId !== usersReqIdRef.current) return;
       setFlash({ type: "error", text: errMsg(err, "Could not load users") });
     } finally {
-      setLoading(false);
+      if (reqId === usersReqIdRef.current) setLoading(false);
     }
-  }, [q, role, status, deleted, page]);
+  }, [q, role, status, followingOfficial, deleted, page]);
 
   useEffect(() => {
     loadUsers();
@@ -241,6 +248,16 @@ const AdminUsers = () => {
               <option value="true">Active</option>
               <option value="false">Inactive</option>
             </select>
+            <select
+              value={followingOfficial}
+              onChange={(e) => { setFollowingOfficial(e.target.value); setPage(1); }}
+              aria-label="Filter by official schedule"
+              className={fieldCls}
+            >
+              <option value="">All schedules</option>
+              <option value="true">Following official</option>
+              <option value="false">Not following</option>
+            </select>
             <label className="flex items-center gap-2 min-h-[44px] sm:min-h-0 text-[14px] text-[color:var(--body)] select-none cursor-pointer">
               <input
                 type="checkbox"
@@ -261,6 +278,7 @@ const AdminUsers = () => {
                 <tr className="text-[12.5px] text-[color:var(--muted)] border-b border-[color:var(--line-soft)]">
                   <th className="py-2.5 pr-3 font-medium">User</th>
                   <th className="py-2.5 pr-3 font-medium">Class</th>
+                  <th className="py-2.5 pr-3 font-medium">Official schedule</th>
                   <th className="py-2.5 pr-3 font-medium">Role</th>
                   <th className="py-2.5 pr-3 font-medium">Status</th>
                   <th className="py-2.5 pr-3 font-medium">Last login</th>
@@ -292,6 +310,105 @@ const AdminUsers = () => {
                       <td className="py-3 pr-3 text-[color:var(--body)] whitespace-nowrap">
                         {u.branch} {u.section}
                         {u.rollNo && <span className="block text-[12.5px] text-[color:var(--muted)] tabular-nums">{u.rollNo}</span>}
+                      </td>
+                      <td className="py-3 pr-3 min-w-[200px]">
+                        {(() => {
+                          const currentOfficial = u.currentOfficialSchedule;
+                          const followed = Array.isArray(u.followedOfficialSchedules) ? u.followedOfficialSchedules : [];
+                          const otherFollowed = followed.filter((f) => !f.isCurrent);
+                          const currentSetup = u.currentSetup;
+
+                          if (currentOfficial) {
+                            const inSync =
+                              typeof currentOfficial.inSync === "boolean"
+                                ? currentOfficial.inSync
+                                : (currentOfficial.lastSyncedContentRevision ?? 0) >= (currentOfficial.contentRevision ?? 0) &&
+                                  (currentOfficial.pendingUpdates ?? 0) === 0;
+                            return (
+                              <div className="space-y-1">
+                                <Link
+                                  to={`/cr-studio/${currentOfficial.scheduleId}`}
+                                  className="inline-flex items-center gap-1.5 font-medium text-[color:var(--accent-soft)] hover:underline whitespace-nowrap"
+                                >
+                                  <CalendarCheck2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                  <span>
+                                    {currentOfficial.branch} {currentOfficial.section} · {currentOfficial.semesterLabel}
+                                  </span>
+                                </Link>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <Badge tone={schedStatusTone[currentOfficial.status] || "brand"}>
+                                    {currentOfficial.status === "archived" ? "Following (Archived)" : "Following"}
+                                  </Badge>
+                                  <Badge tone={inSync ? "green" : "amber"}>
+                                    {inSync
+                                      ? "Synced"
+                                      : currentOfficial.pendingUpdates > 0
+                                        ? `${currentOfficial.pendingUpdates} pending`
+                                        : `Rev ${currentOfficial.lastSyncedContentRevision}/${currentOfficial.contentRevision}`}
+                                  </Badge>
+                                  {currentOfficial.groups?.map((g) => (
+                                    <Badge key={g.key} tone="brand">{g.label}</Badge>
+                                  ))}
+                                </div>
+                                <p className="text-[11.5px] text-[color:var(--muted)] truncate max-w-[240px]">
+                                  Selected: {currentOfficial.setupName}
+                                  {currentOfficial.academicYear ? ` · ${currentOfficial.academicYear}` : ""}
+                                </p>
+                                {otherFollowed.length > 0 && (
+                                  <div className="flex flex-wrap gap-1 pt-0.5">
+                                    {otherFollowed.map((f) => (
+                                      <Link
+                                        key={f.setupId}
+                                        to={`/cr-studio/${f.scheduleId}`}
+                                        className="inline-flex items-center hover:opacity-80"
+                                      >
+                                        <Badge tone="neutral">
+                                          Also: {f.branch} {f.section} · {f.semesterLabel}
+                                        </Badge>
+                                      </Link>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          }
+
+                          if (followed.length > 0) {
+                            return (
+                              <div className="space-y-1">
+                                {currentSetup && (
+                                  <p className="text-[12px] text-[color:var(--muted)] truncate max-w-[240px]">
+                                    Selected: {currentSetup.name} (personal)
+                                  </p>
+                                )}
+                                <div className="flex flex-wrap gap-1">
+                                  {followed.map((f) => (
+                                    <Link
+                                      key={f.setupId}
+                                      to={`/cr-studio/${f.scheduleId}`}
+                                      className="inline-flex items-center gap-1 text-[12px] font-medium text-[color:var(--accent-soft)] hover:underline"
+                                    >
+                                      <Badge tone="brand">
+                                        {f.branch} {f.section} · {f.semesterLabel}
+                                      </Badge>
+                                    </Link>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          if (currentSetup) {
+                            return (
+                              <div>
+                                <p className="text-[12.5px] text-[color:var(--body)] truncate max-w-[220px]">{currentSetup.name}</p>
+                                <p className="text-[11.5px] text-[color:var(--muted)]">Personal · not following official</p>
+                              </div>
+                            );
+                          }
+
+                          return <span className="text-[12.5px] text-[color:var(--faint)]">No active setup</span>;
+                        })()}
                       </td>
                       <td className="py-3 pr-3">
                         {u.isDeleted || self ? (

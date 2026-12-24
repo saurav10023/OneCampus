@@ -12,6 +12,7 @@ import {
   createDraftSchedule,
   getSchedules,
   getOneSchedule,
+  getScheduleStudents,
   editSchedule,
   publish,
   unpublish,
@@ -31,6 +32,8 @@ router
   .route('/:scheduleId')
   .get(validateScheduleIdParam, getOneSchedule)
   .patch(validateScheduleIdParam, validateUpdateScheduleBody, editSchedule);
+
+router.get('/:scheduleId/students', validateScheduleIdParam, getScheduleStudents);
 
 router.post('/:scheduleId/publish', validateScheduleIdParam, validateNoteBody, publish);
 router.post('/:scheduleId/unpublish', validateScheduleIdParam, validateNoteBody, unpublish);

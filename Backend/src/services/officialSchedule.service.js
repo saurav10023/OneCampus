@@ -358,6 +358,104 @@ const getSchedule = async ({ user, scheduleId }) => {
   };
 };
 
+// Students who joined this official schedule (with their selected groups and sync status).
+// Never exposes private account fields (mobile, email) or personal attendance numbers.
+const MAX_JOINED_STUDENTS = 5000;
+
+const listScheduleStudents = async ({ user, scheduleId }) => {
+  const { schedule } = await loadEditableSchedule({ user, scheduleId, allowArchived: true });
+  assertSetupLink();
+
+  const setupFilter =
+    schedule.status === SCHEDULE_STATUS.ARCHIVED
+      ? {
+          officialScheduleId: schedule._id,
+          $or: [
+            { status: SETUP_STATUS.ACTIVE },
+            { archivedReason: { $in: ['official_schedule_archived', 'official_schedule_archived_backfill'] } },
+          ],
+        }
+      : { officialScheduleId: schedule._id, status: SETUP_STATUS.ACTIVE };
+
+  const setups = await Setup.find(setupFilter)
+    .select('_id ownerId name officialGroups joinedOfficialAt lastSyncedContentRevision status')
+    .populate({ path: 'ownerId', select: 'fullName username rollNo branch section avatar isDeleted' })
+    .sort({ joinedOfficialAt: -1, _id: 1 })
+    .limit(MAX_JOINED_STUDENTS)
+    .lean();
+
+  const validSetups = setups.filter((s) => s.ownerId && !s.ownerId.isDeleted);
+  const setupIds = validSetups.map((s) => s._id);
+
+  const pendingAgg =
+    setupIds.length && schedule.status !== SCHEDULE_STATUS.ARCHIVED
+      ? await SetupOfficialUpdate.aggregate([
+          { $match: { scheduleId: schedule._id, setupId: { $in: setupIds }, status: 'pending' } },
+          { $group: { _id: '$setupId', count: { $sum: 1 } } },
+        ])
+      : [];
+  const pendingMap = new Map(pendingAgg.map((row) => [String(row._id), row.count]));
+
+  const latestRevision = schedule.contentRevision ?? 0;
+  const groups = (schedule.groups ?? []).map((g) => ({ key: g.key, label: g.label, kind: g.kind }));
+  const groupLabelByKey = new Map(groups.map((g) => [g.key, g.label || g.key]));
+
+  let upToDate = 0;
+  let behind = 0;
+  const byGroup = Object.fromEntries(groups.map((g) => [g.key, 0]));
+
+  const students = validSetups.map((s) => {
+    const owner = s.ownerId;
+    const lastSyncedContentRevision = s.lastSyncedContentRevision ?? 0;
+    const pendingUpdates = pendingMap.get(String(s._id)) ?? 0;
+    const inSync = lastSyncedContentRevision >= latestRevision && pendingUpdates === 0;
+    if (inSync) upToDate += 1;
+    else behind += 1;
+
+    const studentGroups = (s.officialGroups ?? []).map((key) => {
+      if (key in byGroup) byGroup[key] += 1;
+      return { key, label: groupLabelByKey.get(key) || key };
+    });
+
+    return {
+      setupId: s._id,
+      setupName: s.name,
+      setupStatus: s.status,
+      joinedAt: s.joinedOfficialAt ?? null,
+      lastSyncedContentRevision,
+      inSync,
+      pendingUpdates,
+      groups: studentGroups,
+      student: {
+        id: owner._id,
+        fullName: owner.fullName,
+        username: owner.username,
+        rollNo: owner.rollNo ?? null,
+        branch: owner.branch,
+        section: owner.section,
+        avatar: owner.avatar || '',
+      },
+    };
+  });
+
+  return {
+    schedule: {
+      id: schedule._id,
+      status: schedule.status,
+      contentRevision: latestRevision,
+      groups,
+    },
+    students,
+    count: students.length,
+    summary: {
+      total: students.length,
+      upToDate,
+      behind,
+      byGroup,
+    },
+  };
+};
+
 // ---------- Update (groups and semester dates) ----------
 
 const normalizeGroups = (groups) =>
@@ -565,6 +663,7 @@ export {
   createSchedule,
   listSchedules,
   getSchedule,
+  listScheduleStudents,
   updateSchedule,
   publishSchedule,
   unpublishSchedule,

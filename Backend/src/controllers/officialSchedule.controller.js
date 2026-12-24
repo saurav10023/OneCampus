@@ -4,6 +4,7 @@ import {
   createSchedule,
   listSchedules,
   getSchedule,
+  listScheduleStudents,
   updateSchedule,
   publishSchedule,
   unpublishSchedule,
@@ -30,6 +31,12 @@ const getOneSchedule = asyncHandler(async (req, res) => {
   return res.status(200).json(new ApiResponse(200, result, 'Schedule fetched successfully'));
 });
 
+// GET /:scheduleId/students
+const getScheduleStudents = asyncHandler(async (req, res) => {
+  const result = await listScheduleStudents({ user: req.user, scheduleId: req.params.scheduleId });
+  return res.status(200).json(new ApiResponse(200, result, 'Joined students fetched successfully'));
+});
+
 // PATCH /:scheduleId
 const editSchedule = asyncHandler(async (req, res) => {
   const result = await updateSchedule({ user: req.user, scheduleId: req.params.scheduleId, input: req.body });
@@ -54,4 +61,4 @@ const archive = asyncHandler(async (req, res) => {
   return res.status(200).json(new ApiResponse(200, result, 'Schedule archived'));
 });
 
-export { createDraftSchedule, getSchedules, getOneSchedule, editSchedule, publish, unpublish, archive };
+export { createDraftSchedule, getSchedules, getOneSchedule, getScheduleStudents, editSchedule, publish, unpublish, archive };

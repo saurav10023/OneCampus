@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, CalendarRange, CheckCircle2, Check, ChevronDown, Link2, SlidersHorizontal, Unlink } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowRight, CalendarRange, CheckCircle2, Check, ChevronDown, Link2, RotateCcw, SlidersHorizontal, Unlink } from "lucide-react";
 import { officialApi, extraApi, errMsg } from "../api/endpoints";
 import { partitionScheduleGroups, toggleGroupSelection } from "../lib/groups";
-import { Alert, Button, Card, EmptyState, Field, Modal, PageSpinner, Summary, cx, Warnings } from "./Ui";
+import { Alert, Badge, Button, Card, EmptyState, Field, Modal, PageSpinner, Summary, cx, fmtDate, Warnings } from "./Ui";
 
-const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1";
+const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)] focus-visible:ring-offset-1";
+
+const scrollToEl = (el) => {
+  if (!el) return;
+  const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+};
 
 const idOf = (s) => s?._id || s?.id;
 const titleOf = (s) =>
@@ -25,34 +31,40 @@ const GroupSectionsPicker = ({ availableGroups, selectedKeys, disabled, onToggle
     <div className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[14px] font-semibold text-[color:var(--ink)]">{title}</p>
-          <p className="text-[13px] text-[color:var(--muted)] mt-0.5">{subtitle}</p>
+          <p className="text-[14.5px] font-semibold text-[color:var(--ink)]">{title}</p>
+          <p className="text-[12.5px] sm:text-[13px] text-[color:var(--muted)] mt-0.5">{subtitle}</p>
         </div>
         {selectedKeys.length > 0 && (
-          <span className="inline-flex items-center rounded-full bg-[#4F46E5] px-2.5 py-0.5 text-[11.5px] font-semibold text-white shrink-0">
+          <Badge tone="brand" className="shrink-0 tabular-nums">
             {selectedKeys.length} selected
-          </span>
+          </Badge>
         )}
       </div>
 
       <div className="space-y-2.5">
         {groupSections.map((sec) => {
           const chosenCount = sec.items.filter((it) => selectedKeys.includes(it.key)).length;
+          const gridCols =
+            sec.items.length >= 3
+              ? "grid-cols-1 @sm:grid-cols-2 @xl:grid-cols-3"
+              : sec.items.length === 2
+                ? "grid-cols-1 @sm:grid-cols-2"
+                : "grid-cols-1";
           return (
             <div
               key={sec.id}
-              className="rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-2.5 sm:p-3 space-y-2"
+              className="rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-2.5 sm:p-3.5 space-y-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-[13px] font-semibold text-[color:var(--ink)] leading-snug">{sec.title}</p>
+                  <p className="text-[13px] sm:text-[13.5px] font-semibold text-[color:var(--ink)] leading-snug">{sec.title}</p>
                   <p className="text-[11.5px] text-[color:var(--muted)] leading-snug">{sec.hint}</p>
                 </div>
                 <span
                   className={cx(
-                    "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold shrink-0",
+                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shrink-0",
                     chosenCount > 0
-                      ? "bg-[#4F46E5]/10 border-[#4F46E5]/40 text-[#4F46E5]"
+                      ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-line)] text-[color:var(--brand-fg)]"
                       : "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--muted)]"
                   )}
                 >
@@ -61,7 +73,7 @@ const GroupSectionsPicker = ({ availableGroups, selectedKeys, disabled, onToggle
                 </span>
               </div>
 
-              <div className={cx("grid gap-2", sec.items.length > 1 ? "grid-cols-1 @sm:grid-cols-2" : "grid-cols-1")}>
+              <div className={cx("grid gap-2", gridCols)}>
                 {sec.items.map((item) => {
                   const on = selectedKeys.includes(item.key);
                   return (
@@ -72,11 +84,11 @@ const GroupSectionsPicker = ({ availableGroups, selectedKeys, disabled, onToggle
                       disabled={disabled}
                       onClick={() => onToggle(item.key, groupSections)}
                       className={cx(
-                        "flex items-center justify-between gap-2.5 text-left min-h-11 px-3 py-2 rounded-xl border transition-colors motion-reduce:transition-none active:scale-[0.99]",
+                        "flex items-center justify-between gap-2.5 text-left min-h-11 px-3 py-2.5 rounded-xl border transition-all motion-reduce:transition-none active:scale-[0.99]",
                         FOCUS,
                         on
-                          ? "bg-[#4F46E5] border-[#4F46E5] text-white"
-                          : "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--ink)] hover:bg-[color:var(--inset)]"
+                          ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white shadow-sm"
+                          : "bg-[color:var(--surface)] border-[color:var(--line)] text-[color:var(--ink)] hover:bg-[color:var(--hover)] hover:border-[color:var(--line-strong)]"
                       )}
                     >
                       <span className="min-w-0 flex-1">
@@ -98,8 +110,8 @@ const GroupSectionsPicker = ({ availableGroups, selectedKeys, disabled, onToggle
                           "w-4 h-4 shrink-0 border flex items-center justify-center",
                           sec.exclusive ? "rounded-full" : "rounded-[4px]",
                           on
-                            ? "border-white/70 bg-white/20 text-white"
-                            : "border-[color:var(--line)] bg-[color:var(--inset)]"
+                            ? "border-white/75 bg-white/20 text-white"
+                            : "border-[color:var(--line-strong)] bg-[color:var(--inset)]"
                         )}
                       >
                         {on && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
@@ -340,7 +352,7 @@ const DatesPanel = ({ change, schedule }) => {
 // Joining cancels and locks the classes the schedule cancels, and moves your semester dates to the
 // official ones (when the schedule sets them). The server requires `confirm: true`, so the student
 // must preview the effect and tick the confirmation box before the Join button works.
-const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => {
+const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false, autoOpenChangeGroups = false }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [status, setStatus] = useState(null);
@@ -360,6 +372,14 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
   const [changePreview, setChangePreview] = useState(null);
   const [changeConfirmed, setChangeConfirmed] = useState(false);
   const [changeResult, setChangeResult] = useState(null);
+  const [changeScrollTick, setChangeScrollTick] = useState(0);
+  const [previewScrollTick, setPreviewScrollTick] = useState(0);
+  const [resultScrollTick, setResultScrollTick] = useState(0);
+
+  const changePanelRef = useRef(null);
+  const previewPanelRef = useRef(null);
+  const resultPanelRef = useRef(null);
+  const didAutoOpenRef = useRef(false);
 
   const load = useCallback(async () => {
     setError("");
@@ -473,12 +493,33 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
   const openChangeGroups = () => {
     setError("");
     setResult(null);
-    setChangeGroups(Array.isArray(status?.groups) ? [...status.groups] : []);
-    setChangePreview(null);
-    setChangeConfirmed(false);
-    setChangeResult(null);
-    setChangeOpen(true);
+    if (!changeOpen) {
+      setChangeGroups(Array.isArray(status?.groups) ? [...status.groups] : []);
+      setChangePreview(null);
+      setChangeConfirmed(false);
+      setChangeResult(null);
+      setChangeOpen(true);
+    }
+    setChangeScrollTick((t) => t + 1);
   };
+
+  useEffect(() => {
+    if (!changeOpen || changeScrollTick === 0) return undefined;
+    const id = requestAnimationFrame(() => scrollToEl(changePanelRef.current));
+    return () => cancelAnimationFrame(id);
+  }, [changeOpen, changeScrollTick]);
+
+  useEffect(() => {
+    if (!changePreview || previewScrollTick === 0) return undefined;
+    const id = requestAnimationFrame(() => scrollToEl(previewPanelRef.current));
+    return () => cancelAnimationFrame(id);
+  }, [changePreview, previewScrollTick]);
+
+  useEffect(() => {
+    if (!changeResult || resultScrollTick === 0) return undefined;
+    const id = requestAnimationFrame(() => scrollToEl(resultPanelRef.current));
+    return () => cancelAnimationFrame(id);
+  }, [changeResult, resultScrollTick]);
 
   const toggleChangeGroup = (key, sections = []) => {
     setChangePreview(null);
@@ -492,6 +533,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
     setChangeConfirmed(false);
     try {
       setChangePreview(await officialApi.previewChangeGroups(setupId, { groups: changeGroups }));
+      setPreviewScrollTick((t) => t + 1);
     } catch (e) {
       setError(errMsg(e, "We couldn't preview your group changes. Please try again."));
     } finally {
@@ -509,6 +551,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
       setChangePreview(null);
       setChangeConfirmed(false);
       setChangeResult(data);
+      setResultScrollTick((t) => t + 1);
       await load();
     } catch (e) {
       setError(errMsg(e, "We couldn't update your batches & electives. Please try again."));
@@ -526,6 +569,20 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
   useEffect(() => {
     if (!linked && !selected && schedules.length === 1) setSelected(schedules[0]);
   }, [linked, selected, schedules]);
+
+  useEffect(() => {
+    const avail = status?.schedule?.groups;
+    if (!autoOpenChangeGroups || didAutoOpenRef.current || loading || readOnly || !linked || !Array.isArray(avail) || !avail.length) {
+      return;
+    }
+    didAutoOpenRef.current = true;
+    setChangeGroups(Array.isArray(status?.groups) ? [...status.groups] : []);
+    setChangePreview(null);
+    setChangeConfirmed(false);
+    setChangeResult(null);
+    setChangeOpen(true);
+    setChangeScrollTick((t) => t + 1);
+  }, [autoOpenChangeGroups, loading, readOnly, linked, status]);
 
   if (loading) return <PageSpinner message="Checking official schedule..." compact />;
 
@@ -583,46 +640,120 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
       )}
 
       {linked && (() => {
-        const availableScheduleGroups = status?.schedule?.groups || [];
+        const sched = status?.schedule || {};
+        const availableScheduleGroups = sched.groups || [];
         const currentGroupKeys = Array.isArray(status?.groups) ? status.groups : [];
-        const activeItems = partitionScheduleGroups(availableScheduleGroups)
-          .flatMap((sec) => sec.items.filter((it) => currentGroupKeys.includes(it.key)).map((it) => ({ ...it, sectionTitle: sec.title })));
+        const partitioned = partitionScheduleGroups(availableScheduleGroups);
+        const flatItems = partitioned.flatMap((sec) => sec.items.map((it) => ({ ...it, sectionTitle: sec.title })));
+        const itemByKey = new Map(flatItems.map((it) => [it.key, it]));
+        const activeItems = flatItems.filter((it) => currentGroupKeys.includes(it.key));
         const hasGroupDiff = !sameSelection(changeGroups, currentGroupKeys);
+        const addedItems = changeGroups
+          .filter((k) => !currentGroupKeys.includes(k))
+          .map((k) => itemByKey.get(k)?.primary || k);
+        const removedItems = currentGroupKeys
+          .filter((k) => !changeGroups.includes(k))
+          .map((k) => itemByKey.get(k)?.primary || k);
         const cp = changePreview?.preview ?? changePreview;
+        const lastRev = status?.lastSyncedContentRevision ?? 0;
+        const latestRev = status?.latestRevision ?? sched.contentRevision ?? null;
+        const inSync = latestRev == null || lastRev >= latestRev;
+        const isLive = status?.officialStatus === "joined";
 
         return (
-          <Card className="p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0 flex-1 basis-56">
-                <span className="w-10 h-10 shrink-0 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+          <Card className="p-3.5 sm:p-5 space-y-4">
+            {/* header */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex items-start gap-3 min-w-0">
+                <span className="w-10 h-10 shrink-0 rounded-xl bg-[color:var(--ok-bg)] border border-[color:var(--ok-line)] text-[color:var(--ok-fg)] flex items-center justify-center">
                   <Link2 className="w-5 h-5" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-[16px] font-semibold text-[color:var(--ink)]">You are on an official schedule</p>
-                  <p className="text-[13px] text-[color:var(--muted)]">Changes made by your CR will appear in your setup automatically.</p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h2 className="text-[16px] sm:text-[17px] font-semibold text-[color:var(--ink)] leading-snug break-words">
+                      {sched.branch || sched.semesterLabel ? titleOf(sched) : "Official schedule"}
+                    </h2>
+                    <Badge tone={isLive ? "green" : "amber"}>{isLive ? "Connected" : "Paused"}</Badge>
+                    {latestRev != null && (
+                      <Badge tone={inSync ? "green" : "amber"}>
+                        {inSync ? "Synced" : `Rev ${lastRev}/${latestRev}`}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-[12.5px] sm:text-[13px] text-[color:var(--muted)] mt-0.5 break-words">
+                    {sched.college ? `${sched.college} · ` : ""}Changes made by your CR appear in your setup automatically.
+                  </p>
                 </div>
               </div>
+
               {!readOnly && (
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {availableScheduleGroups.length > 0 && !changeOpen && !changeResult && (
-                    <Button variant="glass" size="sm" onClick={openChangeGroups} disabled={Boolean(busy)}>
-                      <SlidersHorizontal className="w-4 h-4" />
-                      Change batches / electives
+                <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
+                  {availableScheduleGroups.length > 0 && !changeResult && (
+                    <Button
+                      variant={changeOpen ? "primary" : "glass"}
+                      size="sm"
+                      onClick={openChangeGroups}
+                      disabled={Boolean(busy)}
+                      className="w-full sm:w-auto"
+                    >
+                      <SlidersHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      {changeOpen ? "Jump to selector" : "Change batches / electives"}
                     </Button>
                   )}
-                  <Button variant="glass" size="sm" onClick={() => setLeaveOpen(true)} disabled={Boolean(busy)}>
-                    <Unlink className="w-4 h-4" />
+                  <Button
+                    variant="glass"
+                    size="sm"
+                    onClick={() => setLeaveOpen(true)}
+                    disabled={Boolean(busy)}
+                    className="w-full sm:w-auto"
+                  >
+                    <Unlink className="w-4 h-4 shrink-0" aria-hidden="true" />
                     Leave schedule
                   </Button>
                 </div>
               )}
             </div>
 
-            <Summary data={status} />
+            {/* clean facts */}
+            <div className="grid grid-cols-1 @sm:grid-cols-3 gap-2">
+              <div className="rounded-xl bg-[color:var(--inset)] px-3 py-2.5 min-w-0">
+                <p className="text-[11.5px] text-[color:var(--muted)]">Joined on</p>
+                <p className="text-[13.5px] font-semibold text-[color:var(--ink)] mt-0.5 tabular-nums truncate">
+                  {status?.joinedAt ? fmtDate(status.joinedAt) : "Connected"}
+                </p>
+              </div>
+              <div className="rounded-xl bg-[color:var(--inset)] px-3 py-2.5 min-w-0">
+                <p className="text-[11.5px] text-[color:var(--muted)]">Official semester dates</p>
+                <p className="text-[13.5px] font-semibold text-[color:var(--ink)] mt-0.5 tabular-nums truncate">
+                  {rangeText(sched.semesterStart, sched.semesterEnd) || "Uses your setup dates"}
+                </p>
+              </div>
+              <div className="rounded-xl bg-[color:var(--inset)] px-3 py-2.5 min-w-0">
+                <p className="text-[11.5px] text-[color:var(--muted)]">Schedule sync</p>
+                <p className="text-[13.5px] font-semibold text-[color:var(--ink)] mt-0.5 tabular-nums truncate">
+                  {latestRev != null ? `Revision ${lastRev} of ${latestRev}` : `Revision ${lastRev}`}
+                </p>
+              </div>
+            </div>
 
+            {/* current batches & electives */}
             {availableScheduleGroups.length > 0 && !changeOpen && !changeResult && (
-              <div className="rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-3 space-y-2">
-                <p className="text-[12.5px] font-semibold text-[color:var(--ink)]">Selected batches &amp; electives</p>
+              <div className="rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-3 sm:p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[12.5px] sm:text-[13px] font-semibold text-[color:var(--ink)]">
+                    Selected batches &amp; electives
+                  </p>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={openChangeGroups}
+                      disabled={Boolean(busy)}
+                      className={cx("text-[12px] font-semibold text-[color:var(--accent-soft)] hover:underline rounded", FOCUS)}
+                    >
+                      Edit selection
+                    </button>
+                  )}
+                </div>
                 {activeItems.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
                     {activeItems.map((it) => (
@@ -641,8 +772,12 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
               </div>
             )}
 
+            {/* group / elective selector */}
             {changeOpen && (
-              <div className="space-y-3 border-t border-[color:var(--line-soft)] pt-3">
+              <div
+                ref={changePanelRef}
+                className="scroll-mt-[calc(var(--nav-h)+14px)] space-y-3.5 rounded-2xl border border-[color:var(--brand-line)] bg-[color:var(--surface)] p-3 sm:p-4"
+              >
                 <GroupSectionsPicker
                   availableGroups={availableScheduleGroups}
                   selectedKeys={changeGroups}
@@ -652,27 +787,70 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
                   subtitle="Dropped group classes and their recorded attendance will be removed; new group classes will be added."
                 />
 
+                {/* live selection diff */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] px-3 py-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    {!hasGroupDiff ? (
+                      <span className="text-[12px] text-[color:var(--muted)]">
+                        Tap a different batch or elective above to preview changes.
+                      </span>
+                    ) : (
+                      <>
+                        {addedItems.map((name) => (
+                          <Badge key={`add-${name}`} tone="green">
+                            + {name}
+                          </Badge>
+                        ))}
+                        {removedItems.map((name) => (
+                          <Badge key={`rem-${name}`} tone="amber">
+                            − {name}
+                          </Badge>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                  {hasGroupDiff && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={Boolean(busy)}
+                      onClick={() => {
+                        setChangeGroups([...currentGroupKeys]);
+                        setChangePreview(null);
+                        setChangeConfirmed(false);
+                      }}
+                      className="!h-8 !px-2.5 text-[12px] shrink-0"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      Reset
+                    </Button>
+                  )}
+                </div>
+
                 {cp && (
-                  <div className="space-y-3 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-3">
+                  <div
+                    ref={previewPanelRef}
+                    className="scroll-mt-[calc(var(--nav-h)+14px)] space-y-3 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] p-3 sm:p-3.5"
+                  >
                     <p className="text-[13.5px] font-semibold text-[color:var(--ink)]">Preview of changes</p>
                     <div className="grid grid-cols-2 @sm:grid-cols-4 gap-2 text-[12.5px]">
-                      <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--line)] p-2">
+                      <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--line)] p-2.5">
                         <span className="block text-[11px] text-[color:var(--muted)]">Classes added</span>
-                        <span className="font-semibold text-[color:var(--ink)] tabular-nums">
+                        <span className="font-semibold text-[color:var(--ok-fg)] tabular-nums">
                           +{cp.classes?.added ?? 0} ({cp.classes?.newClassesToCreate ?? 0} sessions)
                         </span>
                       </div>
-                      <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--line)] p-2">
+                      <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--line)] p-2.5">
                         <span className="block text-[11px] text-[color:var(--muted)]">Classes removed</span>
-                        <span className="font-semibold text-[color:var(--ink)] tabular-nums">
+                        <span className="font-semibold text-[color:var(--bad-fg)] tabular-nums">
                           -{cp.classes?.removedRules ?? 0} ({cp.classes?.removedClasses ?? 0} sessions)
                         </span>
                       </div>
-                      <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--line)] p-2">
+                      <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--line)] p-2.5">
                         <span className="block text-[11px] text-[color:var(--muted)]">Subjects added</span>
                         <span className="font-semibold text-[color:var(--ink)] tabular-nums">+{cp.subjects?.added?.length ?? 0}</span>
                       </div>
-                      <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--line)] p-2">
+                      <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--line)] p-2.5">
                         <span className="block text-[11px] text-[color:var(--muted)]">Subjects removed</span>
                         <span className="font-semibold text-[color:var(--ink)] tabular-nums">-{cp.subjects?.removed?.length ?? 0}</span>
                       </div>
@@ -680,13 +858,13 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
 
                     <Warnings data={changePreview} />
 
-                    <label className="flex items-start gap-2.5 rounded-xl bg-amber-500/10 border border-amber-500/40 p-3 cursor-pointer">
+                    <label className="flex items-start gap-2.5 rounded-xl bg-[color:var(--warn-bg)] border border-[color:var(--warn-line)] p-3 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={changeConfirmed}
                         disabled={readOnly || busy === "change-apply"}
                         onChange={(e) => setChangeConfirmed(e.target.checked)}
-                        className="mt-0.5 w-5 h-5 shrink-0 accent-indigo-600"
+                        className="mt-0.5 w-5 h-5 shrink-0 accent-[#4F46E5]"
                       />
                       <span className="min-w-0 text-[12.5px] leading-snug text-[color:var(--ink)]">
                         I understand switching removes all classes, subjects left unused, and recorded attendance from the dropped group(s), and adds the new group&apos;s classes.
@@ -695,7 +873,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
                   </div>
                 )}
 
-                <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap gap-2">
+                <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2 pt-1">
                   <Button
                     variant="glass"
                     disabled={Boolean(busy)}
@@ -732,9 +910,12 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
             )}
 
             {changeResult && (
-              <div className="space-y-3 border-t border-[color:var(--line-soft)] pt-3">
+              <div
+                ref={resultPanelRef}
+                className="scroll-mt-[calc(var(--nav-h)+14px)] space-y-3 border-t border-[color:var(--line-soft)] pt-3"
+              >
                 <div className="flex items-center gap-2.5">
-                  <span className="w-8 h-8 shrink-0 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                  <span className="w-8 h-8 shrink-0 rounded-xl bg-[color:var(--ok-bg)] border border-[color:var(--ok-line)] text-[color:var(--ok-fg)] flex items-center justify-center">
                     <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                   </span>
                   <div className="min-w-0">

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
-import { CheckCheck, ChevronDown, Megaphone, RefreshCw, RotateCcw } from "lucide-react";
+import { CheckCheck, ChevronDown, Megaphone, RefreshCw, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { Badge, cx } from "../components/Ui";
 import OfficialJoin from "../components/OfficialJoin";
@@ -256,7 +256,12 @@ const Official = () => {
                       <p className="text-[13.5px] text-[color:var(--muted)] mt-0.5">You're in sync{when(setup.joinedOfficialAt) ? `, joined ${when(setup.joinedOfficialAt)}` : ""}.{syncText ? ` Last sync: ${humanize(syncText).toLowerCase()}.` : ""}</p>
                     </div>
                   </div>
-                  <div className="flex gap-2 w-full sm:w-auto">
+                  <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+                    {Array.isArray(schedule?.groups) && schedule.groups.length > 0 && (
+                      <Link to={`/setups/${sid}?tab=official&changeGroups=1`} className={cx(btn, "flex-1 sm:flex-none")}>
+                        <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />Batches &amp; electives
+                      </Link>
+                    )}
                     <button type="button" className={cx(btn, "flex-1 sm:flex-none")} disabled={busy === "sync"} onClick={() => run("sync", async () => { const r = await officialApi.sync(sid); setSt((p) => ({ ...p, status: { ...p.status, sync: r?.sync ?? r } })); }, { ok: "Synced with your CR's schedule." })}>
                       <RefreshCw className={cx("w-4 h-4", busy === "sync" && "animate-spin")} aria-hidden="true" />Sync now
                     </button>

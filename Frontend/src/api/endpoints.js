@@ -461,7 +461,12 @@ const listItemsAll = async (id, params) => {
 
 export const officialSchedulesApi = {
   list: async (params) => asList(unwrap(await API.get(`${V1}/official-schedules`, { params })), "schedules"),
-  get: async (id) => pick(unwrap(await API.get(OS(id))), "schedule"),
+  get: async (id) => {
+    const d = unwrap(await API.get(OS(id)));
+    if (d?.schedule) return { ...d.schedule, counts: d.counts ?? d.schedule.counts };
+    return pick(d, "schedule");
+  },
+  students: async (id) => unwrap(await API.get(`${OS(id)}/students`)),
   create: async (body) => unwrap(await API.post(`${V1}/official-schedules`, body)),
   update: async (id, body) => {
     const res = unwrap(await API.patch(OS(id), body));

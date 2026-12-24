@@ -41,28 +41,80 @@ const getUsername = (req) => {
 
 // Fields safe to send to the admin UI (password and internals never leave the server).
 const LIST_FIELDS =
-    "fullName username mobile email college branch section rollNo avatar role isActive isDeleted deletedAt lastLoginAt createdAt";
+    "fullName username mobile email college branch section rollNo avatar role isActive isDeleted deletedAt lastLoginAt createdAt activeSetupId";
 
 // A CR is NOT stored in User.role. It is a ScheduleRole (per branch and section), so the
-// admin views must read ScheduleRole too. The model is looked up by name at call time, which
-// works because it is registered when the schedule-role routes load; no import path needed.
+// admin views must read ScheduleRole too. Models are looked up by name at call time, which
+// works because they are registered by models/index.js when the app starts.
 const getScheduleRole = () => mongoose.model("ScheduleRole");
+const getSetupModel = () => mongoose.model("Setup");
+const getSetupOfficialUpdateModel = () => mongoose.model("SetupOfficialUpdate");
 const exactIgnoreCase = (text) => new RegExp(`^${escapeRegex(text)}$`, "i");
 
-// Adds `scheduleRoles` (pending + active) to each user object.
+const shapeFollowedSchedule = (setup, pendingMap) => {
+    const sched = setup?.officialScheduleId;
+    if (!sched || typeof sched !== "object" || !sched._id) return null;
+    const groupLabelByKey = new Map((sched.groups || []).map((g) => [g.key, g.label || g.key]));
+    const lastSyncedContentRevision = setup.lastSyncedContentRevision ?? 0;
+    const contentRevision = sched.contentRevision ?? 0;
+    const pendingUpdates = pendingMap.get(String(setup._id)) ?? 0;
+    return {
+        scheduleId: sched._id,
+        setupId: setup._id,
+        setupName: setup.name,
+        college: sched.college,
+        branch: sched.branch,
+        section: sched.section,
+        semesterLabel: sched.semesterLabel,
+        academicYear: sched.academicYear,
+        status: sched.status,
+        joinedAt: setup.joinedOfficialAt ?? null,
+        groups: (setup.officialGroups || []).map((k) => ({ key: k, label: groupLabelByKey.get(k) || k })),
+        lastSyncedContentRevision,
+        contentRevision,
+        pendingUpdates,
+        inSync: lastSyncedContentRevision >= contentRevision && pendingUpdates === 0,
+    };
+};
+
+// Adds `scheduleRoles` (pending + active), `currentSetup`, `currentOfficialSchedule`,
+// and `followedOfficialSchedules` to each user object.
 const attachScheduleRoles = async (users) => {
     if (!users.length) return users;
+    const userIds = users.map((u) => u._id);
 
-    const rows = await getScheduleRole()
-        .find({ userId: { $in: users.map((u) => u._id) }, isOpen: true })
-        .select("userId role college branch section status")
-        .lean();
+    const [rows, setups] = await Promise.all([
+        getScheduleRole()
+            .find({ userId: { $in: userIds }, isOpen: true })
+            .select("userId role college branch section status")
+            .lean(),
+        getSetupModel()
+            .find({ ownerId: { $in: userIds }, status: "active" })
+            .select(
+                "_id ownerId name academicYear semesterLabel branch section officialScheduleId joinedOfficialAt officialGroups lastSyncedContentRevision createdAt"
+            )
+            .populate({
+                path: "officialScheduleId",
+                select: "college academicYear semesterLabel branch section status contentRevision groups",
+            })
+            .sort({ createdAt: -1 })
+            .lean(),
+    ]);
 
-    const byUser = new Map();
+    const officialSetupIds = setups.filter((s) => s.officialScheduleId?._id).map((s) => s._id);
+    const pendingAgg = officialSetupIds.length
+        ? await getSetupOfficialUpdateModel().aggregate([
+              { $match: { setupId: { $in: officialSetupIds }, status: "pending" } },
+              { $group: { _id: "$setupId", count: { $sum: 1 } } },
+          ])
+        : [];
+    const pendingMap = new Map(pendingAgg.map((row) => [String(row._id), row.count]));
+
+    const rolesByUser = new Map();
     for (const r of rows) {
         const key = String(r.userId);
-        if (!byUser.has(key)) byUser.set(key, []);
-        byUser.get(key).push({
+        if (!rolesByUser.has(key)) rolesByUser.set(key, []);
+        rolesByUser.get(key).push({
             _id: r._id,
             role: r.role,
             college: r.college,
@@ -72,7 +124,51 @@ const attachScheduleRoles = async (users) => {
         });
     }
 
-    return users.map((u) => ({ ...u, scheduleRoles: byUser.get(String(u._id)) || [] }));
+    const setupsByUser = new Map();
+    for (const s of setups) {
+        const key = String(s.ownerId);
+        if (!setupsByUser.has(key)) setupsByUser.set(key, []);
+        setupsByUser.get(key).push(s);
+    }
+
+    return users.map((u) => {
+        const key = String(u._id);
+        const userSetups = setupsByUser.get(key) || [];
+        const current =
+            (u.activeSetupId && userSetups.find((s) => String(s._id) === String(u.activeSetupId))) ||
+            userSetups[0] ||
+            null;
+
+        const currentOfficialSchedule = current ? shapeFollowedSchedule(current, pendingMap) : null;
+        const followedOfficialSchedules = userSetups
+            .map((s) => {
+                const followed = shapeFollowedSchedule(s, pendingMap);
+                if (!followed) return null;
+                return {
+                    ...followed,
+                    isCurrent: Boolean(current && String(s._id) === String(current._id)),
+                };
+            })
+            .filter(Boolean);
+
+        return {
+            ...u,
+            scheduleRoles: rolesByUser.get(key) || [],
+            currentSetup: current
+                ? {
+                      id: current._id,
+                      name: current.name,
+                      academicYear: current.academicYear,
+                      semesterLabel: current.semesterLabel,
+                      branch: current.branch,
+                      section: current.section,
+                      isFollowingOfficial: Boolean(currentOfficialSchedule),
+                  }
+                : null,
+            currentOfficialSchedule,
+            followedOfficialSchedules,
+        };
+    });
 };
 
 // Random temporary password: 12 chars, no look-alike characters (0/O, 1/l/I).
@@ -85,12 +181,13 @@ const generateTemporaryPassword = () => {
 };
 
 // ---- LIST USERS (filters + search + pagination) ----
-// GET /users?q=&role=&isActive=&isDeleted=&college=&branch=&section=&page=&limit=&sort=
+// GET /users?q=&role=&isActive=&isDeleted=&followingOfficial=&college=&branch=&section=&page=&limit=&sort=
 // isDeleted defaults to "false"; pass isDeleted=true to see accounts waiting for deletion.
 const listUsers = asyncHandler(async (req, res) => {
-    const { q, role, isActive, isDeleted, college, branch, section, page, limit, sort } = req.query;
+    const { q, role, isActive, isDeleted, followingOfficial, college, branch, section, page, limit, sort } = req.query;
 
     const filter = {};
+    const andFilters = [];
 
     const roleValue = readString(role);
     if (roleValue) {
@@ -104,11 +201,13 @@ const listUsers = asyncHandler(async (req, res) => {
                 status: exactIgnoreCase("active"),
                 isOpen: true
             });
-            filter.$and = [{ $or: [{ role: "cr" }, { _id: { $in: crIds } }] }];
+            andFilters.push({ $or: [{ role: "cr" }, { _id: { $in: crIds } }] });
         } else {
             filter.role = roleValue;
         }
     }
+
+    const followingFilter = readBoolean(followingOfficial);
 
     const active = readBoolean(isActive);
     if (active !== undefined) filter.isActive = active;
@@ -123,35 +222,89 @@ const listUsers = asyncHandler(async (req, res) => {
     const search = readString(q);
     if (search) {
         const pattern = new RegExp(escapeRegex(search), "i");
-        filter.$or = [
-            { username: pattern },
-            { fullName: pattern },
-            { mobile: pattern },
-            { email: pattern },
-            { rollNo: pattern }
-        ];
+        andFilters.push({
+            $or: [
+                { username: pattern },
+                { fullName: pattern },
+                { mobile: pattern },
+                { email: pattern },
+                { rollNo: pattern }
+            ]
+        });
     }
 
+    if (andFilters.length) filter.$and = andFilters;
+
     const sortOptions = {
-        newest: { createdAt: -1 },
-        oldest: { createdAt: 1 },
-        name: { fullName: 1 },
-        lastLogin: { lastLoginAt: -1 }
+        newest: { createdAt: -1, _id: -1 },
+        oldest: { createdAt: 1, _id: 1 },
+        name: { fullName: 1, _id: 1 },
+        lastLogin: { lastLoginAt: -1, _id: -1 }
     };
     const sortBy = sortOptions[readString(sort)] || sortOptions.newest;
 
     const pageNumber = readPositiveInt(page, 1);
     const pageSize = readPositiveInt(limit, DEFAULT_LIMIT, MAX_LIMIT);
 
-    const [users, total] = await Promise.all([
-        User.find(filter)
-            .select(LIST_FIELDS)
-            .sort(sortBy)
-            .skip((pageNumber - 1) * pageSize)
-            .limit(pageSize)
-            .lean(),
-        User.countDocuments(filter)
-    ]);
+    let users;
+    let total;
+    if (followingFilter !== undefined) {
+        const setupCollection = getSetupModel().collection.name;
+        const projectFields = Object.fromEntries(LIST_FIELDS.split(/\s+/).filter(Boolean).map((f) => [f, 1]));
+        const [agg] = await User.aggregate([
+            { $match: filter },
+            {
+                $lookup: {
+                    from: setupCollection,
+                    let: { uid: "$_id" },
+                    pipeline: [
+                        {
+                            $match: {
+                                $expr: {
+                                    $and: [
+                                        { $eq: ["$ownerId", "$$uid"] },
+                                        { $eq: ["$status", "active"] },
+                                        { $eq: [{ $type: "$officialScheduleId" }, "objectId"] }
+                                    ]
+                                }
+                            }
+                        },
+                        { $limit: 1 },
+                        { $project: { _id: 1 } }
+                    ],
+                    as: "_officialFollowCheck"
+                }
+            },
+            {
+                $match: followingFilter
+                    ? { "_officialFollowCheck.0": { $exists: true } }
+                    : { "_officialFollowCheck.0": { $exists: false } }
+            },
+            {
+                $facet: {
+                    users: [
+                        { $sort: sortBy },
+                        { $skip: (pageNumber - 1) * pageSize },
+                        { $limit: pageSize },
+                        { $project: projectFields }
+                    ],
+                    total: [{ $count: "count" }]
+                }
+            }
+        ]);
+        users = agg?.users || [];
+        total = agg?.total?.[0]?.count || 0;
+    } else {
+        [users, total] = await Promise.all([
+            User.find(filter)
+                .select(LIST_FIELDS)
+                .sort(sortBy)
+                .skip((pageNumber - 1) * pageSize)
+                .limit(pageSize)
+                .lean(),
+            User.countDocuments(filter)
+        ]);
+    }
 
     const usersWithRoles = await attachScheduleRoles(users);
 

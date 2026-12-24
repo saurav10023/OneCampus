@@ -700,40 +700,55 @@ const CRStudio = () => {
                   const sid = idOf(s);
                   const counts = s.counts || {};
                   return (
-                    <Link key={sid} to={`/cr-studio/${sid}`} className={cx("group block min-w-0 rounded-2xl", FOCUS)}>
-                      <Card className="relative h-full overflow-hidden p-3 flex flex-col gap-2 transition-colors group-hover:border-[color:var(--line-strong)]">
-                        <span aria-hidden="true" className={cx("absolute inset-y-0 left-0 w-[3px]", schedAccent[s.status] || schedAccent.archived)} />
+                    <Card key={sid} className="group relative h-full overflow-hidden p-3 flex flex-col gap-2 transition-colors hover:border-[color:var(--line-strong)]">
+                      <span aria-hidden="true" className={cx("absolute inset-y-0 left-0 w-[3px]", schedAccent[s.status] || schedAccent.archived)} />
 
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="text-[14.5px] font-semibold leading-snug text-[color:var(--ink)] break-words">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-[14.5px] font-semibold leading-snug text-[color:var(--ink)] break-words">
+                            <Link
+                              to={`/cr-studio/${sid}`}
+                              className={cx("after:absolute after:inset-0 rounded-md", FOCUS)}
+                            >
                               {[s.branch, s.section && `Section ${s.section}`].filter(Boolean).join(" ") || "Schedule"}
-                            </h3>
-                            <p className="truncate text-[11.5px] text-[color:var(--muted)]">{[s.semesterLabel, s.academicYear, s.college].filter(Boolean).join(" · ")}</p>
-                          </div>
-                          <Badge tone={schedTone[s.status] || "neutral"}>{schedLabel[s.status] || s.status}</Badge>
+                            </Link>
+                          </h3>
+                          <p className="truncate text-[11.5px] text-[color:var(--muted)]">{[s.semesterLabel, s.academicYear, s.college].filter(Boolean).join(" · ")}</p>
                         </div>
+                        <Badge tone={schedTone[s.status] || "neutral"}>{schedLabel[s.status] || s.status}</Badge>
+                      </div>
 
-                        <dl className="grid grid-cols-4 rounded-lg bg-[color:var(--inset)]">
-                          <Count value={counts.subjects ?? 0} label="Subjects" />
-                          <Count value={counts.rules ?? 0} label="Classes" />
-                          <Count value={counts.items ?? 0} label="Calendar" />
-                          <Count value={s.students ?? 0} label="Students" />
-                        </dl>
-
-                        <SemesterMeter start={s.semesterStart} end={s.semesterEnd} />
-
-                        <div className="mt-auto flex items-center justify-between gap-2 text-[11.5px] text-[color:var(--muted)]">
-                          <div className="min-w-0">
-                            <p className="truncate tabular-nums">{fmtDate(s.semesterStart)} to {fmtDate(s.semesterEnd)}</p>
-                            <p className="truncate">{s.mine ? "Created by you" : `By ${s.createdByName || "a classmate CR"}`}</p>
-                          </div>
-                          <span className="flex shrink-0 items-center text-[12px] font-semibold text-[#4F46E5]">
-                            Open<ChevronRight className="w-4 h-4" aria-hidden="true" />
-                          </span>
+                      <dl className="grid grid-cols-4 rounded-lg bg-[color:var(--inset)]">
+                        <Count value={counts.subjects ?? 0} label="Subjects" />
+                        <Count value={counts.rules ?? 0} label="Classes" />
+                        <Count value={counts.items ?? 0} label="Calendar" />
+                        <div className="min-w-0">
+                          <Link
+                            to={`/cr-studio/${sid}?tab=students`}
+                            aria-label={`View ${s.students ?? 0} joined students`}
+                            className={cx(
+                              "relative z-10 block py-1 text-center rounded-lg hover:bg-[color:var(--surface)] transition-colors",
+                              FOCUS
+                            )}
+                          >
+                            <dd className="text-[13.5px] font-semibold leading-tight text-[color:var(--accent-soft)] tabular-nums">{s.students ?? 0}</dd>
+                            <dt className="truncate text-[10.5px] leading-tight text-[color:var(--accent-soft)]/85">Students</dt>
+                          </Link>
                         </div>
-                      </Card>
-                    </Link>
+                      </dl>
+
+                      <SemesterMeter start={s.semesterStart} end={s.semesterEnd} />
+
+                      <div className="mt-auto flex items-center justify-between gap-2 text-[11.5px] text-[color:var(--muted)]">
+                        <div className="min-w-0">
+                          <p className="truncate tabular-nums">{fmtDate(s.semesterStart)} to {fmtDate(s.semesterEnd)}</p>
+                          <p className="truncate">{s.mine ? "Created by you" : `By ${s.createdByName || "a classmate CR"}`}</p>
+                        </div>
+                        <span className="flex shrink-0 items-center text-[12px] font-semibold text-[#4F46E5]">
+                          Open<ChevronRight className="w-4 h-4" aria-hidden="true" />
+                        </span>
+                      </div>
+                    </Card>
                   );
                 })}
               </div>

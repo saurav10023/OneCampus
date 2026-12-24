@@ -335,6 +335,7 @@ const SetupDetail = () => {
             <OfficialJoin
               setupId={setupId}
               readOnly={readOnly}
+              autoOpenChangeGroups={params.get("changeGroups") === "1"}
               onJoined={() => {
                 setImportKey((k) => k + 1);
                 setupsApi.get(setupId).then(setSetup).catch(() => {});
