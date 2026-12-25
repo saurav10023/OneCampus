@@ -1,15 +1,15 @@
 import React from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowUp, ExternalLink } from 'lucide-react-native';
 import { Link } from '@/lib/router';
 import { useAuth } from '@/context/AuthContext';
 import { RADII, useThemeTokens } from '@/styles/darkTheme';
-import { GlassCard, glassTokens } from '@/components/Glass';
+import { GlassCard } from '@/components/Glass';
 import { useScroll } from '@/ScrollToTop';
 import BrandLogo from '@/components/BrandLogo';
 
-const PORTFOLIO_URL = 'https://portfolio-five-orpin-qp04v1u332.vercel.app/'
+const PORTFOLIO_URL = 'https://portfolio-five-orpin-qp04v1u332.vercel.app/';
 
 const LINKS = [
   { to: '/dashboard', label: 'Today', auth: true },
@@ -25,28 +25,53 @@ const LINKS = [
 const Footer = () => {
   const { user, loading } = useAuth();
   const { colors, dark } = useThemeTokens();
-  const g = glassTokens(dark);
   const { scrollToTop } = useScroll();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+
   const links = LINKS.filter((l) => (l.auth ? user : l.guest ? !user && !loading : true));
-  const dividerColor = dark ? 'rgba(255,255,255,0.08)' : colors.lineSoft;
-  const accentColor = colors.accentSoft || colors.accentInk || colors.accent;
+  const columns = width >= 600 ? links.length : links.length % 3 === 0 && width >= 340 ? 3 : 2;
+  const accent = colors.accentSoft || colors.accentInk || colors.accent;
+  const line = dark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.10)';
+  const surface = (pressed) => ({
+    borderColor: line,
+    backgroundColor: dark
+      ? `rgba(255,255,255,${pressed ? 0.14 : 0.06})`
+      : pressed ? '#E8ECF3' : '#FFFFFF',
+  });
 
   return (
-    <View style={[styles.wrap, { paddingBottom: Math.max(16, insets.bottom + 8) }]}>
+    <View
+      style={[
+        styles.wrap,
+        {
+          paddingBottom: Math.max(16, insets.bottom + 8),
+          paddingLeft: 12 + insets.left,
+          paddingRight: 12 + insets.right,
+        },
+      ]}
+    >
       <GlassCard radius={RADII.container} style={styles.card}>
         <View style={styles.links}>
           {links.map((l) => (
-            <Link key={l.to} to={l.to} style={styles.link}>
-              <Text style={[styles.linkText, { color: colors.body }]}>{l.label}</Text>
+            <Link
+              key={l.to}
+              to={l.to}
+              style={[styles.link, surface(false), { flexBasis: `${Math.floor(100 / columns) - 3}%` }]}
+            >
+              <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.linkText, { color: colors.body }]}>
+                {l.label}
+              </Text>
             </Link>
           ))}
         </View>
 
-        <View style={[styles.bottom, { borderTopColor: dividerColor }]}>
-          <Link to="/" style={styles.inline}>
-            <BrandLogo size={20} />
-            <Text style={[styles.small, { color: colors.muted }]}>© {new Date().getFullYear()} BitAttend</Text>
+        <View style={[styles.bottom, { borderTopColor: line }]}>
+          <Link to="/" style={styles.brand}>
+            <BrandLogo size={26} />
+            <Text maxFontSizeMultiplier={1.2} style={[styles.small, { color: colors.muted }]}>
+              © {new Date().getFullYear()} BitAttend
+            </Text>
           </Link>
 
           <View style={styles.actions}>
@@ -55,17 +80,11 @@ const Footer = () => {
                 onPress={() => Linking.openURL(PORTFOLIO_URL)}
                 accessibilityRole="link"
                 accessibilityLabel="Open developer portfolio"
-                hitSlop={8}
-                style={({ pressed }) => [
-                  styles.portfolioPill,
-                  {
-                    backgroundColor: dark ? (pressed ? colors.hover : colors.inset) : pressed ? colors.inset : colors.surfaceSoft,
-                    borderColor: dark ? g.edgeSide : colors.line,
-                  },
-                ]}
+                hitSlop={4}
+                style={({ pressed }) => [styles.button, styles.pill, surface(pressed)]}
               >
-                <Text style={[styles.linkText, { color: accentColor }]}>Developer</Text>
-                <ExternalLink size={13} color={accentColor} />
+                <Text maxFontSizeMultiplier={1.2} style={[styles.linkText, { color: accent }]}>Developer</Text>
+                <ExternalLink size={16} color={accent} />
               </Pressable>
             ) : null}
 
@@ -73,19 +92,10 @@ const Footer = () => {
               onPress={() => scrollToTop(true)}
               accessibilityRole="button"
               accessibilityLabel="Back to top"
-              hitSlop={8}
-              style={({ pressed }) => [
-                styles.top,
-                {
-                  backgroundColor: dark ? (pressed ? colors.hover : colors.inset) : pressed ? colors.inset : colors.surface,
-                  borderTopColor: g.edgeTop,
-                  borderLeftColor: g.edgeSide,
-                  borderRightColor: g.edgeSide,
-                  borderBottomColor: g.edgeBottom,
-                },
-              ]}
+              hitSlop={4}
+              style={({ pressed }) => [styles.button, styles.top, surface(pressed)]}
             >
-              <ArrowUp size={14} color={colors.body} />
+              <ArrowUp size={20} color={colors.body} />
             </Pressable>
           </View>
         </View>
@@ -94,34 +104,25 @@ const Footer = () => {
   );
 };
 
+const row = { flexDirection: 'row', alignItems: 'center' };
+const center = { alignItems: 'center', justifyContent: 'center' };
+
 const styles = StyleSheet.create({
-  wrap: { marginTop: 20, marginHorizontal: 12 },
-  card: { padding: 14, gap: 10 },
-  links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 2 },
-  link: { paddingVertical: 6 },
-  linkText: { fontSize: 13, fontWeight: '600' },
+  wrap: { marginTop: 20, width: '100%', maxWidth: 760, alignSelf: 'center' },
+  card: { padding: 14, gap: 14 },
+  links: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  link: { ...center, flexGrow: 1, minHeight: 42, paddingHorizontal: 6, borderRadius: 12, borderWidth: 1 },
+  linkText: { fontSize: 13.5, fontWeight: '600' },
   bottom: {
-    paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+    ...row, flexWrap: 'wrap', justifyContent: 'space-between', gap: 10,
+    paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth,
   },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: 'auto' },
-  portfolioPill: {
-    height: 32,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  small: { fontSize: 12 },
-  top: { width: 32, height: 32, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  brand: { ...row, gap: 8 },
+  small: { fontSize: 12.5, fontWeight: '500' },
+  actions: { ...row, gap: 8, marginLeft: 'auto' },
+  button: { height: 40, borderRadius: 20, borderWidth: 1 },
+  pill: { ...row, gap: 6, paddingHorizontal: 14 },
+  top: { ...center, width: 40 },
 });
 
 export default Footer;

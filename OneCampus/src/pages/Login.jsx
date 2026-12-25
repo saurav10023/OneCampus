@@ -190,7 +190,7 @@ const Login = () => {
   }, [error, shake]);
 
   const fromLoc = location.state?.from;
-  const from = fromLoc?.pathname ? `${fromLoc.pathname}${fromLoc.search || ''}` : '/dashboard';
+  const from = fromLoc?.pathname ? `${fromLoc.pathname}${fromLoc.search || ''}` : '/';
   const notice = location.state?.registered ? 'Your account is ready. Log in to get started.' : '';
 
   if (user) return <Navigate to={from} replace />;

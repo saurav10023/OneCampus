@@ -5,12 +5,14 @@ import {
   Archive, ArrowRight, CalendarDays, CheckCircle2, ChevronRight, ClipboardCheck, Layers, Link2, Plus,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
-import { useNavigate } from '@/lib/router';
+import { useNavigate, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { getCachedSetupsList, setupsApi, errMsg } from '@/api/endpoints';
+import { isScheduleEnded } from '@/lib/dates';
 import { getTonePalette } from '@/lib/attendance';
 import { Alert, PageHeader, PageSpinner, fmtDate } from '@/components/Ui';
 import OfficialConnectPrompt from '@/components/OfficialConnectPrompt';
+import SetupEndedPrompt from '@/components/SetupEndedPrompt';
 import { ConfirmDialog, FadeIn, Flash, SemesterBar, SkeletonCards, useFlash } from '@/components/Ux';
 import { useThemeTokens } from '@/styles/darkTheme';
 
@@ -275,11 +277,20 @@ const ArchiveDialog = ({ setup, isCurrent, busy, onConfirm, onClose }) => {
 const Setups = () => {
   const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { colors, dark } = useThemeTokens();
   const palette = useMemo(() => getTonePalette(colors), [colors]);
 
   const [all, setAll] = useState(() => getCachedSetupsList('', SETUPS_CACHE_TTL_MS) || []);
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState(() => {
+    const f = searchParams.get('filter');
+    return ['all', 'active', 'archived'].includes(f) ? f : 'all';
+  });
+
+  React.useEffect(() => {
+    const f = searchParams.get('filter');
+    if (['all', 'active', 'archived'].includes(f)) setFilter(f);
+  }, [searchParams]);
   const [loading, setLoading] = useState(() => !getCachedSetupsList('', SETUPS_CACHE_TTL_MS));
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
@@ -316,6 +327,10 @@ const Setups = () => {
     () => all.find((s) => s._id === user?.activeSetupId && s.status !== 'archived'),
     [all, user]
   );
+  const endedSetups = useMemo(() => {
+    const list = all.filter((s) => isScheduleEnded({ endDate: s.endDate, timezone: s.timezone, status: s.status }));
+    return current ? [...list.filter((s) => s._id === current._id), ...list.filter((s) => s._id !== current._id)] : list;
+  }, [all, current]);
   const counts = useMemo(() => {
     const archived = all.filter((s) => s.status === 'archived').length;
     return { all: all.length, active: all.length - archived, archived };
@@ -381,6 +396,21 @@ const Setups = () => {
               onConnected={async () => {
                 await Promise.all([load({ force: true }), refreshUser?.()]);
                 flash('Connected to official schedule');
+              }}
+            />
+          ) : null}
+
+          {endedSetups[0] ? (
+            <SetupEndedPrompt
+              setup={endedSetups[0]}
+              extraEndedCount={Math.max(0, endedSetups.length - 1)}
+              onArchived={async (s) => {
+                await Promise.all([load({ force: true }), refreshUser?.()]);
+                flash(`"${s.name}" archived`);
+              }}
+              onDeleted={async (s) => {
+                await Promise.all([load({ force: true }), refreshUser?.()]);
+                flash(`"${s.name}" deleted`);
               }}
             />
           ) : null}

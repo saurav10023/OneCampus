@@ -1,5 +1,5 @@
 import API from './axios';
-import { dedupeInflight, getCached, hydrateCached, invalidateCachePrefix, setCached } from '@/lib/appCache';
+import { dedupeInflight, getCached, getFreshCached, hydrateCached, invalidateCachePrefix, setCached } from '@/lib/appCache';
 
 const V1 = '/api/v1';
 const S = (setupId) => `${V1}/setup/${setupId}`;
@@ -59,7 +59,8 @@ export const errDetails = (e, fallback = 'Something went wrong') => {
 // Setups  (/setup)
 // ---------------------------------------------------------------------------
 
-export const getCachedActiveSetup = (maxAgeMs = 120000) => getCached('activeSetup', maxAgeMs)?.value || null;
+export const getCachedActiveSetup = (maxAgeMs = 120000, { freshOnly = false } = {}) =>
+  (freshOnly ? getFreshCached('activeSetup', maxAgeMs) : getCached('activeSetup', maxAgeMs)?.value) || null;
 export const hydrateActiveSetup = async (maxAgeMs = 1000 * 60 * 60 * 12) =>
   (await hydrateCached('activeSetup', maxAgeMs))?.value || null;
 
@@ -74,11 +75,15 @@ export const invalidateSetupCache = (id) => {
   invalidateSetupData(id);
 };
 
-export const getCachedSetupsList = (status = '', maxAgeMs = 300000) =>
-  getCached(`setups:list:${status || 'all'}`, maxAgeMs)?.value || null;
+export const getCachedSetupsList = (status = '', maxAgeMs = 300000, { freshOnly = false } = {}) =>
+  (freshOnly
+    ? getFreshCached(`setups:list:${status || 'all'}`, maxAgeMs)
+    : getCached(`setups:list:${status || 'all'}`, maxAgeMs)?.value) || null;
 
-export const getCachedSetupOverview = (id, includeArchived = false, maxAgeMs = 120000) =>
-  getCached(`setup:${id}:overview:${Boolean(includeArchived)}`, maxAgeMs)?.value || null;
+export const getCachedSetupOverview = (id, includeArchived = false, maxAgeMs = 120000, { freshOnly = false } = {}) =>
+  (freshOnly
+    ? getFreshCached(`setup:${id}:overview:${Boolean(includeArchived)}`, maxAgeMs)
+    : getCached(`setup:${id}:overview:${Boolean(includeArchived)}`, maxAgeMs)?.value) || null;
 
 export const setupsApi = {
   list: async (status) => {
@@ -93,7 +98,7 @@ export const setupsApi = {
   get: async (id) => pick(unwrap(await API.get(S(id))), 'setup'),
   create: async (body) => {
     const res = unwrap(await API.post(`${V1}/setup`, body));
-    invalidateSetupCache();
+    invalidateSetupCache(res?.archivedSetupId);
     return res;
   },
   update: async (id, body) => {
@@ -378,11 +383,13 @@ export const profileApi = {
         name: avatarFile.fileName || avatarFile.name || 'avatar.jpg',
       });
     }
-    return unwrap(
+    const res = unwrap(
       await API.patch(`${USER_BASE}/me`, fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
     );
+    invalidateSetupCache();
+    return res;
   },
   requestDeletion: async () => unwrap(await API.delete(`${USER_BASE}/me`)),
 };
@@ -433,10 +440,26 @@ const child = (name, listKey, listFn) => ({
   list:
     listFn ||
     (async (id, params) => asList(unwrap(await API.get(`${OS(id)}/${name}`, { params })), listKey)),
-  create: async (id, body) => unwrap(await API.post(`${OS(id)}/${name}`, body)),
-  update: async (id, childId, body) => unwrap(await API.patch(`${OS(id)}/${name}/${childId}`, body)),
-  withdraw: async (id, childId, note) => unwrap(await API.post(`${OS(id)}/${name}/${childId}/withdraw`, { note })),
-  restore: async (id, childId, note) => unwrap(await API.post(`${OS(id)}/${name}/${childId}/restore`, { note })),
+  create: async (id, body) => {
+    const res = unwrap(await API.post(`${OS(id)}/${name}`, body));
+    invalidateSetupCache();
+    return res;
+  },
+  update: async (id, childId, body) => {
+    const res = unwrap(await API.patch(`${OS(id)}/${name}/${childId}`, body));
+    invalidateSetupCache();
+    return res;
+  },
+  withdraw: async (id, childId, note) => {
+    const res = unwrap(await API.post(`${OS(id)}/${name}/${childId}/withdraw`, { note }));
+    invalidateSetupCache();
+    return res;
+  },
+  restore: async (id, childId, note) => {
+    const res = unwrap(await API.post(`${OS(id)}/${name}/${childId}/restore`, { note }));
+    invalidateSetupCache();
+    return res;
+  },
 });
 
 const listAll = (name, listKey) => async (id, params) =>
@@ -457,12 +480,33 @@ const listItemsAll = async (id, params) => {
 
 export const officialSchedulesApi = {
   list: async (params) => asList(unwrap(await API.get(`${V1}/official-schedules`, { params })), 'schedules'),
-  get: async (id) => pick(unwrap(await API.get(OS(id))), 'schedule'),
+  get: async (id) => {
+    const d = unwrap(await API.get(OS(id)));
+    if (d?.schedule) return { ...d.schedule, counts: d.counts ?? d.schedule.counts };
+    return pick(d, 'schedule');
+  },
+  students: async (id) => unwrap(await API.get(`${OS(id)}/students`)),
   create: async (body) => unwrap(await API.post(`${V1}/official-schedules`, body)),
-  update: async (id, body) => unwrap(await API.patch(OS(id), body)),
-  publish: async (id, note) => unwrap(await API.post(`${OS(id)}/publish`, { note })),
-  unpublish: async (id, note) => unwrap(await API.post(`${OS(id)}/unpublish`, { note })),
-  archive: async (id, note) => unwrap(await API.post(`${OS(id)}/archive`, { note })),
+  update: async (id, body) => {
+    const res = unwrap(await API.patch(OS(id), body));
+    invalidateSetupCache();
+    return res;
+  },
+  publish: async (id, note) => {
+    const res = unwrap(await API.post(`${OS(id)}/publish`, { note }));
+    invalidateSetupCache();
+    return res;
+  },
+  unpublish: async (id, note) => {
+    const res = unwrap(await API.post(`${OS(id)}/unpublish`, { note }));
+    invalidateSetupCache();
+    return res;
+  },
+  archive: async (id, note) => {
+    const res = unwrap(await API.post(`${OS(id)}/archive`, { note }));
+    invalidateSetupCache();
+    return res;
+  },
 
   subjects: child('subjects', 'subjects', listAll('subjects', 'subjects')),
   rules: child('rules', 'rules', listAll('rules', 'rules')),
@@ -471,8 +515,20 @@ export const officialSchedulesApi = {
   actions: {
     list: async (id, params) => asList(unwrap(await API.get(`${OS(id)}/actions`, { params })), 'actions'),
     impactPreview: async (id, body) => unwrap(await API.post(`${OS(id)}/actions/impact-preview`, body)),
-    undo: async (id, actionId, note) => unwrap(await API.post(`${OS(id)}/actions/${actionId}/undo`, { note })),
-    redo: async (id, actionId, note) => unwrap(await API.post(`${OS(id)}/actions/${actionId}/redo`, { note })),
-    revert: async (id, actionId, note) => unwrap(await API.post(`${OS(id)}/actions/${actionId}/revert`, { note })),
+    undo: async (id, actionId, note) => {
+      const res = unwrap(await API.post(`${OS(id)}/actions/${actionId}/undo`, { note }));
+      invalidateSetupCache();
+      return res;
+    },
+    redo: async (id, actionId, note) => {
+      const res = unwrap(await API.post(`${OS(id)}/actions/${actionId}/redo`, { note }));
+      invalidateSetupCache();
+      return res;
+    },
+    revert: async (id, actionId, note) => {
+      const res = unwrap(await API.post(`${OS(id)}/actions/${actionId}/revert`, { note }));
+      invalidateSetupCache();
+      return res;
+    },
   },
 };

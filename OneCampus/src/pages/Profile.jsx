@@ -21,7 +21,7 @@ import {
   UserRound,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
-import { useNavigate } from '@/lib/router';
+import { useNavigate, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { changePassword } from '@/api/axios';
 import { profileApi, errMsg } from '@/api/endpoints';
@@ -257,6 +257,7 @@ const SectionHead = ({ icon: Icon, title, sub, tone = 'brand', right }) => {
 const Profile = () => {
   const { user, refreshUser, logout } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { colors, dark } = useThemeTokens();
 
   usePullToRefresh(refreshUser);
@@ -405,6 +406,16 @@ const Profile = () => {
 
   // Delete
   const [dangerOpen, setDangerOpen] = useState(false);
+
+  useEffect(() => {
+    const sec = searchParams.get('section');
+    if (sec !== 'password' && sec !== 'danger') return;
+    if (sec === 'password') setPwOpen(true);
+    if (sec === 'danger') setDangerOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('section');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
   const [delOpen, setDelOpen] = useState(false);
   const [delConfirm, setDelConfirm] = useState('');
   const [deleting, setDeleting] = useState(false);

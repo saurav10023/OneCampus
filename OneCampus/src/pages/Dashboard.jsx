@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   AlertTriangle,
   ArrowRight,
@@ -11,12 +11,14 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  HelpCircle,
   X,
 } from 'lucide-react-native';
 import { asList, attendanceApi, errMsg, getCachedSetupOverview, occurrencesApi } from '@/api/endpoints';
 import { getCached, scheduleIdle, setCached } from '@/lib/appCache';
-import { Link, useNavigate, useOutletContext } from '@/lib/router';
-import { usePullToRefresh } from '@/ScrollToTop';
+import { Link, useNavigate, useOutletContext, useSearchParams } from '@/lib/router';
+import { usePullToRefresh, useScroll } from '@/ScrollToTop';
+import { isVisibleClass, todayInZone } from '@/lib/dates';
 import {
   STATUS_META,
   adviceOf,
@@ -34,6 +36,7 @@ import { Alert, Modal, PageHeader, PageSpinner, ProgressBar } from '@/components
 import { SkeletonCards } from '@/components/Ux';
 import AttendanceClassRow, { AdviceLine, EVENT_KIND, KINDS, MarkButtons } from '@/components/AttendanceClassRow';
 import OfficialConnectPrompt from '@/components/OfficialConnectPrompt';
+import SetupEndedPrompt from '@/components/SetupEndedPrompt';
 import { FadeIn } from '@/components/AuthKit';
 import Ring from '@/components/Ring';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -215,10 +218,19 @@ const buildInfo = (occ) => {
   return map;
 };
 
-const useDay = (setupId, date, enabled = true) => {
+const useDay = (setupId, date, enabled = true, setup = null) => {
   const cacheKey = !date ? `setup:${setupId}:today` : null;
-  const [day, setDay] = useState(() => (cacheKey && enabled ? getCached(cacheKey, 120000)?.value || null : null));
-  const [loading, setLoading] = useState(() => (cacheKey && enabled ? !getCached(cacheKey, 120000)?.value : enabled));
+  const freshTodayCache = () => {
+    if (!cacheKey || !enabled) return null;
+    const v = getCached(cacheKey, 120000)?.value || null;
+    if (!v || (setup?.timezone && v.date && v.date !== todayInZone(setup.timezone))) return null;
+    return {
+      ...v,
+      classes: (v.classes || []).filter((c) => isVisibleClass(c, setup, v.date)),
+    };
+  };
+  const [day, setDay] = useState(freshTodayCache);
+  const [loading, setLoading] = useState(() => (cacheKey && enabled ? !freshTodayCache() : enabled));
   const [error, setError] = useState('');
   const seq = useRef(0);
 
@@ -228,8 +240,11 @@ const useDay = (setupId, date, enabled = true) => {
     try {
       const d = await occurrencesApi.today(setupId, date || undefined);
       if (mine !== seq.current) return;
-      if (cacheKey) setCached(cacheKey, d);
-      setDay(d);
+      const filtered = d
+        ? { ...d, classes: (d.classes || []).filter((c) => isVisibleClass(c, setup, d.date)) }
+        : d;
+      if (cacheKey && d) setCached(cacheKey, d);
+      setDay(filtered);
       setError('');
     } catch (e) {
       if (mine === seq.current) {
@@ -238,12 +253,13 @@ const useDay = (setupId, date, enabled = true) => {
     } finally {
       if (mine === seq.current) setLoading(false);
     }
-  }, [setupId, date, enabled, cacheKey]);
+  }, [setupId, date, enabled, cacheKey, setup]);
 
   useEffect(() => {
     if (!enabled) return;
-    setLoading((prev) => (cacheKey && getCached(cacheKey, 120000)?.value ? false : prev || true));
+    setLoading((prev) => (cacheKey && freshTodayCache() ? false : prev || true));
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, enabled, cacheKey]);
 
   const patchStatus = useCallback((occId, status) => {
@@ -260,7 +276,7 @@ const useDay = (setupId, date, enabled = true) => {
   return { day, loading, error, reload: load, patchStatus };
 };
 
-const useStrip = (setupId, start) => {
+const useStrip = (setupId, start, setup = null) => {
   const [occ, setOcc] = useState(null);
   const [loading, setLoading] = useState(Boolean(start));
   const [error, setError] = useState('');
@@ -272,7 +288,7 @@ const useStrip = (setupId, start) => {
     try {
       const res = await occurrencesApi.range(setupId, { from: start, to: shift(start, WINDOW - 1) });
       if (mine !== seq.current) return;
-      setOcc(asList(res, 'occurrences'));
+      setOcc(asList(res, 'occurrences').filter((c) => isVisibleClass(c, setup)));
       setError('');
     } catch (e) {
       if (mine === seq.current) {
@@ -281,7 +297,7 @@ const useStrip = (setupId, start) => {
     } finally {
       if (mine === seq.current) setLoading(false);
     }
-  }, [setupId, start]);
+  }, [setupId, start, setup]);
 
   useEffect(() => {
     if (!start) return;
@@ -770,10 +786,14 @@ const Dashboard = () => {
   const { setup, reload: reloadSetup } = outlet;
   const { colors, dark } = useThemeTokens();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { scrollToRef } = useScroll();
+  const todaySectionRef = useRef(null);
+  const todayYRef = useRef(0);
   const setupId = setup?._id;
   const target = setup?.targetPercentage ?? 75;
 
-  const cachedOv = getCachedSetupOverview(setupId, false, 300000);
+  const cachedOv = getCachedSetupOverview(setupId, false, 180000, { freshOnly: true });
   const [overall, setOverall] = useState(() => (cachedOv ? overallOf(cachedOv) : null));
   const [subjectRows, setSubjectRows] = useState(() => (cachedOv ? rowsOf(cachedOv).map(readRow) : []));
   const [busyId, setBusyId] = useState(null);
@@ -782,17 +802,41 @@ const Dashboard = () => {
   const [markError, setMarkError] = useState('');
   const [pendingOverride, setPendingOverride] = useState(null);
   const [inspect, setInspect] = useState(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [winStart, setWinStart] = useState(null);
   const [selected, setSelected] = useState(null);
   const [tomorrowOpen, setTomorrowOpen] = useState(false);
 
-  const today = useDay(setupId, null);
+  const today = useDay(setupId, null, true, setup);
   const todayStr = today.day?.isToday && today.day.date ? ymd(today.day.date) : null;
   const tomorrowStr = todayStr ? shift(todayStr, 1) : null;
-  const tomorrow = useDay(setupId, tomorrowStr, Boolean(tomorrowStr));
-  const detail = useDay(setupId, selected, Boolean(selected));
-  const strip = useStrip(setupId, winStart);
+  const tomorrow = useDay(setupId, tomorrowStr, Boolean(tomorrowStr), setup);
+  const detail = useDay(setupId, selected, Boolean(selected), setup);
+  const strip = useStrip(setupId, winStart, setup);
   const remaining = useRemainingClasses(setup, { subjects: subjectRows, enabled: overall !== null });
+  const todayDateRef = useRef(todayStr || '');
+  todayDateRef.current = todayStr || '';
+
+  useEffect(() => {
+    if (searchParams.get('help') === '1') {
+      setHelpOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('help');
+      setSearchParams(next, { replace: true });
+      return;
+    }
+    if (searchParams.get('focus') === 'mark') {
+      const t = setTimeout(() => {
+        scrollToRef(todaySectionRef, -10, todayYRef.current);
+      }, 120);
+      if (typeof t.unref === 'function') t.unref();
+      const next = new URLSearchParams(searchParams);
+      next.delete('focus');
+      setSearchParams(next, { replace: true });
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [searchParams, setSearchParams, scrollToRef]);
 
   const loadOverall = useCallback(async () => {
     try {
@@ -820,6 +864,7 @@ const Dashboard = () => {
       const byDate = {};
       for (const c of asList(res, 'occurrences')) {
         if (!c || c.lock) continue;
+        if (!isVisibleClass(c, setup)) continue;
         if (c.status && c.status !== 'pending') continue;
         const d = ymd(c.date);
         if (!d || d >= todayStr) continue;
@@ -834,11 +879,35 @@ const Dashboard = () => {
     } catch {
       /* keep previous */
     }
-  }, [setupId, todayStr]);
+  }, [setupId, todayStr, setup]);
 
   useEffect(() => {
     loadOverall();
   }, [loadOverall]);
+
+  useEffect(() => {
+    const syncMidnight = () => {
+      const liveDate = todayDateRef.current;
+      if (liveDate && liveDate !== todayInZone(setup?.timezone)) {
+        today.reload();
+        tomorrow.reload();
+        strip.reload();
+        loadOverall();
+      }
+    };
+    const timer = setInterval(syncMidnight, 60000);
+    if (typeof timer.unref === 'function') timer.unref();
+    const sub = AppState?.addEventListener?.('change', (state) => {
+      if (state === 'active') {
+        today.reload();
+        loadOverall();
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      sub?.remove?.();
+    };
+  }, [setup?.timezone, today, tomorrow, strip, loadOverall]);
 
   useEffect(() => {
     if (!todayStr) return undefined;
@@ -1064,6 +1133,17 @@ const Dashboard = () => {
       <PageHeader
         title="Dashboard"
         subtitle={[setup.name, [setup.branch, setup.section].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}
+        action={
+          <Pressable
+            onPress={() => setHelpOpen(true)}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="How attendance marking works"
+            style={({ pressed }) => [styles.iconBtn, surface(colors, dark, pressed)]}
+          >
+            <HelpCircle size={16} color={colors.body} />
+          </Pressable>
+        }
       />
 
       {error ? <Alert type="error">{error}</Alert> : null}
@@ -1076,6 +1156,7 @@ const Dashboard = () => {
             await Promise.all([today.reload(), tomorrow.reload(), detail.reload(), strip.reload(), loadOverall(), loadBacklog()]);
           }}
         />
+        <SetupEndedPrompt setup={setup} onArchived={() => reloadSetup?.()} onDeleted={() => reloadSetup?.()} />
 
         {/* Overall */}
         <FadeIn delay={40}>
@@ -1154,25 +1235,33 @@ const Dashboard = () => {
         </FadeIn>
 
         {/* Today */}
-        <FadeIn delay={80}>
-          <Panel style={styles.dayCard}>
-            <DayBlock
-              variant="today"
-              heading="Today"
-              date={todayStr}
-              state={today}
-              todayStr={todayStr}
-              busyId={busyId}
-              bulkBusy={bulkBusy}
-              onBulkMark={markAllTodayPending}
-              onMark={mark}
-              onOpen={(c, d, future) => setInspect({ c, date: d, future })}
-              onJump={selectDate}
-              colors={colors}
-              adviceFor={adviceFor}
-            />
-          </Panel>
-        </FadeIn>
+        <View
+          ref={todaySectionRef}
+          collapsable={false}
+          onLayout={(e) => {
+            todayYRef.current = e.nativeEvent.layout.y;
+          }}
+        >
+          <FadeIn delay={80}>
+            <Panel style={styles.dayCard}>
+              <DayBlock
+                variant="today"
+                heading="Today"
+                date={todayStr}
+                state={today}
+                todayStr={todayStr}
+                busyId={busyId}
+                bulkBusy={bulkBusy}
+                onBulkMark={markAllTodayPending}
+                onMark={mark}
+                onOpen={(c, d, future) => setInspect({ c, date: d, future })}
+                onJump={selectDate}
+                colors={colors}
+                adviceFor={adviceFor}
+              />
+            </Panel>
+          </FadeIn>
+        </View>
 
         {/* Unmarked backlog (last 7 days) */}
         {backlogDays.length > 0 ? (() => {
@@ -1455,6 +1544,25 @@ const Dashboard = () => {
             </Pressable>
             <PrimaryBtn label="Mark anyway" onPress={confirmOverride} style={styles.modalPrimary} />
           </View>
+        </View>
+      </Modal>
+
+      <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title="How marking works">
+        <View style={{ gap: 10 }}>
+          {[
+            ['Present', 'Adds to both attended and held classes, raising your percentage.', colors.okSolid],
+            ['Absent', 'Adds to held classes only, lowering your percentage.', colors.badSolid],
+            ["Don't count (Excused)", 'Excluded from held and attended counts so your percentage stays unchanged.', colors.infoSolid],
+            ['Tap again to undo', 'Tapping an active mark clears it back to pending.', colors.accent],
+          ].map(([titleText, descText, dotColor]) => (
+            <View key={titleText} style={[styles.detailCardBox, surface(colors, dark), { padding: 12, gap: 4 }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dotColor }} />
+                <Text style={{ fontSize: 14, fontWeight: '700', color: colors.ink }}>{titleText}</Text>
+              </View>
+              <Text style={{ fontSize: 13, lineHeight: 18, color: colors.body }}>{descText}</Text>
+            </View>
+          ))}
         </View>
       </Modal>
     </View>

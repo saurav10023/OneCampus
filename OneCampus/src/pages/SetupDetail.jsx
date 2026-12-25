@@ -16,6 +16,7 @@ import CalendarTab from './setup/CalendarTab';
 import SettingsTab from './setup/SettingsTab';
 import OfficialJoin from '@/components/OfficialJoin';
 import OfficialConnectPrompt from '@/components/OfficialConnectPrompt';
+import SetupEndedPrompt from '@/components/SetupEndedPrompt';
 import ImportToSetup from '@/components/ImportToSetup';
 import { BetaBadge } from '@/components/ImportBetaWarning';
 import { FadeIn, Flash, SemesterBar, Skeleton, useFlash } from '@/components/Ux';
@@ -277,10 +278,20 @@ const SectionTabs = ({ value, onChange }) => {
   );
 };
 
-const TabContent = ({ tab, setupId, setup, onUpdated, readOnly }) => {
+const TabContent = ({ tab, setupId, setup, onUpdated, readOnly, autoOpenChangeGroups, onAutoOpenHandled, onOfficialJoined }) => {
   if (tab === 'classes') return <ClassesTab setupId={setupId} setup={setup} readOnly={readOnly} />;
   if (tab === 'calendar') return <CalendarTab setupId={setupId} readOnly={readOnly} />;
-  if (tab === 'official') return <OfficialJoin setupId={setupId} readOnly={readOnly} />;
+  if (tab === 'official') {
+    return (
+      <OfficialJoin
+        setupId={setupId}
+        readOnly={readOnly}
+        autoOpenChangeGroups={autoOpenChangeGroups}
+        onAutoOpenHandled={onAutoOpenHandled}
+        onJoined={onOfficialJoined}
+      />
+    );
+  }
   if (tab === 'settings') return <SettingsTab setup={setup} onUpdated={onUpdated} readOnly={readOnly} />;
   return <SubjectsTab setupId={setupId} readOnly={readOnly} />;
 };
@@ -347,6 +358,15 @@ const SetupDetail = () => {
     setLoading(true);
     loadSetup();
   }, [loadSetup]);
+
+  const readOnlySetup = setup?.status === 'archived';
+  useEffect(() => {
+    if (!setup || readOnlySetup || params.get('action') !== 'import') return;
+    setImportOpen(true);
+    const next = new URLSearchParams(params);
+    next.delete('action');
+    setParams(next, { replace: true });
+  }, [setup, readOnlySetup, params, setParams]);
 
   usePullToRefresh(async () => {
     await Promise.all([loadSetup(), refreshUser?.()]);
@@ -420,10 +440,36 @@ const SetupDetail = () => {
           />
         ) : null}
 
+        <SetupEndedPrompt
+          setup={setup}
+          onExtend={() => setTab('settings')}
+          onArchived={() => {
+            loadSetup();
+            flash('Setup archived');
+          }}
+          onDeleted={() => navigate('/setups', { replace: true })}
+        />
+
         <SectionTabs value={tab} onChange={setTab} />
 
         <FadeIn key={`${tab}-${importKey}`}>
-          <TabContent tab={tab} setupId={setupId} setup={setup} onUpdated={setSetup} readOnly={readOnly} />
+          <TabContent
+            tab={tab}
+            setupId={setupId}
+            setup={setup}
+            onUpdated={setSetup}
+            readOnly={readOnly}
+            autoOpenChangeGroups={params.get('changeGroups') === '1'}
+            onAutoOpenHandled={() => {
+              const next = new URLSearchParams(params);
+              next.delete('changeGroups');
+              setParams(next, { replace: true });
+            }}
+            onOfficialJoined={async () => {
+              setImportKey((k) => k + 1);
+              await Promise.all([loadSetup(), refreshUser?.()]);
+            }}
+          />
         </FadeIn>
       </View>
 

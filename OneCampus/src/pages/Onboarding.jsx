@@ -121,7 +121,7 @@ const Onboarding = () => {
     }
   };
 
-  const finish = () => navigate('/dashboard', { replace: true });
+  const finish = () => navigate('/', { replace: true });
 
   const title = created
     ? created.name ? `${created.name} is ready` : 'Your setup is ready'

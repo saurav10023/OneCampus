@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, PanResponder, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Animated, AppState, Easing, PanResponder, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import {
   AlertCircle,
   AlertTriangle,
@@ -30,11 +30,13 @@ import {
 } from 'lucide-react-native';
 import { attendanceApi, eventsApi, occurrencesApi, errMsg, toDateInput } from '@/api/endpoints';
 import { normOcc } from '@/api/home';
-import { useLocation, useOutletContext } from '@/lib/router';
+import { useLocation, useOutletContext, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { overallOf, readRow, rowsOf } from '@/lib/attendance';
 import { scheduleIdle } from '@/lib/appCache';
+import { isVisibleClass, nowMinutesInZone, todayInZone } from '@/lib/dates';
 import { MarkButtons, projectAttendance } from '@/components/AttendanceClassRow';
+import SetupEndedPrompt from '@/components/SetupEndedPrompt';
 import { Modal, PageHeader, PageSpinner } from '@/components/Ui';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { toneFor } from '@/styles/tones';
@@ -832,9 +834,9 @@ const EventCard = ({ e, colors, onDelete }) => {
 /* ───────── Add event form (shown inside the day dialog) ───────── */
 const TYPES = ['holiday', 'exam', 'quiz', 'other'];
 
-const AddEventForm = ({ date, setupId, colors, onCancel, onSaved }) => {
+const AddEventForm = ({ date, initialType = 'other', setupId, colors, onCancel, onSaved }) => {
   const [title, setTitle] = useState('');
-  const [type, setType] = useState('other');
+  const [type, setType] = useState(TYPES.includes(initialType) ? initialType : 'other');
   const [start, setStart] = useState(date);
   const [days, setDays] = useState(1);
   const [saving, setSaving] = useState(false);
@@ -1075,12 +1077,13 @@ const MonthProgressBar = ({ trackColor, barColor }) => {
 };
 
 export default function Calendar() {
-  const { setup } = useOutletContext() || {};
+  const { setup, reload: reloadSetup } = useOutletContext() || {};
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { colors, dark } = useThemeTokens();
   const setupId = setup?._id;
   // Kept in state so "Today" moves on if the screen stays open past midnight.
-  const [today, setToday] = useState(() => todayIn(setup?.timezone));
+  const [today, setToday] = useState(() => todayInZone(setup?.timezone));
 
   const [cursor, setCursor] = useState(() => ({
     y: Number(today.slice(0, 4)),
@@ -1095,16 +1098,37 @@ export default function Calendar() {
   const [busyOccId, setBusyOccId] = useState(null);
   const [pendingMark, setPendingMark] = useState(null);
   const [mode, setMode] = useState('day'); // 'day' | 'add'
-  const [view, setView] = useState(prefs.view); // 'year' | 'month' | 'week' | 'day' | 'agenda'
+  const [addType, setAddType] = useState('other');
+  const [view, setView] = useState(() => {
+    const v = searchParams.get('view');
+    return VIEW_TABS.some((x) => x.key === v) ? v : prefs.view;
+  }); // 'year' | 'month' | 'week' | 'day' | 'agenda'
   const [zoom, setZoom] = useState(prefs.zoom);
   const [hidden, setHidden] = useState(prefs.hidden);
   const [query, setQuery] = useState(null); // null = search closed
   const [jump, setJump] = useState(false);
   const [toast, setToast] = useState(null); // { text, bad }
   const [allResults, setAllResults] = useState(false);
-  const [now, setNow] = useState(() => nowMinutes(setup.timezone));
+  const [now, setNow] = useState(() => nowMinutesInZone(setup?.timezone));
   const asked = useRef(new Set());
   const handledFocus = useRef(null);
+
+  useEffect(() => {
+    const wantedView = searchParams.get('view');
+    if (wantedView && VIEW_TABS.some((x) => x.key === wantedView)) {
+      setView(wantedView);
+    }
+    const reqAdd = searchParams.get('add');
+    if (reqAdd && TYPES.includes(reqAdd)) {
+      setAddType(reqAdd);
+      setSelected(today);
+      setMode('add');
+      setOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('add');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, today]);
 
   useEffect(() => {
     const fd = location.state?.focusDate;
@@ -1123,13 +1147,23 @@ export default function Calendar() {
 
   useEffect(() => {
     const tick = () => {
-      setNow(nowMinutes(setup.timezone));
-      setToday(todayIn(setup.timezone));
+      setNow(nowMinutesInZone(setup?.timezone));
+      setToday((prev) => {
+        const next = todayInZone(setup?.timezone);
+        return prev === next ? prev : next;
+      });
     };
     tick();
     const t = setInterval(tick, 60000);
-    return () => clearInterval(t);
-  }, [setup.timezone]);
+    if (typeof t.unref === 'function') t.unref();
+    const sub = AppState?.addEventListener?.('change', (state) => {
+      if (state === 'active') tick();
+    });
+    return () => {
+      clearInterval(t);
+      sub?.remove?.();
+    };
+  }, [setup?.timezone]);
 
   const mk = monthKey(cursor.y, cursor.m);
   const cacheKey = `${setupId}|${mk}`;
@@ -1146,7 +1180,9 @@ export default function Calendar() {
         const days = Object.fromEntries(g.map((d) => [d, []]));
         for (const o of occList(res)) {
           const d = occDate(o);
-          if (days[d]) days[d].push({ ...normOcc(o), date: d });
+          if (!d || !days[d]) continue;
+          const norm = { ...normOcc(o), date: d };
+          if (isVisibleClass(norm, setup, d)) days[d].push(norm);
         }
         Object.values(days).forEach((a) => a.sort(byStart));
         setMonths((s) => ({ ...s, [ck]: { status: 'ready', days } }));
@@ -1162,7 +1198,7 @@ export default function Calendar() {
         }));
       }
     },
-    [setupId]
+    [setupId, setup]
   );
 
   useEffect(() => {
@@ -1482,6 +1518,7 @@ export default function Calendar() {
   };
   const startAdd = (d) => {
     select(d);
+    setAddType('other');
     setMode('add');
     setOpen(true);
   };
@@ -1624,6 +1661,12 @@ export default function Calendar() {
         title="Calendar"
         subtitle={setup.name}
         action={<PrimaryBtn icon={Plus} label="Add event" onPress={() => startAdd(selected)} />}
+      />
+
+      <SetupEndedPrompt
+        setup={setup}
+        onArchived={() => reloadSetup?.()}
+        onDeleted={() => reloadSetup?.()}
       />
 
       <View style={[styles.seg, tile(colors, dark)]}>
@@ -2037,11 +2080,15 @@ export default function Calendar() {
       >
         {mode === 'add' ? (
           <AddEventForm
-            key={selected}
+            key={`${selected}-${addType}`}
             date={selected}
+            initialType={addType}
             setupId={setupId}
             colors={colors}
-            onCancel={() => setMode('day')}
+            onCancel={() => {
+              setAddType('other');
+              setMode('day');
+            }}
             onSaved={onEventSaved}
           />
         ) : (

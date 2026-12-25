@@ -15,7 +15,8 @@ test('Every ROUTES entry resolves to a registered screen instead of NotFound', (
     const resolved = resolveRouteTarget(path);
     expect(resolved.name).not.toBe('NotFound');
     if (key === 'home') {
-      expect(resolved.name).toBe('Home');
+      expect(resolved.name).toBe('MainTabs');
+      expect(resolved.screen).toBe('Home');
     }
   }
 });

@@ -237,7 +237,7 @@ const Register = () => {
     }).start();
   }, [step, progress]);
 
-  if (user) return <Navigate to="/dashboard" replace />;
+  if (user) return <Navigate to="/" replace />;
 
   const setValue = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
 

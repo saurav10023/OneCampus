@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert as RNAlert, Animated, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
-  ChevronLeft, ChevronRight, KeyRound, LogOut, RefreshCw, RotateCcw, Search,
+  CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Clock, KeyRound, LogOut, RefreshCw, RotateCcw, Search,
   ShieldCheck, SlidersHorizontal, Trash2, UserCheck, UserX, Users, X,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
-import { Navigate } from '@/lib/router';
+import { Navigate, useNavigate } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { adminUsersApi, errMsg } from '@/api/endpoints';
 import { Alert, Badge, Button, Modal, PageSpinner, fmtDate } from '@/components/Ui';
@@ -66,6 +66,9 @@ const ROLES = ['student', 'cr', 'moderator', 'admin'];
 const roleLabel = { student: 'Student', cr: 'CR', moderator: 'Moderator', admin: 'Admin' };
 const PAGE_SIZE = 20;
 const STATUS = [['', 'Any'], ['true', 'Active'], ['false', 'Inactive']];
+const FOLLOW_FILTERS = [['', 'All schedules'], ['true', 'Following official'], ['false', 'Personal only']];
+const SCHED_TONE = { published: 'green', draft: 'amber', archived: 'neutral' };
+const SCHED_LABEL = { published: 'Live', draft: 'Draft', archived: 'Archived' };
 
 const isActiveRole = (r) => String(r.status).toLowerCase() === 'active';
 const scheduleRoleText = (r) => {
@@ -165,6 +168,7 @@ const Skel = () => {
 /* ---------- screen ---------- */
 const AdminUsers = () => {
   const { user: me } = useAuth();
+  const navigate = useNavigate();
   const { colors, dark } = useThemeTokens();
 
   const [stats, setStats] = useState(null);
@@ -176,6 +180,7 @@ const AdminUsers = () => {
   const [q, setQ] = useState('');
   const [role, setRole] = useState('');
   const [status, setStatus] = useState('');
+  const [followingOfficial, setFollowingOfficial] = useState('');
   const [deleted, setDeleted] = useState(false);
   const [page, setPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false);
@@ -186,6 +191,7 @@ const AdminUsers = () => {
   const [showPw, setShowPw] = useState(false);
   const [resetResult, setResetResult] = useState(null);
   const [resetError, setResetError] = useState('');
+  const usersReqIdRef = useRef(0);
 
   useEffect(() => {
     const t = setTimeout(() => { setQ(search.trim()); setPage(1); }, 400);
@@ -197,20 +203,28 @@ const AdminUsers = () => {
   }, []);
 
   const loadUsers = useCallback(async () => {
+    const reqId = ++usersReqIdRef.current;
     setLoading(true);
     try {
       const d = await adminUsersApi.list({
-        q: q || undefined, role: role || undefined, isActive: status || undefined,
-        isDeleted: deleted ? 'true' : 'false', page, limit: PAGE_SIZE,
+        q: q || undefined,
+        role: role || undefined,
+        isActive: status || undefined,
+        followingOfficial: followingOfficial || undefined,
+        isDeleted: deleted ? 'true' : 'false',
+        page,
+        limit: PAGE_SIZE,
       });
+      if (reqId !== usersReqIdRef.current) return;
       setUsers(d.users || []);
       setPagination(d.pagination || { page: 1, totalPages: 1, total: 0 });
     } catch (err) {
+      if (reqId !== usersReqIdRef.current) return;
       setFlash({ type: 'error', text: errMsg(err, 'Could not load users') });
     } finally {
-      setLoading(false);
+      if (reqId === usersReqIdRef.current) setLoading(false);
     }
-  }, [q, role, status, deleted, page]);
+  }, [q, role, status, followingOfficial, deleted, page]);
 
   useEffect(() => { loadUsers(); }, [loadUsers]);
   useEffect(() => { loadStats(); }, [loadStats]);
@@ -220,10 +234,10 @@ const AdminUsers = () => {
 
   if (me && me.role !== 'admin') return <Navigate to="/" replace />;
 
-  const filtered = Boolean(q || role || status || deleted);
-  const filterCount = [role, status, deleted].filter(Boolean).length;
+  const filtered = Boolean(q || role || status || followingOfficial || deleted);
+  const filterCount = [role, status, followingOfficial, deleted].filter(Boolean).length;
   const filter = (s = '', d = false) => { setStatus(s); setDeleted(d); setPage(1); };
-  const clearFilters = () => { setSearch(''); setQ(''); setRole(''); filter(); };
+  const clearFilters = () => { setSearch(''); setQ(''); setRole(''); setFollowingOfficial(''); filter(); };
 
   const run = async (key, fn, okText) => {
     setBusy(key);
@@ -366,6 +380,11 @@ const AdminUsers = () => {
                 ))}
                 <Chip label="Pending deletion" icon={Trash2} on={deleted} onPress={() => { setDeleted((d) => !d); setPage(1); }} />
               </ScrollView>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+                {FOLLOW_FILTERS.map(([value, label]) => (
+                  <Chip key={label} label={label} on={followingOfficial === value} onPress={() => { setFollowingOfficial(value); setPage(1); }} />
+                ))}
+              </ScrollView>
             </View>
           ) : null}
         </Panel>
@@ -402,6 +421,9 @@ const AdminUsers = () => {
             const self = u.username === me?.username;
             const rowBusy = busy.endsWith(`-${u.username}`);
             const state = u.isDeleted ? colors.badSolid : u.isActive ? colors.okSolid : colors.muted;
+            const sched = u.currentOfficialSchedule || null;
+            const followedList = Array.isArray(u.followedOfficialSchedules) ? u.followedOfficialSchedules : [];
+            const extraFollowed = sched ? followedList.filter((f) => f.setupId !== sched.setupId) : followedList;
             const info = [
               u.branch, u.section, u.rollNo,
               u.isDeleted ? `Deleted ${u.deletedAt ? fmtDate(u.deletedAt) : ''}` : u.isActive ? null : 'Inactive',
@@ -435,6 +457,46 @@ const AdminUsers = () => {
                       ))}
                     </View>
                   ) : null}
+                  {sched ? (
+                    <View style={[styles.schedCard, neutral(colors, dark)]}>
+                      <View style={styles.row}>
+                        <CalendarClock size={12} color={colors.accent} />
+                        <Pressable
+                          onPress={() => navigate(`/cr-studio/${sched.scheduleId}`)}
+                          hitSlop={4}
+                          style={styles.flex}
+                        >
+                          <Text style={[styles.schedTitle, { color: colors.accent }]} numberOfLines={1}>
+                            {[sched.branch, sched.section && `Sec ${sched.section}`].filter(Boolean).join(' ') || 'Official schedule'}
+                            {sched.semesterLabel ? ` · ${sched.semesterLabel}` : ''}
+                          </Text>
+                        </Pressable>
+                        <Badge tone={SCHED_TONE[sched.status] || 'neutral'}>{SCHED_LABEL[sched.status] || sched.status}</Badge>
+                        {sched.inSync ? (
+                          <Badge tone="green">Synced</Badge>
+                        ) : (
+                          <Badge tone="amber">{sched.pendingUpdates} pending · rev {sched.lastSyncedContentRevision ?? 0}</Badge>
+                        )}
+                      </View>
+                      {(sched.groups || []).length > 0 ? (
+                        <View style={styles.badges}>
+                          {sched.groups.map((g) => (
+                            <Badge key={g.key} tone="neutral">{g.label || g.key}</Badge>
+                          ))}
+                        </View>
+                      ) : null}
+                      {sched.setupName ? (
+                        <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={1}>
+                          Active setup: {sched.setupName}
+                          {extraFollowed.length > 0 ? ` (+${extraFollowed.length} more followed)` : ''}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : u.personalSetupsCount > 0 ? (
+                    <Text style={[styles.meta, { color: colors.faint }]}>
+                      Personal setup ({u.personalSetupsCount}) · Not following official
+                    </Text>
+                  ) : null}
                 </View>
                 {self ? null : <ChevronRight size={15} color={colors.faint} />}
               </Pressable>
@@ -464,6 +526,35 @@ const AdminUsers = () => {
                 {selected.isDeleted ? 'Deleted' : selected.isActive ? 'Active' : 'Inactive'}
               </Badge>
             </View>
+
+            {selected.currentOfficialSchedule || (selected.followedOfficialSchedules || []).length > 0 ? (
+              <View style={[styles.followedBox, neutral(colors, dark)]}>
+                <Text style={[styles.statLabel, { color: colors.muted }]}>Official schedule sync</Text>
+                {(selected.followedOfficialSchedules?.length
+                  ? selected.followedOfficialSchedules
+                  : [selected.currentOfficialSchedule]
+                ).filter(Boolean).map((fs) => (
+                  <Pressable
+                    key={fs.setupId || fs.scheduleId}
+                    onPress={() => {
+                      setSelected(null);
+                      navigate(`/cr-studio/${fs.scheduleId}`);
+                    }}
+                    style={styles.row}
+                  >
+                    <CalendarClock size={13} color={colors.accent} />
+                    <Text style={[styles.schedTitle, styles.flex, { color: colors.accent }]} numberOfLines={1}>
+                      {[fs.branch, fs.section && `Sec ${fs.section}`, fs.semesterLabel].filter(Boolean).join(' · ')} ({fs.setupName})
+                    </Text>
+                    {fs.inSync ? (
+                      <CheckCircle2 size={13} color={colors.okSolid} />
+                    ) : (
+                      <Clock size={13} color={colors.warnSolid} />
+                    )}
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
 
             {selected.isDeleted ? (
               <View style={styles.row}>
@@ -586,6 +677,9 @@ const styles = StyleSheet.create({
   userRow: { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
   statusDot: { position: 'absolute', right: -1, bottom: -1, width: 10, height: 10, borderRadius: 5, borderWidth: 2 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 3 },
+  schedCard: { borderRadius: 12, padding: 8, gap: 4, marginTop: 4 },
+  schedTitle: { fontSize: 11.5, fontWeight: '700' },
+  followedBox: { borderRadius: 14, padding: 10, gap: 6 },
   pager: { justifyContent: 'center', gap: 14, paddingTop: 2 },
   sheet: { gap: 12 },
   action: { flex: 1, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 4, alignItems: 'center', gap: 4 },

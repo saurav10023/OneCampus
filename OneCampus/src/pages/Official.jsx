@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ArrowLeft, CheckCheck, ChevronDown, ChevronUp, Megaphone, RefreshCw, RotateCcw } from 'lucide-react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ArrowLeft, CheckCheck, ChevronDown, ChevronUp, Megaphone, RefreshCw, RotateCcw, SlidersHorizontal } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
-import { Link, Navigate, useNavigate } from '@/lib/router';
+import { Link, Navigate, useNavigate, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { Alert, Badge, PageSpinner } from '@/components/Ui';
 import OfficialJoin from '@/components/OfficialJoin';
+import SetupEndedPrompt from '@/components/SetupEndedPrompt';
 import { Btn, Panel, rgba, surface, tint } from '@/components/LiquidKit';
 import { homeApi, msg } from '@/api/home';
 import { resolveActiveSetup } from '@/api/endpoints';
 import { officialApi } from '@/api/official';
 import { useThemeTokens } from '@/styles/darkTheme';
 
+const WIDE_BREAKPOINT = 600;
 const ROUTES = { home: '/', setup: '/onboarding/setup', login: '/login' };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const humanize = (k) => {
@@ -43,6 +45,8 @@ const UpdateRow = ({ u, run, busy, setupId, confirm, setConfirm }) => {
   const unread = !u.readAt;
   const key = idOf(u);
   const confirming = confirm?.id === key;
+  const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
+  const grow = !wide && styles.actionFlex;
 
   const accept = async (flags = {}) => {
     try {
@@ -64,24 +68,24 @@ const UpdateRow = ({ u, run, busy, setupId, confirm, setConfirm }) => {
         {u.change ? <Badge tone={changeTone[u.change] || 'brand'}>{humanize(u.change)}</Badge> : null}
         {pending ? <Badge tone="amber">Needs you</Badge> : null}
         {isGone(u) ? <Badge tone="amber">{humanize(u.status)}</Badge> : null}
-        <Text style={[styles.meta, { color: colors.muted }]}>{when(u.createdAt)}</Text>
+        <Text style={[styles.meta, styles.date, { color: colors.muted }]}>{when(u.createdAt)}</Text>
       </View>
 
       {confirming ? (
         <View style={[styles.item, tint(colors.warnSolid, dark)]}>
           {confirm.errors.map((x) => <Text key={x} style={[styles.meta, { color: colors.warnFg }]}>{x}</Text>)}
           <View style={styles.actionRow}>
-            <Btn solid label="Accept anyway" loading={busy === `a${key}`}
+            <Btn solid label="Accept anyway" style={grow} loading={busy === `a${key}`}
               onPress={() => run(`a${key}`, () => accept({ confirm: true, confirmOverlap: true }), { ok: 'Change accepted.' })} />
-            <Btn label="Cancel" onPress={() => setConfirm(null)} />
+            <Btn label="Cancel" style={grow} onPress={() => setConfirm(null)} />
           </View>
         </View>
       ) : null}
 
       {!confirming && pending ? (
         <View style={styles.actionRow}>
-          <Btn solid label="Accept" loading={busy === `a${key}`} onPress={() => run(`a${key}`, () => accept(), { ok: 'Change accepted.' })} />
-          <Btn label="Dismiss" loading={busy === `d${key}`}
+          <Btn solid label="Accept" style={grow} loading={busy === `a${key}`} onPress={() => run(`a${key}`, () => accept(), { ok: 'Change accepted.' })} />
+          <Btn label="Dismiss" style={grow} loading={busy === `d${key}`}
             onPress={() => run(`d${key}`, () => officialApi.dismiss(setupId, key), { ok: 'Change dismissed.' })} />
         </View>
       ) : null}
@@ -92,9 +96,12 @@ const UpdateRow = ({ u, run, busy, setupId, confirm, setConfirm }) => {
   );
 };
 
-const Inbox = ({ updates, setupId, run, busy }) => {
+const Inbox = ({ updates, setupId, run, busy, wantedTab }) => {
   const { colors, dark } = useThemeTokens();
-  const [tab, setTab] = useState('all');
+  const [tab, setTab] = useState(() => (TABS.some((t) => t[0] === wantedTab) ? wantedTab : 'all'));
+  useEffect(() => {
+    if (wantedTab && TABS.some((t) => t[0] === wantedTab)) setTab(wantedTab);
+  }, [wantedTab]);
   const [confirm, setConfirm] = useState(null);
   const current = TABS.find((t) => t[0] === tab);
   const unread = updates.filter((u) => !u.readAt && u.status !== 'superseded').length;
@@ -117,10 +124,15 @@ const Inbox = ({ updates, setupId, run, busy }) => {
           const fg = on ? (dark ? '#111113' : '#FFFFFF') : colors.body;
           return (
             <Pressable key={k} onPress={() => setTab(k)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-              style={[styles.tab, on && { backgroundColor: dark ? '#F4F4F5' : colors.accent }]}>
-              <Text style={[styles.tabText, { color: fg }]}>
-                {label} {updates.filter(match).length}
-              </Text>
+              style={({ pressed }) => [
+                styles.tab,
+                pressed && !on && { backgroundColor: colors.inset },
+                on && { backgroundColor: dark ? '#F4F4F5' : colors.accent },
+              ]}>
+              <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.tabText, { color: fg }]}>{label}</Text>
+              <View style={[styles.count, { backgroundColor: on ? (dark ? 'rgba(17,17,19,0.12)' : 'rgba(255,255,255,0.22)') : colors.inset }]}>
+                <Text maxFontSizeMultiplier={1.2} style={[styles.countText, { color: fg }]}>{updates.filter(match).length}</Text>
+              </View>
             </Pressable>
           );
         })}
@@ -137,14 +149,24 @@ const Inbox = ({ updates, setupId, run, busy }) => {
 };
 
 const Official = () => {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, refreshUser } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { colors, dark } = useThemeTokens();
   const [st, setSt] = useState({ loading: true, error: '', noSetup: false, setup: null, status: null, joined: false, updates: [], optOuts: [] });
   const [busy, setBusy] = useState('');
   const [flash, setFlash] = useState(null);
   const [leaving, setLeaving] = useState(false);
   const [hiddenOpen, setHiddenOpen] = useState(false);
+  const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
+
+  useEffect(() => {
+    if (searchParams.get('section') !== 'hidden' || !st.joined) return;
+    setHiddenOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('section');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, st.joined]);
 
   const load = useCallback(async () => {
     setSt((p) => ({ ...p, loading: !p.setup, error: '' }));
@@ -210,7 +232,7 @@ const Official = () => {
     }, { ok: 'You left the official schedule.' });
 
   return (
-    <View style={styles.page}>
+    <View style={[styles.page, wide && styles.pageWide]}>
       <Panel>
         <View style={styles.row}>
           <Link to={ROUTES.home} style={StyleSheet.flatten([styles.iconBtn, surface(colors, dark)])}>
@@ -222,7 +244,7 @@ const Official = () => {
           </View>
           {user ? (
             <Pressable onPress={load} hitSlop={6} accessibilityRole="button" accessibilityLabel="Refresh"
-              style={[styles.iconBtn, surface(colors, dark)]}>
+              style={({ pressed }) => [styles.iconBtn, surface(colors, dark, pressed)]}>
               <RefreshCw size={15} color={colors.ink} />
             </Pressable>
           ) : null}
@@ -254,6 +276,14 @@ const Official = () => {
               </View>
             ) : (
               <View style={styles.actionRow}>
+                {Array.isArray(schedule?.groups) && schedule.groups.length > 0 ? (
+                  <Btn
+                    icon={SlidersHorizontal}
+                    label="Batches & electives"
+                    onPress={() => navigate(`/setups/${sid}?tab=official&changeGroups=1`)}
+                    style={wide ? styles.actionFlex : styles.fullRow}
+                  />
+                ) : null}
                 <Btn icon={RefreshCw} label="Sync now" color={colors.accent} loading={busy === 'sync'} onPress={sync} style={styles.actionFlex} />
                 <Btn label="Leave" onPress={() => setLeaving(true)} />
               </View>
@@ -280,12 +310,30 @@ const Official = () => {
             </Panel>
           ) : null}
 
+          {setup ? (
+            <SetupEndedPrompt
+              setup={setup}
+              onArchived={async () => {
+                await refreshUser?.();
+                await load();
+              }}
+              onDeleted={async () => {
+                await refreshUser?.();
+                await load();
+              }}
+            />
+          ) : null}
+
           {setup && joined ? (
             <>
-              <Inbox updates={updates} setupId={sid} run={run} busy={busy} />
+              <Inbox updates={updates} setupId={sid} run={run} busy={busy} wantedTab={searchParams.get('tab')} />
               <Panel>
                 <Pressable onPress={() => setHiddenOpen((v) => !v)} hitSlop={8} accessibilityState={{ expanded: hiddenOpen }} style={styles.row}>
-                  <Text style={[styles.head, styles.flex, ink]}>Hidden by you {optOuts.length}</Text>
+                  <Text style={[styles.head, ink]}>Hidden by you</Text>
+                  <View style={[styles.count, { backgroundColor: colors.inset }]}>
+                    <Text style={[styles.countText, ink]}>{optOuts.length}</Text>
+                  </View>
+                  <View style={styles.flex} />
                   {hiddenOpen ? <ChevronUp size={16} color={colors.muted} /> : <ChevronDown size={16} color={colors.muted} />}
                 </Pressable>
                 {hiddenOpen && !optOuts.length ? (
@@ -319,10 +367,13 @@ const Official = () => {
 };
 
 const styles = StyleSheet.create({
-  page: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 10 },
+  page: { width: '100%', maxWidth: 840, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  actionFlex: { flex: 1, minWidth: 130 },
+  actionFlex: { flexGrow: 1, flexBasis: 0, minWidth: 110 },
+  fullRow: { flexBasis: '100%' },
+  pageWide: { paddingHorizontal: 20, paddingVertical: 16, gap: 14 },
+  date: { marginLeft: 'auto' },
   optOutInfo: { minWidth: 160 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   flex: { flex: 1, minWidth: 0 },
@@ -336,9 +387,11 @@ const styles = StyleSheet.create({
   iconBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   item: { borderRadius: 16, padding: 12, gap: 8, overflow: 'hidden' },
   edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
-  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, padding: 4, borderRadius: 16 },
-  tab: { flex: 1, minWidth: 88, minHeight: 38, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  tabText: { fontSize: 13, fontWeight: '700' },
+  tabs: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 16 },
+  tab: { flexGrow: 1, flexShrink: 1, minHeight: 40, paddingHorizontal: 6, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  tabText: { flexShrink: 1, fontSize: 13, fontWeight: '700' },
+  count: { minWidth: 20, paddingHorizontal: 6, borderRadius: 999, alignItems: 'center' },
+  countText: { fontSize: 11, lineHeight: 17, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });
 
 export default Official;

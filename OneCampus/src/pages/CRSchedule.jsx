@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import {
-  Archive, ArrowLeft, BookOpen, CalendarClock, CalendarRange, History, ImagePlus, Lock,
-  Pencil, Rocket, Settings, Undo2,
+  Archive, ArrowLeft, BookOpen, CalendarClock, CalendarRange, ChevronDown, ChevronUp, History, ImagePlus, Lock,
+  Pencil, Rocket, Settings, Undo2, Users,
 } from 'lucide-react-native';
 import { officialSchedulesApi, scheduleRolesApi, errMsg, toDateInput } from '@/api/endpoints';
 import { useAuth } from '@/context/AuthContext';
 import { fromApiGroups, cleanGroups } from '@/lib/groups';
-import { Link, useParams } from '@/lib/router';
+import { Link, useParams, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { Alert, Badge, Field, PageSpinner, fmtDate } from '@/components/Ui';
 import { FormModal } from '@/components/FormKit';
@@ -15,14 +15,17 @@ import ActionDialog from '@/components/ActionDialog';
 import GroupsEditor from '@/components/GroupsEditor';
 import SemesterMeter from '@/components/SemesterMeter';
 import ImportFromImages from '@/components/ImportFromImages';
+import OfficialScheduleEndedPrompt from '@/components/OfficialScheduleEndedPrompt';
 import SubjectsPanel from './cr/SubjectsPanel';
 import OfficialRules from './cr/OfficialRules';
 import ItemsPanel from './cr/ItemsPanel';
+import StudentsPanel from './cr/StudentsPanel';
 import HistoryPanel from './cr/HistoryPanel';
 import { useThemeTokens } from '@/styles/darkTheme';
 
+const WIDE_BREAKPOINT = 600;
+
 /* ───── Liquid Glass ───── */
-const HAIR = StyleSheet.hairlineWidth;
 const rgba = (c, a, fb) => {
   if (!/^#[0-9a-f]{6}$/i.test(c || '')) return fb;
   const n = parseInt(c.slice(1), 16);
@@ -42,11 +45,13 @@ const tint = (c, pressed) => ({
 
 /* ───── constants ───── */
 const TABS = [
-  { key: 'subjects', label: 'Subjects', icon: BookOpen },
-  { key: 'rules', label: 'Weekly', icon: CalendarClock },
-  { key: 'items', label: 'Calendar', icon: CalendarRange },
-  { key: 'history', label: 'History', icon: History },
+  { key: 'subjects', label: 'Subjects', title: 'Subjects', icon: BookOpen, desc: 'Subjects shared across this official schedule.' },
+  { key: 'rules', label: 'Weekly', title: 'Weekly classes', icon: CalendarClock, desc: 'Weekly repeating classes and lab slots by batch or group.' },
+  { key: 'items', label: 'Calendar', title: 'Calendar', icon: CalendarRange, desc: 'One-off classes, cancellations, holidays, and exam notices.' },
+  { key: 'students', label: 'Students', title: 'Students', icon: Users, desc: 'Students synced with this schedule and their batch/group sync status.' },
+  { key: 'history', label: 'History', title: 'History', icon: History, desc: 'Recent schedule edits, publish actions, and rollbacks.' },
 ];
+const VALID_TABS = new Set(TABS.map((t) => t.key));
 const tone = { published: 'green', draft: 'amber', archived: 'neutral' };
 const statusText = { published: 'Live', draft: 'Draft', archived: 'Archived' };
 const LIFECYCLE = {
@@ -66,31 +71,75 @@ const LIFECYCLE = {
 };
 
 // `color` is only passed for status actions; neutral tiles have none.
-const MenuTile = ({ icon: Icon, label, onPress, color, tag }) => {
+const MenuTile = ({ icon: Icon, label, onPress, color, tag, wide }) => {
   const { colors, dark } = useThemeTokens();
   const c = color || (dark ? colors.ink : colors.accent);
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={tag ? `${label}, ${tag}` : label}
-      style={({ pressed }) => [st.tile, dark ? surface(colors, dark, pressed) : tint(c, pressed)]}>
+      style={({ pressed }) => [st.tile, wide && st.tileWide, dark ? surface(colors, dark, pressed) : tint(c, pressed)]}>
       <View style={[st.tileIcon, { backgroundColor: color ? rgba(color, 0.18, 'transparent') : dark ? 'rgba(255,255,255,0.08)' : rgba(c, 0.14, 'transparent') }]}>
         <Icon size={15} color={c} />
       </View>
-      <Text style={[st.tabText, st.flex, { color: colors.ink }]} numberOfLines={2}>{label}</Text>
+      <Text style={[st.tileText, st.flex, { color: colors.ink }]} numberOfLines={2}>{label}</Text>
       {tag ? <Text style={[st.tag, { color: colors.muted }]}>{tag}</Text> : null}
     </Pressable>
   );
 };
 
+// All tabs share the width: icon over label on phones, side by side on wider screens.
+const TabBar = ({ active, onSelect, studentCount, wide }) => {
+  const { colors, dark } = useThemeTokens();
+  return (
+    <View accessibilityRole="tablist" style={[st.tabs, surface(colors, dark)]}>
+      {TABS.map(({ key, label, icon: Icon }) => {
+        const on = active === key;
+        const fg = on ? (dark ? '#111113' : '#FFFFFF') : colors.body;
+        const count = key === 'students' ? studentCount : null;
+        return (
+          <Pressable
+            key={key}
+            onPress={() => onSelect(key)}
+            accessibilityRole="tab"
+            accessibilityLabel={count !== null ? `${label}, ${count} joined` : label}
+            accessibilityState={{ selected: on }}
+            style={({ pressed }) => [
+              st.tab,
+              wide && st.tabWide,
+              pressed && !on && { backgroundColor: colors.inset },
+              on && { backgroundColor: dark ? '#F4F4F5' : colors.accent },
+            ]}
+          >
+            <Icon size={18} color={fg} />
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[st.tabText, { color: fg }]}>{label}</Text>
+            {count !== null ? (
+              <View style={[st.tabCount, !wide && st.tabCountFloating, { backgroundColor: dark ? '#3F3F46' : colors.inset }]}>
+                <Text maxFontSizeMultiplier={1.2} style={[st.tabCountText, { color: colors.ink }]}>
+                  {count > 999 ? '999+' : count}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+};
+
 const CRSchedule = () => {
   const { scheduleId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const wantedTab = searchParams.get('tab');
   const { user } = useAuth();
   const { colors, dark } = useThemeTokens();
+  const { width } = useWindowDimensions();
+  const wide = width >= WIDE_BREAKPOINT;
 
   const [schedule, setSchedule] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState('subjects');
+  const [tab, setTab] = useState(VALID_TABS.has(wantedTab) ? wantedTab : 'subjects');
+  const [groupsOpen, setGroupsOpen] = useState(false);
   const [version, setVersion] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -132,12 +181,26 @@ const CRSchedule = () => {
   }, [scheduleId, user?.role]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (VALID_TABS.has(wantedTab)) setTab(wantedTab);
+  }, [wantedTab]);
   usePullToRefresh(async () => {
     await load();
     setImportKey((k) => k + 1);
   });
 
+  const selectTab = useCallback((nextTab) => {
+    setTab(nextTab);
+    setSearchParams((prev) => {
+      const p = new URLSearchParams(prev);
+      if (nextTab === 'subjects') p.delete('tab');
+      else p.set('tab', nextTab);
+      return p;
+    }, { replace: true });
+  }, [setSearchParams]);
+
   const changed = () => setVersion((v) => v + 1);
+  const toggleMenu = () => setMenuOpen((v) => !v);
   const openLife = (kind) => {
     setMenuOpen(false);
     setLifeError('');
@@ -209,7 +272,7 @@ const CRSchedule = () => {
   const muted = { color: colors.muted };
   const back = (
     <Link to="/cr-studio" style={StyleSheet.flatten([st.iconBtn, surface(colors, dark)])}>
-      <ArrowLeft size={16} color={colors.ink} />
+      <ArrowLeft size={18} color={colors.ink} />
     </Link>
   );
 
@@ -228,36 +291,84 @@ const CRSchedule = () => {
   const classOf = [schedule.branch, schedule.section && `Section ${schedule.section}`];
   const subline = [schedule.semesterLabel, schedule.academicYear, schedule.college].filter(Boolean).join(' · ');
   const groupList = Array.isArray(schedule.groups) ? schedule.groups : [];
+  const counts = schedule.counts || {};
+  const studentCount = Number.isFinite(counts.students) ? counts.students : (Number.isFinite(schedule.joinedCount) ? schedule.joinedCount : null);
   const panelProps = { scheduleId, readOnly: archived, onChanged: changed };
+  const activeTabObj = TABS.find((t) => t.key === tab) || TABS[0];
   const selected = dark
     ? { backgroundColor: 'rgba(255,255,255,0.16)', borderTopColor: 'rgba(255,255,255,0.32)' }
     : tint(colors.accent);
 
   return (
-    <View style={st.page}>
+    <View style={[st.page, wide && st.pageWide]}>
+      {!archived ? (
+        <OfficialScheduleEndedPrompt
+          schedule={schedule}
+          onArchive={() => openLife('archive')}
+          onEdit={openEdit}
+        />
+      ) : null}
+
       <View style={[st.card, surface(colors, dark)]}>
         <View style={st.row}>
           {back}
-          <Pressable onPress={() => setMenuOpen((v) => !v)} hitSlop={6} accessibilityRole="button"
-            accessibilityLabel="Schedule settings" accessibilityState={{ expanded: menuOpen }} style={[st.row, st.flex]}>
-            <View style={st.flex}>
-              <Text style={[st.title, ink]} numberOfLines={1}>{classOf.filter(Boolean).join(' ') || 'Schedule'}</Text>
-              <Text style={[st.meta, muted]} numberOfLines={1}>{subline}</Text>
-            </View>
-            <Badge tone={tone[schedule.status] || 'neutral'}>{statusText[schedule.status] || schedule.status}</Badge>
-            <View style={[st.iconBtn, surface(colors, dark), menuOpen && selected]}>
-              <Settings size={16} color={menuOpen && !dark ? colors.accent : colors.ink} />
-            </View>
+          <Pressable onPress={toggleMenu} accessible={false} style={st.flex}>
+            <Text style={[st.title, ink]} numberOfLines={1}>{classOf.filter(Boolean).join(' · ') || 'Schedule'}</Text>
+            {subline ? <Text style={[st.meta, muted]} numberOfLines={1}>{subline}</Text> : null}
+          </Pressable>
+          <Pressable
+            onPress={toggleMenu}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Schedule settings"
+            accessibilityState={{ expanded: menuOpen }}
+            style={[st.iconBtn, surface(colors, dark), menuOpen && selected]}
+          >
+            <Settings size={18} color={menuOpen && !dark ? colors.accent : colors.ink} />
           </Pressable>
         </View>
 
+        <View style={st.chips}>
+          <Badge tone={tone[schedule.status] || 'neutral'}>{statusText[schedule.status] || schedule.status}</Badge>
+          {studentCount !== null ? (
+            <Pressable
+              onPress={() => selectTab('students')}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel={`${studentCount} joined students`}
+              style={({ pressed }) => [
+                st.joinedPill,
+                surface(colors, dark, pressed),
+              ]}
+            >
+              <Users size={11} color={colors.accentInk} />
+              <Text style={[st.joinedPillText, { color: colors.accentInk }]}>
+                {studentCount} joined
+              </Text>
+            </Pressable>
+          ) : null}
+          {groupList.length ? (
+            <Pressable
+              onPress={() => setGroupsOpen((v) => !v)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: groupsOpen }}
+              style={st.groupsToggle}
+            >
+              <Text style={[st.small, muted]}>Groups ({groupList.length})</Text>
+              {groupsOpen ? <ChevronUp size={14} color={colors.muted} /> : <ChevronDown size={14} color={colors.muted} />}
+            </Pressable>
+          ) : null}
+        </View>
+
+        {groupsOpen && groupList.length ? (
+          <View style={st.chips}>
+            {groupList.map((g, i) => <Badge key={g.key || i} tone="neutral">{g.label || g.key}</Badge>)}
+          </View>
+        ) : null}
+
         {menuOpen ? (
           <>
-            {groupList.length ? (
-              <View style={st.groups}>
-                {groupList.map((g, i) => <Badge key={g.key || i} tone="neutral">{g.label || g.key}</Badge>)}
-              </View>
-            ) : null}
             <SemesterMeter start={schedule.semesterStart} end={schedule.semesterEnd} />
             <View style={st.row}>
               <Text style={[st.small, st.flex, muted]} numberOfLines={1}>
@@ -269,15 +380,15 @@ const CRSchedule = () => {
             </View>
             {!archived ? (
               <View style={st.grid}>
-                <MenuTile icon={Pencil} label="Edit details" onPress={openEdit} />
-                <MenuTile icon={ImagePlus} label="Import from images" tag="Beta"
+                <MenuTile wide={wide} icon={Pencil} label="Edit details" onPress={openEdit} />
+                <MenuTile wide={wide} icon={ImagePlus} label="Import from images" tag="Beta"
                   onPress={() => { setMenuOpen(false); setImportOpen(true); }} />
                 {published ? (
-                  <MenuTile icon={Undo2} label="Move to draft" color={colors.warnSolid} onPress={() => openLife('unpublish')} />
+                  <MenuTile wide={wide} icon={Undo2} label="Move to draft" color={colors.warnSolid} onPress={() => openLife('unpublish')} />
                 ) : (
-                  <MenuTile icon={Rocket} label="Publish" color={colors.okSolid} onPress={() => openLife('publish')} />
+                  <MenuTile wide={wide} icon={Rocket} label="Publish" color={colors.okSolid} onPress={() => openLife('publish')} />
                 )}
-                <MenuTile icon={Archive} label="Archive" color={colors.badSolid} onPress={() => openLife('archive')} />
+                <MenuTile wide={wide} icon={Archive} label="Archive" color={colors.badSolid} onPress={() => openLife('archive')} />
               </View>
             ) : null}
           </>
@@ -287,40 +398,42 @@ const CRSchedule = () => {
 
       {error ? <Alert type="error">{error}</Alert> : null}
 
-      <View style={[st.tabs, surface(colors, dark)]}>
-        {TABS.map(({ key, label, icon: Icon }) => {
-          const on = tab === key;
-          const fg = on ? (dark ? '#111113' : '#FFFFFF') : colors.body;
-          return (
-            <Pressable key={key} onPress={() => setTab(key)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-              style={[st.tab, on && { backgroundColor: dark ? '#F4F4F5' : colors.accent }]}>
-              <Icon size={13} color={fg} />
-              <Text numberOfLines={1} style={[st.tabText, { color: fg }]}>{label}</Text>
-            </Pressable>
-          );
-        })}
+      <TabBar active={tab} onSelect={selectTab} studentCount={studentCount} wide={wide} />
+
+      <View style={st.section}>
+        <Text accessibilityRole="header" style={[st.sectionTitle, ink]}>{activeTabObj.title}</Text>
+        <Text style={[st.meta, muted]}>{activeTabObj.desc}</Text>
       </View>
 
       <View>
         {tab === 'subjects' && <SubjectsPanel key={importKey} {...panelProps} />}
         {tab === 'rules' && <OfficialRules key={importKey} schedule={schedule} {...panelProps} />}
         {tab === 'items' && <ItemsPanel key={importKey} schedule={schedule} {...panelProps} />}
+        {tab === 'students' && (
+          <StudentsPanel
+            scheduleId={scheduleId}
+            scheduleGroups={groupList}
+            onCountLoaded={(c) =>
+              setSchedule((prev) => (prev ? { ...prev, counts: { ...(prev.counts || {}), students: c } } : prev))
+            }
+          />
+        )}
         {tab === 'history' && <HistoryPanel isAdmin={isAdmin} version={version} {...panelProps} />}
       </View>
 
       <ImportFromImages open={importOpen} onClose={() => setImportOpen(false)} schedule={schedule} scheduleId={scheduleId}
         onDone={() => { setImportKey((k) => k + 1); changed(); }} />
 
-      <FormModal open={editOpen} onClose={() => setEditOpen(false)} title="Edit schedule details" onSubmit={saveEdit}
+      <FormModal open={editOpen} onClose={() => setEditOpen(false)} title="Edit semester dates & groups" onSubmit={saveEdit}
         submitLabel="Save changes" saving={saving} dirty={editOpen && JSON.stringify({ f: form, g: groups }) !== initial} error={formError}>
         <View style={[st.lock, surface(colors, dark)]}>
           <Lock size={14} color={colors.muted} />
           <View style={st.flex}>
-            <Text style={[st.tabText, ink]}>
+            <Text style={[st.tileText, ink]}>
               {[schedule.academicYear, schedule.semesterLabel, ...classOf].filter(Boolean).join(' · ') || '-'}
             </Text>
             <Text style={[st.meta, muted]}>
-              Class details decide who can see this schedule, so they can't be changed. If they are wrong, archive this schedule and create a new one.
+              Extending the semester end date keeps this schedule live for all joined students. Setups follow this end date unless a student extends theirs manually.
             </Text>
           </View>
         </View>
@@ -345,22 +458,34 @@ const CRSchedule = () => {
 };
 
 const st = StyleSheet.create({
-  page: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  page: { width: '100%', maxWidth: 900, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 10 },
+  pageWide: { paddingHorizontal: 20, gap: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   flex: { flex: 1, minWidth: 0 },
-  card: { padding: 14, gap: 8, borderRadius: 22 },
-  title: { fontSize: 17, fontWeight: '800', letterSpacing: -0.4 },
-  meta: { fontSize: 11.5, lineHeight: 16 },
-  small: { fontSize: 10.5, fontWeight: '600' },
-  iconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 7 },
-  tile: { width: '49%', minHeight: 46, borderRadius: 14, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  card: { padding: 12, gap: 10, borderRadius: 20 },
+  title: { fontSize: 18, fontWeight: '800', letterSpacing: -0.4 },
+  meta: { fontSize: 12, lineHeight: 17 },
+  small: { fontSize: 12, fontWeight: '600' },
+  iconBtn: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  groupsToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 2 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8 },
+  tile: { width: '49%', minHeight: 48, borderRadius: 14, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  tileWide: { width: '24.2%' },
   tileIcon: { width: 28, height: 28, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  tileText: { fontSize: 12.5, fontWeight: '700' },
   tag: { fontSize: 10.5, fontWeight: '800' },
-  groups: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
-  tabs: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 14 },
-  tab: { flex: 1, height: 36, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
-  tabText: { fontSize: 12, fontWeight: '700' },
+  joinedPill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4, minHeight: 26 },
+  joinedPillText: { fontSize: 11, fontWeight: '700' },
+  tabs: { flexDirection: 'row', borderRadius: 18, padding: 4, gap: 2 },
+  tab: { flex: 1, minWidth: 0, minHeight: 56, borderRadius: 14, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  tabWide: { flexDirection: 'row', minHeight: 44, gap: 7 },
+  tabText: { fontSize: 11.5, fontWeight: '700' },
+  tabCount: { borderRadius: 999, paddingHorizontal: 5, minWidth: 18, alignItems: 'center' },
+  tabCountFloating: { position: 'absolute', top: 3, right: 2 },
+  tabCountText: { fontSize: 10, lineHeight: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  section: { paddingHorizontal: 4 },
+  sectionTitle: { fontSize: 15, fontWeight: '800' },
   lock: { flexDirection: 'row', gap: 9, borderRadius: 16, padding: 11 },
 });
 

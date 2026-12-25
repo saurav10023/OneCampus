@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { ArrowRight, Check, CheckCircle2, ChevronDown, ChevronUp, GraduationCap, Link2, RefreshCw, SlidersHorizontal, Unlink } from 'lucide-react-native';
+import { ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, GraduationCap, Link2, Pencil, RefreshCw, RotateCcw, SlidersHorizontal, Unlink } from 'lucide-react-native';
 import { officialApi, extraApi, errMsg } from '@/api/endpoints';
 import { partitionScheduleGroups, toggleGroupSelection } from '@/lib/groups';
-import { Alert, Checkbox, EmptyState, Field, Modal, PageSpinner, Summary, Warnings } from './Ui';
+import { Alert, Badge, Checkbox, EmptyState, Field, Modal, PageSpinner, Summary, Warnings, fmtDate } from './Ui';
 import { GroupLabel } from './FormKit';
 import { Btn, rgba, surface, tint } from './LiquidKit';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -28,10 +28,7 @@ const rangeText = (a, b) => (a && b ? `${fmt(a)} to ${fmt(b)}` : a ? `From ${fmt
 
 const Chip = ({ label, primary, detail, exclusive, selected, disabled, halfWidth, onPress }) => {
   const { colors, dark } = useThemeTokens();
-  const solid = dark ? SOLID : colors.accent;
-  const fg = !selected ? colors.ink : dark ? ON_SOLID : '#FFFFFF';
-  const subFg = !selected ? colors.muted : dark ? 'rgba(17,17,19,0.72)' : 'rgba(255,255,255,0.82)';
-  const checkColor = dark ? ON_SOLID : '#FFFFFF';
+  const mark = dark ? SOLID : colors.accent;
   const titleText = primary || label;
 
   return (
@@ -45,22 +42,22 @@ const Chip = ({ label, primary, detail, exclusive, selected, disabled, halfWidth
         styles.chip,
         halfWidth && styles.chipHalf,
         surface(colors, dark, pressed),
-        selected && { backgroundColor: solid, borderColor: solid, borderTopColor: solid },
+        selected && { backgroundColor: rgba(mark, 0.12, colors.brandBg), borderColor: mark, borderTopColor: mark },
         disabled && styles.off,
       ]}
     >
-      <View style={styles.chipBody}>
-        <Text style={[styles.chipTitle, { color: fg }]}>{titleText}</Text>
-        {detail ? <Text style={[styles.chipSub, { color: subFg }]}>{detail}</Text> : null}
-      </View>
       <View
         style={[
           styles.indicator,
-          { borderRadius: exclusive ? 999 : 6, borderColor: selected ? (dark ? 'rgba(17,17,19,0.35)' : 'rgba(255,255,255,0.55)') : colors.muted },
-          selected && { backgroundColor: dark ? 'rgba(17,17,19,0.14)' : 'rgba(255,255,255,0.2)' },
+          { borderRadius: exclusive ? 999 : 7, borderColor: selected ? mark : colors.muted },
+          selected && { backgroundColor: mark },
         ]}
       >
-        {selected ? <Check size={11} color={selected && dark ? ON_SOLID : checkColor} /> : null}
+        {selected ? <Check size={13} color={dark ? ON_SOLID : '#FFFFFF'} /> : null}
+      </View>
+      <View style={styles.chipBody}>
+        <Text style={[styles.chipTitle, { color: colors.ink }]}>{titleText}</Text>
+        {detail ? <Text style={[styles.chipSub, { color: colors.muted }]}>{detail}</Text> : null}
       </View>
     </Pressable>
   );
@@ -170,14 +167,7 @@ const GroupSectionsPicker = ({ availableGroups, selectedKeys, disabled, wideGrou
         const chosenCount = sec.items.filter((it) => selectedKeys.includes(it.key)).length;
         const useTwoCols = wideGroups && sec.items.length > 1;
         return (
-          <View
-            key={sec.id}
-            style={[
-              styles.groupSection,
-              tint(colors, dark),
-              { borderColor: dark ? LINE : colors.line },
-            ]}
-          >
+          <View key={sec.id} style={styles.groupSection}>
             <View style={styles.sectionHead}>
               <View style={styles.flex}>
                 <Text style={[styles.sectionTitle, ink]}>{sec.title}</Text>
@@ -290,7 +280,7 @@ const MatchSubjectsPanel = ({ setupId, subjects, readOnly, onDone }) => {
   const anySaved = Object.values(drafts).some((d) => Boolean(d.saved));
 
   return (
-    <View style={[styles.groupSection, tint(colors, dark), { borderColor: dark ? LINE : colors.line }]}>
+    <View style={styles.groupSection}>
       <Text style={[styles.title, { color: colors.ink }]}>Match attendance till now (optional)</Text>
       <Text style={[styles.meta, { color: colors.muted }]}>
         Enter how many classes were held so far and how many you attended for each updated subject to keep your percentage accurate.
@@ -354,7 +344,7 @@ const MatchSubjectsPanel = ({ setupId, subjects, readOnly, onDone }) => {
   );
 };
 
-const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => {
+const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false, autoOpenChangeGroups = false, onAutoOpenHandled }) => {
   const { colors, dark } = useThemeTokens();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -373,6 +363,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
   const [changePreview, setChangePreview] = useState(null);
   const [changeConfirmed, setChangeConfirmed] = useState(false);
   const [changeResult, setChangeResult] = useState(null);
+  const didAutoOpenRef = useRef(false);
   const { width } = useWindowDimensions();
   const wideGroups = width >= 560;
 
@@ -395,6 +386,24 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
       (status.officialStatus === 'joined' || status.linked || status.joined || status.isLinked ||
         status.officialScheduleId || status.scheduleId || status.schedule)
   );
+
+  useEffect(() => {
+    if (!autoOpenChangeGroups) {
+      didAutoOpenRef.current = false;
+      return;
+    }
+    const avail = status?.schedule?.groups;
+    if (didAutoOpenRef.current || loading || readOnly || !linked || !Array.isArray(avail) || !avail.length) {
+      return;
+    }
+    didAutoOpenRef.current = true;
+    setChangeGroups(Array.isArray(status?.groups) ? [...status.groups] : []);
+    setChangePreview(null);
+    setChangeConfirmed(false);
+    setChangeResult(null);
+    setChangeOpen(true);
+    onAutoOpenHandled?.();
+  }, [autoOpenChangeGroups, loading, readOnly, linked, status, onAutoOpenHandled]);
   const p = preview?.preview ?? preview;
   const dateChange = p?.dateChange ?? null;
   const joinedSetup = result?.setup;
@@ -581,18 +590,54 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
       {readOnly && <Alert type="info">You are in view-only mode, so joining or leaving a schedule is turned off.</Alert>}
 
       {(result || linked) && (() => {
-        const availableScheduleGroups = status?.schedule?.groups || [];
+        const sched = status?.schedule || {};
+        const availableScheduleGroups = sched.groups || [];
         const currentGroupKeys = Array.isArray(status?.groups) ? status.groups : [];
-        const activeItems = partitionScheduleGroups(availableScheduleGroups)
-          .flatMap((sec) => sec.items.filter((it) => currentGroupKeys.includes(it.key)));
+        const partitioned = partitionScheduleGroups(availableScheduleGroups);
+        const flatItems = partitioned.flatMap((sec) => sec.items.map((it) => ({ ...it, sectionTitle: sec.title })));
+        const itemByKey = new Map(flatItems.map((it) => [it.key, it]));
+        const activeItems = flatItems.filter((it) => currentGroupKeys.includes(it.key));
         const hasGroupDiff = !sameSelection(changeGroups, currentGroupKeys);
+        const addedItems = changeGroups
+          .filter((k) => !currentGroupKeys.includes(k))
+          .map((k) => itemByKey.get(k)?.primary || k);
+        const removedItems = currentGroupKeys
+          .filter((k) => !changeGroups.includes(k))
+          .map((k) => itemByKey.get(k)?.primary || k);
         const cp = changePreview?.preview ?? changePreview;
+        const lastRev = status?.lastSyncedContentRevision ?? 0;
+        const latestRev = status?.latestRevision ?? sched.contentRevision ?? null;
+        const inSync = latestRev == null || lastRev >= latestRev;
+        const isLive = status?.officialStatus === 'joined';
 
         return (
           <View style={[styles.card, styles.pad, surface(colors, dark)]}>
-            <Head icon={result ? CheckCircle2 : Link2} color={colors.okSolid}
-              title={result ? 'You joined the official schedule' : 'You are on an official schedule'}
-              text={result ? 'Its subjects and classes were added to your setup.' : 'Changes from your CR appear in your setup automatically.'} />
+            <Head
+              icon={result ? CheckCircle2 : Link2}
+              color={colors.okSolid}
+              title={
+                result
+                  ? 'You joined the official schedule'
+                  : sched.branch || sched.semesterLabel
+                    ? [classOf(sched), termOf(sched)].filter(Boolean).join(' · ')
+                    : 'Official schedule'
+              }
+              text={
+                result
+                  ? 'Its subjects and classes were added to your setup.'
+                  : `${sched.college ? `${sched.college} · ` : ''}Changes made by your CR appear in your setup automatically.`
+              }
+            />
+            {linked && !result ? (
+              <View style={styles.wrap}>
+                <Badge tone={isLive ? 'green' : 'amber'}>{isLive ? 'Connected' : 'Paused'}</Badge>
+                {latestRev != null ? (
+                  <Badge tone={inSync ? 'green' : 'amber'}>
+                    {inSync ? 'Synced' : `Rev ${lastRev}/${latestRev}`}
+                  </Badge>
+                ) : null}
+              </View>
+            ) : null}
             {joinedSetup?.startDate && joinedSetup?.endDate && (
               <View style={[styles.box, surface(colors, dark)]}>
                 <Text style={[styles.title, ink]}>{joinedSummary?.datesChanged ? 'Semester dates updated' : 'Semester dates'}</Text>
@@ -605,16 +650,36 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
               </View>
             )}
             {result ? <Warnings data={result} /> : null}
-            <Summary data={result || status} />
+            {result ? <Summary data={result} /> : null}
+
+            {linked && !readOnly && !changeOpen && !changeResult && availableScheduleGroups.length > 0 && (
+              <Pressable
+                onPress={openChangeGroups}
+                disabled={Boolean(busy)}
+                accessibilityRole="button"
+                accessibilityLabel="Change groups"
+                accessibilityState={{ disabled: Boolean(busy) }}
+                style={({ pressed }) => [styles.groupsCta, { backgroundColor: colors.accent }, pressed && styles.pressed, busy && styles.off]}
+              >
+                <View style={styles.ctaIcon}>
+                  <SlidersHorizontal size={20} color="#FFFFFF" />
+                </View>
+                <View style={styles.flex}>
+                  <Text style={styles.ctaTitle}>Change groups</Text>
+                  <Text style={styles.ctaSub}>Batches &amp; electives</Text>
+                </View>
+                <ChevronRight size={20} color="#FFFFFF" />
+              </Pressable>
+            )}
 
             {linked && availableScheduleGroups.length > 0 && !changeOpen && !changeResult && (
-              <View style={[styles.box, tint(colors, dark), { gap: 6 }]}>
+              <View style={[styles.box, styles.selectedBox, surface(colors, dark)]}>
                 <Text style={[styles.sectionTitle, ink]}>Selected batches &amp; electives</Text>
                 {activeItems.length > 0 ? (
                   <View style={styles.activeTagWrap}>
                     {activeItems.map((it) => (
                       <View key={it.key} style={[styles.activeTag, surface(colors, dark)]}>
-                        <Text style={[styles.sectionHint, ink, { fontWeight: '700' }]}>
+                        <Text style={[styles.sectionHint, styles.shrink, ink, { fontWeight: '700' }]}>
                           {it.primary}{it.detail ? ` · ${it.detail}` : ''}
                         </Text>
                       </View>
@@ -623,6 +688,18 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
                 ) : (
                   <Text style={[styles.sectionHint, muted]}>No lab batch or elective selected yet.</Text>
                 )}
+                {!readOnly ? (
+                  <Pressable
+                    onPress={openChangeGroups}
+                    disabled={Boolean(busy)}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: Boolean(busy) }}
+                    style={({ pressed }) => [styles.editButton, surface(colors, dark, pressed), busy && styles.off]}
+                  >
+                    <Pencil size={14} color={colors.accentSoft} />
+                    <Text style={[styles.sectionTitle, { color: colors.accentSoft }]}>Edit selection</Text>
+                  </Pressable>
+                ) : null}
               </View>
             )}
 
@@ -638,27 +715,57 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
                   subtitle="Dropped classes and their recorded attendance will be removed; new classes will be added."
                 />
 
+                <View>
+                  {!hasGroupDiff ? (
+                    <Text style={[styles.sectionHint, styles.center, muted]}>
+                      Tap a different batch or elective above to preview changes.
+                    </Text>
+                  ) : (
+                    <View style={styles.changes}>
+                      <View style={[styles.wrap, { gap: 6 }]}>
+                        {addedItems.map((name) => (
+                          <Badge key={`add-${name}`} tone="green">{`+ ${name}`}</Badge>
+                        ))}
+                        {removedItems.map((name) => (
+                          <Badge key={`rem-${name}`} tone="amber">{`− ${name}`}</Badge>
+                        ))}
+                      </View>
+                      <Btn
+                        icon={RotateCcw}
+                        label="Reset"
+                        style={styles.selfStart}
+                        disabled={Boolean(busy)}
+                        onPress={() => {
+                          setChangeGroups([...currentGroupKeys]);
+                          setChangePreview(null);
+                          setChangeConfirmed(false);
+                        }}
+                      />
+                    </View>
+                  )}
+                </View>
+
                 {cp && (
                   <View style={[styles.box, surface(colors, dark), { gap: 8 }]}>
                     <Text style={[styles.sectionTitle, ink]}>Preview of changes</Text>
                     <View style={styles.diffGrid}>
-                      <View style={[styles.diffCard, tint(colors, dark)]}>
+                      <View style={[styles.diffCard, wideGroups && styles.diffCardWide, surface(colors, dark)]}>
                         <Text style={[styles.sectionHint, muted]}>Classes added</Text>
                         <Text style={[styles.sectionTitle, ink]}>
                           +{cp.classes?.added ?? 0} ({cp.classes?.newClassesToCreate ?? 0} sessions)
                         </Text>
                       </View>
-                      <View style={[styles.diffCard, tint(colors, dark)]}>
+                      <View style={[styles.diffCard, wideGroups && styles.diffCardWide, surface(colors, dark)]}>
                         <Text style={[styles.sectionHint, muted]}>Classes removed</Text>
                         <Text style={[styles.sectionTitle, ink]}>
                           -{cp.classes?.removedRules ?? 0} ({cp.classes?.removedClasses ?? 0} sessions)
                         </Text>
                       </View>
-                      <View style={[styles.diffCard, tint(colors, dark)]}>
+                      <View style={[styles.diffCard, wideGroups && styles.diffCardWide, surface(colors, dark)]}>
                         <Text style={[styles.sectionHint, muted]}>Subjects added</Text>
                         <Text style={[styles.sectionTitle, ink]}>+{cp.subjects?.added?.length ?? 0}</Text>
                       </View>
-                      <View style={[styles.diffCard, tint(colors, dark)]}>
+                      <View style={[styles.diffCard, wideGroups && styles.diffCardWide, surface(colors, dark)]}>
                         <Text style={[styles.sectionHint, muted]}>Subjects removed</Text>
                         <Text style={[styles.sectionTitle, ink]}>-{cp.subjects?.removed?.length ?? 0}</Text>
                       </View>
@@ -690,7 +797,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
                       loading={busy === 'change-preview'}
                       disabled={readOnly || !hasGroupDiff || Boolean(busy)}
                       onPress={doPreviewChange}
-                      style={styles.actionFlex}
+                      style={styles.actionMain}
                     />
                   ) : (
                     <Btn
@@ -699,7 +806,7 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
                       loading={busy === 'change-apply'}
                       disabled={readOnly || !changeConfirmed || Boolean(busy)}
                       onPress={doApplyChange}
-                      style={styles.actionFlex}
+                      style={styles.actionMain}
                     />
                   )}
                 </View>
@@ -728,12 +835,31 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
               </View>
             )}
 
+            {linked && !result && !changeOpen && !changeResult ? (
+              <View style={styles.diffGrid}>
+                <View style={[styles.diffCard, surface(colors, dark)]}>
+                  <Text style={[styles.sectionHint, muted]}>Joined on</Text>
+                  <Text numberOfLines={2} style={[styles.sectionTitle, ink]}>
+                    {status?.joinedAt ? fmtDate(status.joinedAt) : 'Connected'}
+                  </Text>
+                </View>
+                <View style={[styles.diffCard, surface(colors, dark)]}>
+                  <Text style={[styles.sectionHint, muted]}>Schedule sync</Text>
+                  <Text numberOfLines={2} style={[styles.sectionTitle, ink]}>
+                    {latestRev != null ? `Revision ${lastRev} of ${latestRev}` : `Revision ${lastRev}`}
+                  </Text>
+                </View>
+                <View style={[styles.diffCard, surface(colors, dark), { width: '100%' }]}>
+                  <Text style={[styles.sectionHint, muted]}>Official semester dates</Text>
+                  <Text numberOfLines={2} style={[styles.sectionTitle, ink]}>
+                    {rangeText(sched.semesterStart, sched.semesterEnd) || 'Uses your setup dates'}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
             {result && onJoined && <Primary label="Continue" onPress={() => onJoined(result)} />}
             {linked && !readOnly && !changeOpen && !changeResult && (
               <View style={styles.actionRow}>
-                {availableScheduleGroups.length > 0 && (
-                  <Btn icon={SlidersHorizontal} label="Change groups" onPress={openChangeGroups} disabled={Boolean(busy)} style={styles.actionFlex} />
-                )}
                 <Btn icon={Unlink} label="Leave schedule" onPress={() => setLeaveOpen(true)} disabled={Boolean(busy)} style={styles.actionFlex} />
               </View>
             )}
@@ -791,41 +917,53 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false }) => 
 };
 
 const styles = StyleSheet.create({
-  root: { gap: 10 },
+  root: { width: '100%', maxWidth: 720, alignSelf: 'center', gap: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   actionFlex: { flex: 1, minWidth: 110 },
+  groupsCta: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16 },
+  ctaIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.18)' },
+  ctaTitle: { fontSize: 16, fontWeight: '800', color: '#FFFFFF' },
+  ctaSub: { fontSize: 12.5, lineHeight: 18, color: 'rgba(255,255,255,0.85)' },
+  pressed: { opacity: 0.85 },
+  editButton: { minHeight: 44, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  shrink: { flexShrink: 1 },
+  changes: { gap: 8 },
+  selfStart: { alignSelf: 'flex-start' },
+  selectedBox: { gap: 10 },
+  actionMain: { flexGrow: 2, flexBasis: 0, minWidth: 130 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   flex: { flex: 1, minWidth: 0 },
   card: { borderRadius: 20, overflow: 'hidden' },
-  pad: { padding: 14, gap: 10 },
-  box: { borderRadius: 16, padding: 11, gap: 4 },
-  icon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 14, fontWeight: '700', lineHeight: 19 },
-  meta: { fontSize: 12.5, lineHeight: 18 },
+  pad: { padding: 14, gap: 12 },
+  box: { borderRadius: 16, padding: 12, gap: 6 },
+  icon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 15, fontWeight: '700', lineHeight: 20 },
+  meta: { fontSize: 13, lineHeight: 19 },
   center: { textAlign: 'center' },
   strike: { textDecorationLine: 'line-through' },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   details: { borderTopWidth: StyleSheet.hairlineWidth, padding: 14, gap: 10 },
-  groupSections: { gap: 10 },
+  groupSections: { gap: 18 },
   sectionHeaderTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
   countPill: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
-  groupSection: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, padding: 11, gap: 8 },
+  groupSection: { gap: 10 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  sectionTitle: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
-  sectionHint: { fontSize: 11.5, lineHeight: 16 },
+  sectionTitle: { fontSize: 14, fontWeight: '700', lineHeight: 19 },
+  sectionHint: { fontSize: 12, lineHeight: 17 },
   sectionBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, borderWidth: 1 },
   badgeText: { fontSize: 11, fontWeight: '700' },
-  chip: { width: '100%', minHeight: 46, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  chip: { width: '100%', maxWidth: '100%', minHeight: 52, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
   chipHalf: { width: '48.8%', flexGrow: 1 },
   chipBody: { flex: 1, minWidth: 0 },
   chipTitle: { fontSize: 13.5, fontWeight: '700', lineHeight: 18 },
   chipSub: { fontSize: 11.5, lineHeight: 16, marginTop: 1 },
-  indicator: { width: 18, height: 18, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  indicator: { width: 22, height: 22, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   activeTagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  activeTag: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  activeTag: { maxWidth: '100%', flexShrink: 1, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12 },
   diffGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  diffCard: { width: '48%', flexGrow: 1, minWidth: 120, borderRadius: 12, padding: 9, gap: 2 },
+  diffCard: { width: '48%', flexGrow: 1, minWidth: 120, borderRadius: 14, padding: 10, gap: 2 },
+  diffCardWide: { width: '23%' },
   matchInputs: { flexDirection: 'row', gap: 8 },
   primary: { minHeight: 48, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   off: { opacity: 0.45 },

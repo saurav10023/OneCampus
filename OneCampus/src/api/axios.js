@@ -100,11 +100,11 @@ const storage = {
 };
 
 const setSession = ({ user, accessToken } = {}) => {
+  if (accessToken) storage.set('accessToken', accessToken);
   if (user) {
     setCacheScope(user?._id || user?.id);
     storage.set('user', JSON.stringify(user));
   }
-  if (accessToken) storage.set('accessToken', accessToken);
 };
 
 const clearSession = () => {
@@ -323,6 +323,8 @@ export const removeSavedAccount = async (identifier) => {
   return next;
 };
 
-export { getStoredUser, clearSession };
+const hasStoredToken = () => Boolean(storage.get('accessToken'));
+
+export { getStoredUser, clearSession, hasStoredToken };
 
 export default API;

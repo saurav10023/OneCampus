@@ -4,6 +4,7 @@ import {
   Archive, ArchiveRestore, BookOpen, Check, ChevronDown, ChevronUp, ListPlus, Pencil, Plus, Search, Trash2, X,
 } from 'lucide-react-native';
 import { subjectsApi, errMsg } from '@/api/endpoints';
+import { useSearchParams } from '@/lib/router';
 import { getTonePalette } from '@/lib/attendance';
 import { Alert, Button, Field, Modal, Warnings } from '@/components/Ui';
 import { FadeIn, Flash, SkeletonCards, useFlash } from '@/components/Ux';
@@ -188,11 +189,20 @@ const SubjectCard = ({ subject: s, open, busy, readOnly, palette, onToggle, onEd
 /* ---------- tab ---------- */
 
 const SubjectsTab = ({ setupId, readOnly }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { colors, dark } = useThemeTokens();
   const palette = useMemo(() => getTonePalette(colors), [colors]);
 
   const [subjects, setSubjects] = useState([]);
-  const [view, setView] = useState('active');
+  const [view, setView] = useState(() => {
+    const v = searchParams.get('view');
+    return VIEWS.some((x) => x.key === v) ? v : 'active';
+  });
+
+  useEffect(() => {
+    const v = searchParams.get('view');
+    if (v && VIEWS.some((x) => x.key === v)) setView(v);
+  }, [searchParams]);
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState(null);
   const [busyId, setBusyId] = useState(null);
@@ -231,6 +241,23 @@ const SubjectsTab = ({ setupId, readOnly }) => {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (loading || readOnly) return;
+    const action = searchParams.get('action');
+    if (action === 'add') {
+      setEditing('new');
+      setForm(blank);
+      setFormError('');
+    } else if (action === 'bulk') {
+      setBulkOpen(true);
+    } else {
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('action');
+    setSearchParams(next, { replace: true });
+  }, [loading, readOnly, searchParams, setSearchParams]);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();

@@ -1,19 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AppState } from 'react-native';
 import { errMsg, occurrencesApi } from '@/api/endpoints';
-import { dedupeInflight, getCached, setCached } from '@/lib/appCache';
+import { dedupeInflight, getFreshCached, setCached } from '@/lib/appCache';
+import { todayInZone } from '@/lib/dates';
 
 const DAY = 86400000;
 const REMAINING_TTL_MS = 60000;
 const iso = (d) => d.toISOString().slice(0, 10);
-
-const todayIn = (tz) => {
-  try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'Asia/Kolkata' }).format(new Date());
-  } catch {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  }
-};
 
 const listOf = (res) => {
   if (Array.isArray(res)) return res;
@@ -47,15 +40,15 @@ export const deriveRemainingFromSubjects = (subjects) => {
   return hasUpcoming ? { bySubject, total } : null;
 };
 
-const cacheKeyFor = (setup) => {
+const cacheKeyFor = (setup, today) => {
   if (!setup?._id || !setup?.startDate || !setup?.endDate) return null;
   const startDateObj = new Date(setup.startDate);
   const endDateObj = new Date(setup.endDate);
   if (Number.isNaN(startDateObj.getTime()) || Number.isNaN(endDateObj.getTime())) return null;
-  const today = todayIn(setup.timezone);
+  const curToday = today || todayInZone(setup.timezone);
   const start = iso(startDateObj);
   const end = iso(endDateObj);
-  const from = today > start ? today : start;
+  const from = curToday > start ? curToday : start;
   return { key: `setup:${setup._id}:remaining:${from}:${end}`, from, end };
 };
 
@@ -65,29 +58,51 @@ export const useRemainingClasses = (setup, { subjects = null, enabled = true } =
   const endDate = setup?.endDate;
   const timezone = setup?.timezone;
 
+  const [today, setToday] = useState(() => todayInZone(timezone));
+
+  useEffect(() => {
+    const syncToday = () => {
+      const next = todayInZone(timezone);
+      setToday((prev) => (prev === next ? prev : next));
+    };
+    syncToday();
+    const timer = setInterval(syncToday, 60000);
+    if (typeof timer.unref === 'function') timer.unref();
+    const sub = AppState?.addEventListener?.('change', (state) => {
+      if (state === 'active') syncToday();
+    });
+    return () => {
+      clearInterval(timer);
+      sub?.remove?.();
+    };
+  }, [timezone]);
+
   const derived = useMemo(() => deriveRemainingFromSubjects(subjects), [subjects]);
 
+  const info = useMemo(
+    () => cacheKeyFor({ _id: setupId, startDate, endDate, timezone }, today),
+    [setupId, startDate, endDate, timezone, today]
+  );
+
+  const freshCached = useMemo(
+    () => (!derived && enabled && info ? getFreshCached(info.key, REMAINING_TTL_MS) : null),
+    [derived, enabled, info]
+  );
+
   const [state, setState] = useState(() => {
-    const info = cacheKeyFor({ _id: setupId, startDate, endDate, timezone });
-    const cached = info ? getCached(info.key, REMAINING_TTL_MS)?.value : null;
-    if (cached) return { status: 'ready', bySubject: cached.bySubject, total: cached.total, message: '' };
+    if (freshCached) return { status: 'ready', bySubject: freshCached.bySubject, total: freshCached.total, message: '' };
     return { status: 'loading', bySubject: {}, total: 0, message: '' };
   });
 
   useEffect(() => {
     if (derived || !enabled) return undefined;
 
-    const info = cacheKeyFor({ _id: setupId, startDate, endDate, timezone });
     if (!info) {
       setState({ status: 'ready', bySubject: {}, total: 0, message: '' });
       return undefined;
     }
 
-    const cached = getCached(info.key, REMAINING_TTL_MS)?.value;
-    if (cached) {
-      setState({ status: 'ready', bySubject: cached.bySubject, total: cached.total, message: '' });
-      return undefined;
-    }
+    if (freshCached) return undefined;
 
     let dead = false;
     setState((s) => (s.status === 'ready' ? s : { ...s, status: 'loading' }));
@@ -133,10 +148,11 @@ export const useRemainingClasses = (setup, { subjects = null, enabled = true } =
     return () => {
       dead = true;
     };
-  }, [derived, enabled, setupId, startDate, endDate, timezone]);
+  }, [derived, enabled, info, freshCached, setupId]);
 
   return useMemo(() => {
     if (derived) return { status: 'ready', bySubject: derived.bySubject, total: derived.total, message: '' };
+    if (freshCached) return { status: 'ready', bySubject: freshCached.bySubject, total: freshCached.total, message: '' };
     return state;
-  }, [derived, state]);
+  }, [derived, freshCached, state]);
 };

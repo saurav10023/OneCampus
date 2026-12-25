@@ -22,8 +22,9 @@ import {
 } from 'lucide-react-native';
 import { Button, Modal } from '@/components/Ui';
 import { Link, useNavigate } from '@/lib/router';
+import { nowMinutesInZone, todayInZone } from '@/lib/dates';
 import { useThemeTokens } from '@/styles/darkTheme';
-import { Meter, ROUTES, fmtShort, local, mins, toIso } from './Shared';
+import { Meter, ROUTES, fmtShort, local, mins } from './Shared';
 
 const HAIR = StyleSheet.hairlineWidth;
 const DAY_MS = 86400000;
@@ -69,9 +70,8 @@ const updateText = (u) =>
 const subjectKey = (s) => String(s?.subjectId ?? s?.id ?? s?._id ?? s?.code ?? s?.name ?? '').toLowerCase();
 
 const buildBrief = (vm, note) => {
-  const now = new Date();
-  const nowMin = now.getHours() * 60 + now.getMinutes();
-  const todayIso = vm.today?.date || toIso(now);
+  const nowMin = nowMinutesInZone(vm.setup?.timezone);
+  const todayIso = vm.today?.date || todayInZone(vm.setup?.timezone);
   const classes = vm.today?.classes || [];
   const activeToday = classes.filter((c) => c.status !== 'cancelled');
 

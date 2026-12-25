@@ -361,6 +361,8 @@ export default function ScheduleCard({
   att,
   target = 75,
   remaining,
+  focusSignal = 0,
+  highlighted = false,
 }) {
   const { colors, dark } = useThemeTokens();
   const [off, setOff] = useState(0);
@@ -375,6 +377,14 @@ export default function ScheduleCard({
   useEffect(() => {
     loadRef.current = onLoadDay;
   });
+
+  useEffect(() => {
+    if (focusSignal > 0) {
+      setAsk(null);
+      setDetailId(null);
+      setOff(0);
+    }
+  }, [focusSignal]);
 
   const subjectById = useMemo(() => {
     const m = {};
@@ -476,7 +486,16 @@ export default function ScheduleCard({
 
   return (
     <GlassCard radius={22}>
-      <View style={{ borderRadius: 22, overflow: 'hidden', padding: 16, gap: 14 }}>
+      <View
+        style={[
+          { borderRadius: 22, overflow: 'hidden', padding: 16, gap: 14 },
+          highlighted && {
+            borderWidth: 1.5,
+            borderColor: colors.accent,
+            backgroundColor: dark ? 'rgba(99,102,241,0.06)' : 'rgba(79,70,229,0.03)',
+          },
+        ]}
+      >
         {/* Header */}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <View style={{ flex: 1, minWidth: 110 }}>

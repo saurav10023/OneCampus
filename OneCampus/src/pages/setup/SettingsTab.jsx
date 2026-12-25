@@ -1,15 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Check, ChevronDown, ChevronUp, Lock, Trash2, Undo2 } from 'lucide-react-native';
+import React, { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Archive, Check, ChevronDown, ChevronUp, Lock, Trash2 } from 'lucide-react-native';
 import { setupsApi, errMsg, pick, toDateInput } from '@/api/endpoints';
 import { useAuth } from '@/context/AuthContext';
-import { useNavigate } from '@/lib/router';
+import { useNavigate, useSearchParams } from '@/lib/router';
 import { Alert, Warnings } from '@/components/Ui';
 import SetupForm from '@/components/SetupForm';
-import { FadeIn, Skeleton } from '@/components/Ux';
+import DeleteSetupModal from '@/components/DeleteSetupModal';
+import { ConfirmDialog, FadeIn, Skeleton } from '@/components/Ux';
 import { useThemeTokens } from '@/styles/darkTheme';
 
-const UNDO_SECONDS = 5;
 const pretty = (k) => k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const SCOPE = ['academicYear', 'semesterLabel', 'branch', 'section'];
 const FIELDS = ['name', ...SCOPE, 'startDate', 'endDate', 'timezone', 'targetPercentage'];
@@ -99,6 +99,7 @@ const Note = ({ icon: Icon, color, textColor, children }) => {
 
 const SettingsTab = ({ setup, onUpdated, readOnly }) => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { refreshUser } = useAuth();
   const { colors, dark } = useThemeTokens();
 
@@ -109,15 +110,19 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
 
   const [impact, setImpact] = useState(null);
   const [impactError, setImpactError] = useState('');
-  const [alsoUnpublish, setAlsoUnpublish] = useState(null);
   const [dangerOpen, setDangerOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [countdown, setCountdown] = useState(null);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState('');
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveError, setArchiveError] = useState('');
 
-  const published = Boolean(setup.publishedAs);
-  const needsChoice = published && alsoUnpublish === null;
+  useEffect(() => {
+    if (searchParams.get('section') !== 'danger') return;
+    setDangerOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('section');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     let alive = true;
@@ -165,45 +170,20 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
     await send(changes, false);
   };
 
-  const remove = async () => {
-    setDeleting(true);
-    setDeleteError('');
+  const archive = async () => {
+    setArchiveBusy(true);
+    setArchiveError('');
     try {
-      await setupsApi.remove(setup._id, setup.name, published ? alsoUnpublish : undefined);
+      const data = await setupsApi.archive(setup._id);
       await refreshUser();
-      navigate('/setups', { replace: true });
+      setArchiveOpen(false);
+      onUpdated({ ...setup, ...pick(data, 'setup'), status: 'archived' });
     } catch (e) {
-      setDeleteError(errMsg(e, 'Could not delete the setup'));
-      setDeleting(false);
+      setArchiveError(errMsg(e, 'Could not archive the setup'));
+    } finally {
+      setArchiveBusy(false);
     }
   };
-
-  const removeRef = useRef(remove);
-  removeRef.current = remove;
-
-  const cancelDelete = () => {
-    setCountdown(null);
-    setConfirming(false);
-  };
-
-  // Delete only after the countdown ends. Leaving this screen clears the timer.
-  useEffect(() => {
-    if (countdown === null) return undefined;
-    const timer = setTimeout(() => {
-      if (countdown > 1) setCountdown(countdown - 1);
-      else {
-        cancelDelete();
-        removeRef.current();
-      }
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [countdown]);
-
-  // Sending the app to the background also cancels a pending delete.
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => state !== 'active' && cancelDelete());
-    return () => sub.remove();
-  }, []);
 
   const impactText = impact
     ? Object.entries(impact)
@@ -249,15 +229,36 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
         </View>
       ) : null}
 
+      {/* ---------- archive (when active) ---------- */}
+      {!readOnly ? (
+        <View style={[styles.card, styles.pad, surface(colors, dark)]}>
+          <View style={styles.actions}>
+            <View style={[styles.iconTile, { backgroundColor: colors.warnBg, borderColor: colors.warnLine, borderWidth: 1 }]}>
+              <Archive size={15} color={colors.warnIcon} />
+            </View>
+            <View style={styles.flex}>
+              <Text style={[styles.itemName, { color: colors.ink }]}>Archive setup</Text>
+              <Text style={[styles.meta, { color: colors.muted }]}>
+                When the semester is over, archive it to keep attendance read-only without deleting your history.
+              </Text>
+            </View>
+          </View>
+          <Btn
+            icon={Archive}
+            label="Archive setup"
+            onPress={() => {
+              setArchiveError('');
+              setArchiveOpen(true);
+            }}
+          />
+        </View>
+      ) : null}
+
       {/* danger zone */}
       <View style={[styles.card, surface(colors, dark)]}>
         <View style={[styles.edge, { backgroundColor: colors.badSolid }]} />
         <Pressable
-          onPress={() => {
-            cancelDelete();
-            setDangerOpen((v) => !v);
-          }}
-          disabled={deleting}
+          onPress={() => setDangerOpen((v) => !v)}
           accessibilityRole="button"
           accessibilityState={{ expanded: dangerOpen }}
           style={({ pressed }) => [styles.trigger, pressed && { opacity: 0.7 }]}
@@ -276,7 +277,7 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
           <FadeIn>
             <View style={[styles.body, { borderTopColor: dark ? LINE : colors.line }]}>
               <Text style={[styles.sub, { color: colors.muted }]}>
-                Permanently removes this setup and everything in it. To only hide it, archive it from the Setups page.
+                Permanently removes this setup and everything in it. To only hide it, archive it above or from Setups.
               </Text>
               {impactError ? <Alert type="error">{impactError}</Alert> : null}
               {!impact && !impactError ? <Skeleton height={18} /> : null}
@@ -286,62 +287,45 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
                 </View>
               ) : null}
 
-              {published ? (
-                <View style={{ gap: 6 }}>
-                  <Text style={[styles.itemName, { color: colors.ink }]}>Your published listing</Text>
-                  <View style={[styles.segment, surface(colors, dark)]}>
-                    {[
-                      [true, 'Take it down'],
-                      [false, 'Keep it listed'],
-                    ].map(([value, label]) => {
-                      const on = alsoUnpublish === value;
-                      return (
-                        <Pressable
-                          key={label}
-                          onPress={() => setAlsoUnpublish(value)}
-                          disabled={countdown !== null || deleting}
-                          accessibilityRole="radio"
-                          accessibilityState={{ checked: on }}
-                          style={[styles.segBtn, on && { backgroundColor: dark ? SOLID : colors.accent }]}
-                        >
-                          <Text style={[styles.btnText, { color: on ? (dark ? ON_SOLID : '#FFFFFF') : colors.body }]}>{label}</Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                  {alsoUnpublish !== null ? (
-                    <Text style={[styles.meta, { color: colors.muted }]}>
-                      {alsoUnpublish ? 'Copies people already made keep working.' : 'The listing can no longer be refreshed.'}
-                    </Text>
-                  ) : null}
-                </View>
-              ) : null}
-
-              {deleteError ? <Alert type="error">{deleteError}</Alert> : null}
-
-              {countdown !== null ? (
-                <View style={[styles.undoBar, surface(colors, dark)]} accessibilityLiveRegion="polite">
-                  <View style={styles.undoRow}>
-                    <Text style={[styles.itemName, styles.flex, { color: colors.ink }]}>Deleting in {countdown}s</Text>
-                    <Btn variant="primary" label="Undo" icon={Undo2} onPress={cancelDelete} />
-                  </View>
-                  <View style={[styles.progress, { backgroundColor: colors.badSolid, width: `${(countdown / UNDO_SECONDS) * 100}%` }]} />
-                </View>
-              ) : confirming ? (
-                <View style={styles.actions}>
-                  <Btn label="Dismiss" onPress={cancelDelete} style={styles.flex} />
-                  <Btn variant="danger" label="Yes, delete" disabled={needsChoice} onPress={() => setCountdown(UNDO_SECONDS)} style={styles.flex} />
-                </View>
-              ) : (
-                <View style={styles.actions}>
-                  <Btn variant="danger" icon={Trash2} label="Delete setup" busy={deleting} disabled={needsChoice}
-                    onPress={() => setConfirming(true)} style={styles.flex} />
-                </View>
-              )}
+              <View style={styles.actions}>
+                <Btn
+                  variant="danger"
+                  icon={Trash2}
+                  label="Delete setup permanently"
+                  onPress={() => setDeleteOpen(true)}
+                  style={styles.flex}
+                />
+              </View>
             </View>
           </FadeIn>
         ) : null}
       </View>
+
+      <ConfirmDialog
+        open={archiveOpen}
+        title="Archive this setup?"
+        confirmLabel="Archive setup"
+        tone="primary"
+        busy={archiveBusy}
+        onConfirm={archive}
+        onClose={() => setArchiveOpen(false)}
+      >
+        <View style={{ gap: 8 }}>
+          <Text style={[styles.sub, { color: colors.body }]}>
+            <Text style={{ fontWeight: '700', color: colors.ink }}>{setup.name}</Text> becomes read-only: you can still
+            look at its attendance and classes, but changes are turned off.
+          </Text>
+          {archiveError ? <Alert type="error">{archiveError}</Alert> : null}
+        </View>
+      </ConfirmDialog>
+
+      <DeleteSetupModal
+        setup={setup}
+        impact={impact}
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onDeleted={() => navigate('/setups', { replace: true })}
+      />
     </View>
   );
 };

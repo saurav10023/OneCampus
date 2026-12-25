@@ -1,16 +1,19 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { ChevronDown, ChevronRight, Plus, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Sparkles, X } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, Layers, Plus, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Sparkles, Users, X } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
-import { Link } from '@/lib/router';
+import { Link, useNavigate, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { officialSchedulesApi, scheduleRolesApi, errMsg } from '@/api/endpoints';
+import { getCached, setCached } from '@/lib/appCache';
+import { isScheduleEnded } from '@/lib/dates';
 import { cleanGroups } from '@/lib/groups';
 import { Alert, Badge, Button, EmptyState, Field, PageSpinner, fmtDate } from '@/components/Ui';
 import { FormModal } from '@/components/FormKit';
 import ActionDialog from '@/components/ActionDialog';
 import GroupsEditor from '@/components/GroupsEditor';
+import OfficialScheduleEndedPrompt from '@/components/OfficialScheduleEndedPrompt';
 import SemesterMeter from '@/components/SemesterMeter';
 import Choice from '@/components/Choice';
 import { BRANCHES, SECTIONS, SEMESTERS, academicYearOptions, pickOption, withCurrent } from '@/lib/academic';
@@ -76,6 +79,9 @@ const EXISTING = 'existingScheduleId:';
 const STEPS = ['Request your role with college, branch and section.', "An admin checks that you are your class's CR.", 'Publish your schedule so students stay in sync.'];
 const OWNERS = [['all', 'Everyone'], ['mine', 'Mine'], ['others', 'Classmates']];
 const SORTS = [['updated', 'Recent'], ['semester', 'Semester'], ['students', 'Students'], ['name', 'Branch']];
+const GROUP_BYS = [['semester', 'By semester'], ['branch', 'By branch'], ['none', 'Flat list']];
+const VALID_STATUSES = new Set(['all', 'published', 'draft', 'archived']);
+const CR_BUNDLE_CACHE_KEY = 'crStudio:bundle';
 const blankReq = { college: '', role: 'cr', branch: '', section: '', requestNote: '' };
 
 /* ───── small pieces ───── */
@@ -120,22 +126,33 @@ const Primary = ({ icon: Icon, label, onPress, style }) => {
 /* ───── screen ───── */
 const CRStudio = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const wantedStatus = searchParams.get('status');
+  const wantedAction = searchParams.get('action');
   const { colors, dark } = useThemeTokens();
 
-  const [roles, setRoles] = useState([]);
-  const [schedules, setSchedules] = useState([]);
-  const [requests, setRequests] = useState([]);
+  const cachedBundle = useMemo(() => getCached(CR_BUNDLE_CACHE_KEY, 60_000), []);
+  const [roles, setRoles] = useState(() => cachedBundle?.roles || []);
+  const [schedules, setSchedules] = useState(() => cachedBundle?.schedules || []);
+  const [requests, setRequests] = useState(() => cachedBundle?.requests || []);
   const [reqLoadError, setReqLoadError] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedBundle);
   const [refreshing, setRefreshing] = useState(false);
+  const [archivedLoaded, setArchivedLoaded] = useState(false);
+  const [archivedLoading, setArchivedLoading] = useState(false);
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState(VALID_STATUSES.has(wantedStatus) ? wantedStatus : 'all');
   const [owner, setOwner] = useState('all');
   const [sem, setSem] = useState('all');
+  const [branchFilter, setBranchFilter] = useState('all');
+  const [groupBy, setGroupBy] = useState('semester');
+  const [collapsedGroups, setCollapsedGroups] = useState({});
   const [sort, setSort] = useState('updated');
   const [showFilters, setShowFilters] = useState(false);
   const [showRoles, setShowRoles] = useState(false);
+  const archivedLoadedRef = useRef(false);
 
   const approved = roles.filter(isApproved);
   const isAdmin = approved.some((r) => r.role === 'admin') || user?.role === 'admin';
@@ -143,50 +160,117 @@ const CRStudio = () => {
   const canManage = approved.length > 0 || isAdmin || hasAccountCr;
   const hasPending = roles.some((r) => r.status === 'pending');
 
-  const load = useCallback(async () => {
+  const mergeSchedules = useCallback((prev, incoming, replaceActive = false) => {
+    const base = replaceActive ? prev.filter((s) => s.status === 'archived') : prev;
+    const map = new Map(base.map((s) => [String(idOf(s)), s]));
+    (incoming || []).forEach((s) => map.set(String(idOf(s)), s));
+    return [...map.values()];
+  }, []);
+
+  const loadArchived = useCallback(async (force = false) => {
+    if (!force && archivedLoadedRef.current) return;
+    setArchivedLoading(true);
+    try {
+      const arc = await officialSchedulesApi.list({ status: 'archived' });
+      archivedLoadedRef.current = true;
+      setArchivedLoaded(true);
+      setSchedules((prev) => mergeSchedules(prev, arc, false));
+    } catch {
+      setError("Archived schedules couldn't be loaded. Your live and draft schedules are shown.");
+    } finally {
+      setArchivedLoading(false);
+    }
+  }, [mergeSchedules]);
+
+  const load = useCallback(async (includeArchived = false) => {
     setError('');
     try {
-      const r = await scheduleRolesApi.mine();
+      const accountAdmin = user?.role === 'admin';
+      const accountCr = user?.role === 'cr' && Boolean(user?.branch && user?.section);
+      const rolesPromise = scheduleRolesApi.mine();
+      const activePromise = accountAdmin || accountCr ? officialSchedulesApi.list() : null;
+      const reqPromise = accountAdmin ? scheduleRolesApi.requests({ status: 'pending' }).catch((e) => ({ __err: e })) : null;
+
+      const r = await rolesPromise;
       setRoles(r);
       const ok = r.filter(isApproved);
-      const admin = ok.some((x) => x.role === 'admin') || user?.role === 'admin';
-      const crAccount = user?.role === 'cr' && Boolean(user?.branch && user?.section);
-      if (ok.length || admin || crAccount) {
-        const [act, arc] = await Promise.allSettled([officialSchedulesApi.list(), officialSchedulesApi.list({ status: 'archived' })]);
-        if (act.status === 'rejected') {
+      const admin = ok.some((x) => x.role === 'admin') || accountAdmin;
+      const crOrAdmin = ok.length > 0 || admin || accountCr;
+
+      let activeList = [];
+      if (crOrAdmin) {
+        try {
+          activeList = activePromise ? await activePromise : await officialSchedulesApi.list();
+        } catch (e) {
           setSchedules([]);
-          setError(errMsg(act.reason, "We couldn't load your schedules. Please refresh and try again."));
-        } else {
-          if (arc.status !== 'fulfilled') setError("Archived schedules couldn't be loaded. Your live and draft schedules are shown.");
-          const all = [...act.value, ...(arc.status === 'fulfilled' ? arc.value : [])];
-          setSchedules([...new Map(all.map((s) => [String(idOf(s)), s])).values()]);
+          setError(errMsg(e, "We couldn't load your schedules. Please refresh and try again."));
+          activeList = null;
         }
-      } else setSchedules([]);
+      }
+
+      let nextSchedules = [];
+      if (Array.isArray(activeList)) {
+        setSchedules((prev) => {
+          nextSchedules = mergeSchedules(prev, activeList, true);
+          return nextSchedules;
+        });
+      }
 
       let list = [];
       let listError = '';
       if (admin) {
         try {
-          list = asList(await scheduleRolesApi.requests({ status: 'pending' }));
+          const rawReq = reqPromise ? await reqPromise : await scheduleRolesApi.requests({ status: 'pending' });
+          if (rawReq?.__err) throw rawReq.__err;
+          list = asList(rawReq);
         } catch (e) {
           listError = errMsg(e, 'Could not load role requests.');
         }
       }
       setRequests(list);
       setReqLoadError(listError);
+
+      if (Array.isArray(activeList)) {
+        setCached(CR_BUNDLE_CACHE_KEY, { roles: r, schedules: activeList, requests: list });
+      }
+      if (includeArchived || archivedLoadedRef.current) {
+        await loadArchived(true);
+      }
     } catch (e) {
       setError(errMsg(e, "We couldn't load your roles. Please refresh and try again."));
     } finally {
       setLoading(false);
     }
-  }, [user?.branch, user?.role, user?.section]);
+  }, [user?.branch, user?.role, user?.section, mergeSchedules, loadArchived]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
-  usePullToRefresh(load);
+  useFocusEffect(useCallback(() => { load(statusFilter === 'archived'); }, [load, statusFilter]));
+  usePullToRefresh(() => load(statusFilter === 'archived'));
   const refresh = async () => {
     setRefreshing(true);
-    await load();
+    await load(statusFilter === 'archived');
     setRefreshing(false);
+  };
+
+  useEffect(() => {
+    if (VALID_STATUSES.has(wantedStatus)) {
+      setStatusFilter(wantedStatus);
+      if (wantedStatus === 'archived' && canManage && !archivedLoaded) {
+        loadArchived(false);
+      }
+    }
+  }, [wantedStatus, canManage, archivedLoaded, loadArchived]);
+
+  const selectStatus = (next) => {
+    setStatusFilter(next);
+    if (next === 'archived' && canManage && !archivedLoaded) {
+      loadArchived(false);
+    }
+    setSearchParams((prev) => {
+      const p = new URLSearchParams(prev);
+      if (next === 'all') p.delete('status');
+      else p.set('status', next);
+      return p;
+    }, { replace: true });
   };
 
   /* role request */
@@ -365,16 +449,72 @@ const CRStudio = () => {
     }
   };
 
+  /* quick-archive for ended schedule prompt */
+  const [archiveTarget, setArchiveTarget] = useState(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveError, setArchiveError] = useState('');
+  const openArchivePrompt = (sched) => {
+    setArchiveError('');
+    setArchiveTarget(sched);
+  };
+  const runArchivePrompt = async (note) => {
+    if (!archiveTarget) return;
+    setArchiveBusy(true);
+    setArchiveError('');
+    try {
+      await officialSchedulesApi.archive(idOf(archiveTarget), note);
+      setArchiveTarget(null);
+      await load(statusFilter === 'archived');
+    } catch (e) {
+      setArchiveError(errMsg(e, "We couldn't archive this schedule. Please try again."));
+    } finally {
+      setArchiveBusy(false);
+    }
+  };
+
+  /* URL ?action=new|request handler */
+  useEffect(() => {
+    if (loading || !wantedAction) return;
+    if (wantedAction === 'new' && canManage) {
+      openNew();
+    } else if (wantedAction === 'request' && !canManage && !hasPending) {
+      openReq();
+    } else {
+      return;
+    }
+    setSearchParams((prev) => {
+      const p = new URLSearchParams(prev);
+      p.delete('action');
+      return p;
+    }, { replace: true });
+  }, [loading, wantedAction, canManage, hasPending]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* derived list */
   const count = (k) => schedules.filter((s) => (k === 'all' ? s.status !== 'archived' : s.status === k)).length;
-  const sems = [...new Set(schedules.map(semOf).filter((n) => n !== null))].sort((a, b) => b - a);
+  const activeSchedules = useMemo(() => schedules.filter((s) => s.status !== 'archived'), [schedules]);
+  const totalJoinedStudents = useMemo(
+    () => activeSchedules.reduce((sum, s) => sum + (Number(s.students ?? s.counts?.students) || 0), 0),
+    [activeSchedules],
+  );
+  const endedSchedules = useMemo(
+    () =>
+      activeSchedules.filter((s) =>
+        isScheduleEnded({ endDate: s.semesterEnd, timezone: s.timezone, status: s.status }),
+      ),
+    [activeSchedules],
+  );
+  const sems = useMemo(() => [...new Set(schedules.map(semOf).filter((n) => n !== null))].sort((a, b) => b - a), [schedules]);
+  const branches = useMemo(
+    () => [...new Set(schedules.map((s) => String(s.branch || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [schedules],
+  );
   const view = useMemo(() => {
     const needle = norm(q);
     const recent = (a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0);
     const sorters = {
       updated: recent,
       semester: (a, b) => (semOf(b) ?? -1) - (semOf(a) ?? -1) || recent(a, b),
-      students: (a, b) => (b.students || 0) - (a.students || 0) || recent(a, b),
+      students: (a, b) => ((b.students ?? b.counts?.students ?? 0) - (a.students ?? a.counts?.students ?? 0)) || recent(a, b),
       name: (a, b) => `${a.branch} ${a.section}`.localeCompare(`${b.branch} ${b.section}`) || recent(a, b),
     };
     return schedules
@@ -382,20 +522,54 @@ const CRStudio = () => {
         (statusFilter === 'all' ? s.status !== 'archived' : s.status === statusFilter) &&
         (owner === 'all' || (owner === 'mine') === Boolean(s.mine)) &&
         (sem === 'all' || semOf(s) === Number(sem)) &&
+        (branchFilter === 'all' || String(s.branch || '').trim() === branchFilter) &&
         (!needle || [s.branch, s.section, s.semesterLabel, s.academicYear, s.college, s.createdByName].join(' ').toLowerCase().includes(needle)))
       .sort(sorters[sort] || recent);
-  }, [schedules, q, statusFilter, owner, sem, sort]);
+  }, [schedules, q, statusFilter, owner, sem, branchFilter, sort]);
 
-  const advanced = [owner !== 'all', sem !== 'all', sort !== 'updated'].filter(Boolean).length;
-  const filtered = q.trim() || statusFilter !== 'all' || owner !== 'all' || sem !== 'all';
-  const clearFilters = () => { setQ(''); setStatusFilter('all'); setOwner('all'); setSem('all'); };
+  const groupedSections = useMemo(() => {
+    if (groupBy === 'none') return [{ key: 'all', title: null, items: view }];
+    const map = new Map();
+    view.forEach((s) => {
+      const key =
+        groupBy === 'branch'
+          ? String(s.branch || 'Other').trim()
+          : [s.semesterLabel, s.academicYear].filter(Boolean).join(' · ') || 'Unspecified semester';
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(s);
+    });
+    const list = [...map.entries()].map(([title, items]) => ({ key: title, title, items }));
+    if (groupBy === 'branch') {
+      list.sort((a, b) => a.title.localeCompare(b.title));
+    } else {
+      list.sort((a, b) => (semOf(b.items[0]) ?? -1) - (semOf(a.items[0]) ?? -1));
+    }
+    return list;
+  }, [view, groupBy]);
+
+  const advanced = [owner !== 'all', sem !== 'all', branchFilter !== 'all', groupBy !== 'semester', sort !== 'updated'].filter(Boolean).length;
+  const filtered = q.trim() || statusFilter !== 'all' || owner !== 'all' || sem !== 'all' || branchFilter !== 'all';
+  const clearFilters = () => {
+    setQ('');
+    selectStatus('all');
+    setOwner('all');
+    setSem('all');
+    setBranchFilter('all');
+  };
+  const toggleGroup = (k) => setCollapsedGroups((prev) => ({ ...prev, [k]: !prev[k] }));
+  const expandAll = () => setCollapsedGroups({});
+  const collapseAll = () => {
+    const next = {};
+    groupedSections.forEach((g) => { if (g.title) next[g.key] = true; });
+    setCollapsedGroups(next);
+  };
 
   if (loading) return <PageSpinner label="Opening CR Studio" sub="Loading your roles and official schedules…" />;
 
   const ink = { color: colors.ink };
   const muted = { color: colors.muted };
   const hi = dark ? colors.ink : colors.accent;
-  const hasList = canManage && schedules.length > 0;
+  const hasList = canManage && (schedules.length > 0 || statusFilter === 'archived');
 
   const requestsCard = isAdmin ? (
     <Panel style={st.card}>
@@ -422,33 +596,46 @@ const CRStudio = () => {
   const renderSchedule = (s) => {
     const sid = idOf(s);
     const c = s.counts || {};
+    const studCount = s.students ?? c.students ?? 0;
     const bar = s.status === 'published' ? colors.okSolid : s.status === 'draft' ? colors.warnSolid : colors.lineStrong;
     return (
-      <Link key={sid} to={`/cr-studio/${sid}`}>
-        <View style={[st.sched, surface(colors, dark)]}>
-          <View style={[st.edge, { backgroundColor: bar }]} />
-          <View style={st.row}>
-            <Text style={[st.name, st.flex, ink]} numberOfLines={1}>
-              {[s.branch, s.section && `Section ${s.section}`].filter(Boolean).join(' ') || 'Schedule'}
+      <View key={sid} style={[st.sched, surface(colors, dark)]}>
+        <View style={[st.edge, { backgroundColor: bar }]} />
+        <Link to={`/cr-studio/${sid}`}>
+          <View style={st.schedTop}>
+            <View style={st.row}>
+              <Text style={[st.name, st.flex, ink]} numberOfLines={1}>
+                {[s.branch, s.section && `Section ${s.section}`].filter(Boolean).join(' ') || 'Schedule'}
+              </Text>
+              <Badge tone={schedTone[s.status] || 'neutral'}>{schedLabel[s.status] || s.status}</Badge>
+              <ChevronRight size={15} color={colors.faint} />
+            </View>
+            <Text style={[st.meta, { color: colors.body }]} numberOfLines={1}>
+              {[s.semesterLabel, s.academicYear, s.college].filter(Boolean).join(' · ')}
             </Text>
-            <Badge tone={schedTone[s.status] || 'neutral'}>{schedLabel[s.status] || s.status}</Badge>
-            <ChevronRight size={15} color={colors.faint} />
+            <SemesterMeter start={s.semesterStart} end={s.semesterEnd} />
           </View>
-          <Text style={[st.meta, { color: colors.body }]} numberOfLines={1}>
-            {[s.semesterLabel, s.academicYear, s.college].filter(Boolean).join(' · ')}
+        </Link>
+
+        <View style={st.schedFoot}>
+          <Text style={[st.meta, muted, st.flex]} numberOfLines={1}>
+            {c.subjects ?? 0} subj · {c.rules ?? 0} classes · {fmtDate(s.semesterStart)} – {fmtDate(s.semesterEnd)}
           </Text>
-          <Text style={[st.meta, muted]} numberOfLines={1}>
-            {c.subjects ?? 0} subjects · {c.rules ?? 0} classes · {s.students ?? 0} students
-          </Text>
-          <SemesterMeter start={s.semesterStart} end={s.semesterEnd} />
-          <View style={st.row}>
-            <Text style={[st.small, st.flex, muted]} numberOfLines={1}>{fmtDate(s.semesterStart)} – {fmtDate(s.semesterEnd)}</Text>
-            <Text style={[st.small, { color: s.mine ? hi : colors.muted }]} numberOfLines={1}>
-              By {s.mine ? 'You' : s.createdByName || 'A classmate CR'}
-            </Text>
-          </View>
+          <Pressable
+            onPress={() => navigate(`/cr-studio/${sid}?tab=students`)}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={`View ${studCount} joined students`}
+            style={({ pressed }) => [
+              st.studentsPill,
+              surface(colors, dark, pressed),
+            ]}
+          >
+            <Users size={11} color={hi} />
+            <Text style={[st.small, { color: hi }]}>{studCount} students</Text>
+          </Pressable>
         </View>
-      </Link>
+      </View>
     );
   };
 
@@ -458,6 +645,15 @@ const CRStudio = () => {
 
   return (
     <View style={st.page}>
+      {endedSchedules.length > 0 ? (
+        <OfficialScheduleEndedPrompt
+          schedule={endedSchedules[0]}
+          extraEndedCount={endedSchedules.length - 1}
+          onArchive={() => openArchivePrompt(endedSchedules[0])}
+          onEdit={() => navigate(`/cr-studio/${idOf(endedSchedules[0])}`)}
+        />
+      ) : null}
+
       <Panel style={st.card}>
         <View style={st.row}>
           <Text style={[st.title, st.flex, ink]}>CR Studio</Text>
@@ -468,6 +664,24 @@ const CRStudio = () => {
             </>
           ) : null}
         </View>
+        {canManage && activeSchedules.length > 0 ? (
+          <View style={st.summaryTiles}>
+            <Pressable onPress={() => selectStatus(statusFilter === 'published' ? 'all' : 'published')}
+              style={[st.summaryTile, surface(colors, dark), statusFilter === 'published' && tint(colors.okSolid, dark)]}>
+              <Text style={[st.statVal, { color: colors.okFg }]}>{count('published')}</Text>
+              <Text style={[st.small, muted]} numberOfLines={1}>Live schedules</Text>
+            </Pressable>
+            <Pressable onPress={() => selectStatus(statusFilter === 'draft' ? 'all' : 'draft')}
+              style={[st.summaryTile, surface(colors, dark), statusFilter === 'draft' && tint(colors.warnSolid, dark)]}>
+              <Text style={[st.statVal, { color: colors.warnFg }]}>{count('draft')}</Text>
+              <Text style={[st.small, muted]} numberOfLines={1}>Drafts</Text>
+            </Pressable>
+            <View style={[st.summaryTile, surface(colors, dark)]}>
+              <Text style={[st.statVal, ink]}>{totalJoinedStudents}</Text>
+              <Text style={[st.small, muted]} numberOfLines={1}>Joined students</Text>
+            </View>
+          </View>
+        ) : null}
         {hasList ? (
           <>
             <View style={st.row}>
@@ -479,10 +693,10 @@ const CRStudio = () => {
               <IconBtn icon={SlidersHorizontal} label={`Filters, ${advanced} active`} active={showFilters || advanced > 0} onPress={() => setShowFilters((v) => !v)} />
             </View>
             <View style={st.stats}>
-              {[['all', 'All'], ['published', 'Live'], ['draft', 'Drafts'], ['archived', 'Archived']].map(([key, label]) => (
-                <Pressable key={key} onPress={() => setStatusFilter(key)} accessibilityState={{ selected: statusFilter === key }}
+              {[['all', 'All', count('all')], ['published', 'Live', count('published')], ['draft', 'Drafts', count('draft')], ['archived', 'Archived', archivedLoaded ? count('archived') : '·']].map(([key, label, val]) => (
+                <Pressable key={key} onPress={() => selectStatus(key)} accessibilityState={{ selected: statusFilter === key }}
                   style={[st.stat, statusFilter === key ? tint(colors.accent, dark) : surface(colors, dark)]}>
-                  <Text style={[st.statVal, ink]}>{count(key)}</Text>
+                  <Text style={[st.statVal, ink]}>{val}</Text>
                   <Text style={[st.small, muted]}>{label}</Text>
                 </Pressable>
               ))}
@@ -490,7 +704,9 @@ const CRStudio = () => {
             {showFilters ? (
               <>
                 <Chips items={OWNERS} value={owner} onChange={setOwner} />
+                {branches.length > 1 ? <Chips items={[['all', 'All branches'], ...branches.map((b) => [b, b])]} value={branchFilter} onChange={setBranchFilter} /> : null}
                 {sems.length > 1 ? <Chips items={[['all', 'All semesters'], ...sems.map((n) => [String(n), `Sem ${n}`])]} value={sem} onChange={setSem} /> : null}
+                <Chips items={GROUP_BYS} value={groupBy} onChange={setGroupBy} />
                 <Chips items={SORTS} value={sort} onChange={setSort} />
               </>
             ) : null}
@@ -512,13 +728,61 @@ const CRStudio = () => {
 
       {hasList ? (
         <View style={st.list}>
-          {filtered ? (
-            <Pressable onPress={clearFilters} hitSlop={8} style={st.row}>
-              <Text style={[st.meta, st.flex, muted]}>{view.length} shown</Text>
-              <Text style={[st.link, { color: hi }]}>Clear filters</Text>
-            </Pressable>
+          {(filtered || (groupBy !== 'none' && groupedSections.length > 1)) ? (
+            <View style={st.row}>
+              <Text style={[st.meta, st.flex, muted]}>
+                {view.length} {view.length === 1 ? 'schedule' : 'schedules'}
+                {archivedLoading ? ' · Loading archived…' : ''}
+              </Text>
+              {groupBy !== 'none' && groupedSections.length > 1 ? (
+                <>
+                  <Pressable onPress={expandAll} hitSlop={6}>
+                    <Text style={[st.small, { color: hi }]}>Expand all</Text>
+                  </Pressable>
+                  <Text style={[st.small, muted]}>·</Text>
+                  <Pressable onPress={collapseAll} hitSlop={6}>
+                    <Text style={[st.small, { color: hi }]}>Collapse all</Text>
+                  </Pressable>
+                </>
+              ) : null}
+              {filtered ? (
+                <Pressable onPress={clearFilters} hitSlop={8}>
+                  <Text style={[st.link, { color: hi }]}>Clear</Text>
+                </Pressable>
+              ) : null}
+            </View>
           ) : null}
-          {view.length ? view.map(renderSchedule) : <Text style={[st.meta, st.none, muted]}>No schedules match these filters.</Text>}
+          {archivedLoading && statusFilter === 'archived' && !view.length ? (
+            <Text style={[st.meta, st.none, muted]}>Loading archived schedules…</Text>
+          ) : view.length ? (
+            groupedSections.map((group) => {
+              if (!group.title) return group.items.map(renderSchedule);
+              const isCollapsed = Boolean(collapsedGroups[group.key]);
+              return (
+                <View key={group.key} style={st.groupBlock}>
+                  <Pressable
+                    onPress={() => toggleGroup(group.key)}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: !isCollapsed }}
+                    style={[st.groupHeader, surface(colors, dark)]}
+                  >
+                    <Layers size={13} color={hi} />
+                    <Text style={[st.head, st.flex, ink]} numberOfLines={1}>{group.title}</Text>
+                    <Badge tone="neutral">{group.items.length}</Badge>
+                    <ChevronDown
+                      size={14}
+                      color={colors.muted}
+                      style={{ transform: [{ rotate: isCollapsed ? '-90deg' : '0deg' }] }}
+                    />
+                  </Pressable>
+                  {!isCollapsed ? <View style={st.list}>{group.items.map(renderSchedule)}</View> : null}
+                </View>
+              );
+            })
+          ) : (
+            <Text style={[st.meta, st.none, muted]}>No schedules match these filters.</Text>
+          )}
         </View>
       ) : null}
 
@@ -623,6 +887,21 @@ const CRStudio = () => {
         onConfirm={runDialog} onClose={() => setDialog(null)}>
         {cfg.text}
       </ActionDialog>
+
+      <ActionDialog
+        open={Boolean(archiveTarget)}
+        title="Archive this ended schedule?"
+        noteLabel="Note for your history (optional)"
+        notePlaceholder="For example: end of semester archive"
+        confirmLabel="Archive"
+        tone="danger"
+        busy={archiveBusy}
+        error={archiveError}
+        onConfirm={runArchivePrompt}
+        onClose={() => setArchiveTarget(null)}
+      >
+        Archiving makes {[archiveTarget?.branch, archiveTarget?.section && `Section ${archiveTarget.section}`].filter(Boolean).join(' ') || 'this schedule'} read-only for both CRs and students.
+      </ActionDialog>
     </View>
   );
 };
@@ -645,6 +924,8 @@ const st = StyleSheet.create({
   iconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   search: { flex: 1, height: 36, borderRadius: 12, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
   input: { flex: 1, fontSize: 12.5, paddingVertical: 0 },
+  summaryTiles: { flexDirection: 'row', gap: 6 },
+  summaryTile: { flex: 1, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 8, alignItems: 'flex-start', gap: 2 },
   stats: { flexDirection: 'row', gap: 5 },
   stat: { flex: 1, borderRadius: 14, paddingVertical: 6, alignItems: 'center' },
   statVal: { fontSize: 15, fontWeight: '800' },
@@ -654,7 +935,12 @@ const st = StyleSheet.create({
   primary: { minHeight: 36, paddingHorizontal: 12, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   item: { borderRadius: 16, padding: 10, gap: 4 },
   roleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  sched: { width: '100%', borderRadius: 16, overflow: 'hidden', paddingLeft: 14, paddingRight: 10, paddingVertical: 10, gap: 4 },
+  sched: { width: '100%', borderRadius: 16, overflow: 'hidden', paddingLeft: 14, paddingRight: 10, paddingVertical: 10, gap: 6 },
+  schedTop: { gap: 4 },
+  schedFoot: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  studentsPill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4, minHeight: 28 },
+  groupBlock: { gap: 6 },
+  groupHeader: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 9 },
   edge: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
   num: { width: 22, height: 22, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
 });

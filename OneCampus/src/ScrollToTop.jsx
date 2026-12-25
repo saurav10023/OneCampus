@@ -5,6 +5,7 @@ const ScrollContext = createContext({
   registerScrollRef: () => {},
   scrollToTop: () => {},
   scrollToY: () => {},
+  scrollToRef: () => {},
   registerRefreshHandler: () => () => {},
   triggerRefresh: async () => {},
   refreshing: false,
@@ -37,6 +38,27 @@ export const ScrollProvider = ({ defaultRefresh, children }) => {
       /* ignore during screen transition/unmount */
     }
   }, []);
+
+  const scrollToRef = useCallback((targetRef, offset = -12, fallbackY = null) => {
+    const target = targetRef?.current;
+    const scroller = scrollRef.current;
+    const host = scroller?.getInnerViewRef?.() || scroller?.getInnerViewNode?.() || scroller;
+    if (target && host && typeof target.measureLayout === 'function') {
+      try {
+        target.measureLayout(
+          host,
+          (_x, y) => scrollToY(y + offset, true),
+          () => {
+            if (typeof fallbackY === 'number') scrollToY(fallbackY + offset, true);
+          },
+        );
+        return;
+      } catch {
+        /* fallback below */
+      }
+    }
+    if (typeof fallbackY === 'number') scrollToY(fallbackY + offset, true);
+  }, [scrollToY]);
 
   const scrollToTop = useCallback((animated = true) => {
     scrollToY(0, animated);
@@ -76,6 +98,7 @@ export const ScrollProvider = ({ defaultRefresh, children }) => {
         registerScrollRef,
         scrollToTop,
         scrollToY,
+        scrollToRef,
         registerRefreshHandler,
         triggerRefresh,
         refreshing,

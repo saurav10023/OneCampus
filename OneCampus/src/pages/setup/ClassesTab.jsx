@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { rulesApi, subjectsApi, extraApi, errMsg } from '@/api/endpoints';
+import { useSearchParams } from '@/lib/router';
 import { WEEKDAYS } from '@/lib/dates';
 import { Alert, Field, PageSpinner } from '@/components/Ui';
 import { FormLabel, FormModal, shortOf, useNoteDialog } from '@/components/FormKit';
@@ -330,6 +331,7 @@ const ExtraCard = ({ a, subj, readOnly, onEdit, onRemove }) => {
 /* ---------- tab ---------- */
 
 const ClassesTab = ({ setupId, setup, readOnly }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { colors, dark } = useThemeTokens();
   const [rules, setRules] = useState([]);
   const [subjects, setSubjects] = useState([]);
@@ -388,6 +390,43 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (searchParams.get('showArchived') === '1') setShowArchived(true);
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (loading || readOnly || !subjects.length) return;
+    const action = searchParams.get('action');
+    if (action === 'add') {
+      setEditing('new');
+      setForm({ ...blankShared });
+      setSlots([blankSlot]);
+      setInitial(JSON.stringify({ form: { ...blankShared }, slots: [blankSlot] }));
+      setErrors({});
+      setFormError('');
+      setOverlapOk(false);
+    } else if (action === 'grid') {
+      setBitOpen(true);
+    } else if (action === 'match') {
+      setMf({ subjectId: '', collegeAttended: '', collegeHeld: '', note: '' });
+      setMErrors({});
+      setMError('');
+      setMatchOpen(true);
+    } else if (action === 'extra') {
+      const f = { subjectId: '', attendedCount: '0', missedCount: '0', note: '' };
+      setExtraEdit('new');
+      setXf(f);
+      setXInitial(JSON.stringify(f));
+      setXErrors({});
+      setXError('');
+    } else {
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('action');
+    setSearchParams(next, { replace: true });
+  }, [loading, readOnly, subjects.length, searchParams, setSearchParams]);
 
   const subjOf = useMemo(() => {
     const m = {};

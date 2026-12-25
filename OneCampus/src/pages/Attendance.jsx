@@ -16,8 +16,9 @@ import {
   Undo2,
 } from 'lucide-react-native';
 import { attendanceApi, extraApi, errMsg, getCachedSetupOverview } from '@/api/endpoints';
-import { useNavigate, useOutletContext } from '@/lib/router';
+import { useNavigate, useOutletContext, useSearchParams } from '@/lib/router';
 import { usePullToRefresh, useScroll } from '@/ScrollToTop';
+import SetupEndedPrompt from '@/components/SetupEndedPrompt';
 import {
   STATUS_META,
   getTonePalette,
@@ -320,8 +321,9 @@ const SubjectCard = React.memo(function SubjectCard({
 /* ---------- screen ---------- */
 
 const Attendance = () => {
-  const { setup } = useOutletContext() || {};
+  const { setup, reload: reloadSetup } = useOutletContext() || {};
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { colors, dark } = useThemeTokens();
   const palette = useMemo(() => getTonePalette(colors), [colors]);
   const { scrollToY } = useScroll();
@@ -331,11 +333,11 @@ const Attendance = () => {
   const setupId = setup?._id;
   const target = setup?.targetPercentage ?? 75;
 
-  const [showArchived, setShowArchived] = useState(false);
-  const [data, setData] = useState(() => getCachedSetupOverview(setupId, false, 300000));
-  const [loading, setLoading] = useState(() => !getCachedSetupOverview(setupId, false, 300000));
+  const [showArchived, setShowArchived] = useState(() => searchParams.get('archived') === '1');
+  const [data, setData] = useState(() => getCachedSetupOverview(setupId, false, 180000, { freshOnly: true }));
+  const [loading, setLoading] = useState(() => !getCachedSetupOverview(setupId, false, 180000, { freshOnly: true }));
   const [error, setError] = useState('');
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState(() => (searchParams.get('filter') === 'critical' ? 'critical' : 'all'));
   const [openIds, setOpenIds] = useState(() => new Set());
   const [showCritical, setShowCritical] = useState(false);
   const [showCalPrompt, setShowCalPrompt] = useState(false);
@@ -365,6 +367,11 @@ const Attendance = () => {
     // Ignore responses from older requests (e.g. toggling "Archived" quickly)
     const requestId = ++requestRef.current;
     setError('');
+    const fresh = getCachedSetupOverview(setupId, showArchived, 180000, { freshOnly: true });
+    if (fresh) {
+      setData(fresh);
+      setLoading(false);
+    }
     try {
       const res = await attendanceApi.overview(setupId, showArchived);
       if (requestId === requestRef.current) setData(res);
@@ -378,6 +385,25 @@ const Attendance = () => {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    const wantedFilter = searchParams.get('filter');
+    if (wantedFilter === 'critical') setFilter('critical');
+    else if (wantedFilter === 'all') setFilter('all');
+    if (searchParams.get('archived') === '1') setShowArchived(true);
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (loading || searchParams.get('focus') !== 'planner') return undefined;
+    const t = setTimeout(() => {
+      scrollToY(Math.max(0, plannerY.current - 12), true);
+    }, 120);
+    if (typeof t.unref === 'function') t.unref();
+    const next = new URLSearchParams(searchParams);
+    next.delete('focus');
+    setSearchParams(next, { replace: true });
+    return () => clearTimeout(t);
+  }, [loading, searchParams, setSearchParams, scrollToY]);
 
   usePullToRefresh(load);
 
@@ -551,6 +577,13 @@ const Attendance = () => {
       </View>
 
       {error ? <Alert type="error" style={styles.gapB}>{error}</Alert> : null}
+
+      <SetupEndedPrompt
+        setup={setup}
+        style={styles.gapB}
+        onArchived={() => reloadSetup?.()}
+        onDeleted={() => reloadSetup?.()}
+      />
 
       {erpResult ? (
         <Alert type="success" style={styles.gapB}>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, AppState, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import {
   CalendarDays,
   CalendarPlus,
@@ -18,11 +18,12 @@ import {
 import { occurrencesApi, errMsg } from '@/api/endpoints';
 import { useOutletContext, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
-import { addDays, dayLabel } from '@/lib/dates';
+import { addDays, dayLabel, isVisibleClass, nowMinutesInZone, todayInZone } from '@/lib/dates';
 import { dayNum } from '@/lib/dateui';
 import { Alert, Modal, PageHeader, PageSpinner } from '@/components/Ui';
 import { FadeIn, Skeleton } from '@/components/Ux';
 import OfficialConnectPrompt from '@/components/OfficialConnectPrompt';
+import SetupEndedPrompt from '@/components/SetupEndedPrompt';
 import RulesPanel from './timetable/RulesPanel';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { toneFor } from '@/styles/tones';
@@ -153,13 +154,14 @@ const tagClasses = (list, isToday, now) => {
 };
 
 /* Re-renders every 30s so "now", "next" and countdowns stay correct */
-const useClock = () => {
-  const [now, setNow] = useState(nowMin);
+const useClock = (timezone) => {
+  const [, setTick] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => setNow(nowMin()), 30000);
+    const t = setInterval(() => setTick((n) => n + 1), 30000);
+    if (typeof t.unref === 'function') t.unref();
     return () => clearInterval(t);
-  }, []);
-  return now;
+  }, [timezone]);
+  return nowMinutesInZone(timezone);
 };
 
 /* ═════════ Small glass building blocks ═════════ */
@@ -757,7 +759,7 @@ const Timetable = () => {
   const { setup, reload: reloadSetup } = useOutletContext() || {};
   const { colors, dark } = useThemeTokens();
   const [params, setParams] = useSearchParams();
-  const now = useClock();
+  const now = useClock(setup?.timezone);
 
   const wanted = params.get('view');
   const view = VIEWS.some((v) => v.key === wanted) ? wanted : DEFAULT_VIEW;
@@ -765,6 +767,8 @@ const Timetable = () => {
 
   const [date, setDate] = useState(null);
   const [week, setWeek] = useState(null);
+  const weekRef = useRef(week);
+  weekRef.current = week;
   const [selected, setSelected] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -785,7 +789,18 @@ const Timetable = () => {
     setBusy(true);
     try {
       const data = await occurrencesApi.week(setup._id, date);
-      if (id === requestId.current) setWeek(data);
+      if (id === requestId.current) {
+        const filtered = data
+          ? {
+              ...data,
+              days: (data.days || []).map((d) => ({
+                ...d,
+                classes: (d.classes || []).filter((c) => isVisibleClass(c, setup, d.date)),
+              })),
+            }
+          : data;
+        setWeek(filtered);
+      }
     } catch (e) {
       if (id === requestId.current) setError(errMsg(e, 'Could not load the week'));
     } finally {
@@ -794,7 +809,7 @@ const Timetable = () => {
         setBusy(false);
       }
     }
-  }, [setup._id, date]);
+  }, [setup, date]);
 
   useEffect(() => {
     if (view !== 'rules') load();
@@ -804,11 +819,40 @@ const Timetable = () => {
     if (!setup?._id) return;
     setBaseError('');
     try {
-      setBase(await occurrencesApi.week(setup._id, null));
+      const data = await occurrencesApi.week(setup._id, null);
+      const filtered = data
+        ? {
+            ...data,
+            days: (data.days || []).map((d) => ({
+              ...d,
+              classes: (d.classes || []).filter((c) => isVisibleClass(c, setup, d.date)),
+            })),
+          }
+        : data;
+      setBase(filtered);
     } catch (e) {
       setBaseError(errMsg(e, 'Could not load your weekly schedule'));
     }
-  }, [setup._id]);
+  }, [setup]);
+
+  useEffect(() => {
+    const checkDay = () => {
+      const todayDay = (weekRef.current?.days || []).find((d) => d.isToday);
+      if (todayDay && todayDay.date !== todayInZone(setup?.timezone)) {
+        if (view === 'rules') loadBase();
+        else load();
+      }
+    };
+    const timer = setInterval(checkDay, 60000);
+    if (typeof timer.unref === 'function') timer.unref();
+    const sub = AppState?.addEventListener?.('change', (state) => {
+      if (state === 'active') checkDay();
+    });
+    return () => {
+      clearInterval(timer);
+      sub?.remove?.();
+    };
+  }, [load, loadBase, view, setup?.timezone]);
 
   useEffect(() => {
     if (view === 'rules') loadBase();
@@ -937,6 +981,7 @@ const Timetable = () => {
           setVersion((v) => v + 1);
         }}
       />
+      <SetupEndedPrompt setup={setup} onArchived={() => reloadSetup?.()} onDeleted={() => reloadSetup?.()} />
       <ViewTabs value={view} onChange={setView} />
 
       {view === 'rules' ? (

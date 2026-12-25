@@ -17,6 +17,7 @@ const RouterStateContext = createContext({
 const OutletDataContext = createContext(undefined);
 
 const TAB_ROUTES = {
+  Home: '/',
   Dashboard: '/dashboard',
   Timetable: '/timetable',
   Attendance: '/attendance',
@@ -25,7 +26,6 @@ const TAB_ROUTES = {
 };
 
 const STACK_PATHS = {
-  Home: '/',
   Login: '/login',
   Register: '/register',
   Onboarding: '/onboarding/setup',
@@ -33,6 +33,7 @@ const STACK_PATHS = {
   Profile: '/profile',
   CRStudio: '/cr-studio',
   AdminUsers: '/admin/users',
+  Explore: '/explore',
   Support: '/support',
   Privacy: '/privacy',
 };
@@ -95,7 +96,7 @@ function getDeepestRoute(state) {
 function routeToPathname(route) {
   if (!route) return '/';
   // Tabs may not have mounted their own state yet.
-  if (route.name === 'MainTabs') return TAB_ROUTES[route.params?.screen] || TAB_ROUTES.Dashboard;
+  if (route.name === 'MainTabs') return TAB_ROUTES[route.params?.screen] || TAB_ROUTES.Home;
   if (TAB_ROUTES[route.name]) return TAB_ROUTES[route.name];
   if (STACK_PATHS[route.name]) return STACK_PATHS[route.name];
   const dynamic = DYNAMIC_ROUTES.find((r) => r.name === route.name);

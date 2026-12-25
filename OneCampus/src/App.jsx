@@ -1,10 +1,11 @@
-import React, { useMemo } from 'react';
+import React, { useContext, useMemo } from 'react';
 import { DefaultTheme, DarkTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { BarChart3, CalendarDays, CalendarRange, Layers, LayoutDashboard } from 'lucide-react-native';
+import { BarChart3, CalendarDays, CalendarRange, Home as HomeIcon, Layers, LayoutDashboard } from 'lucide-react-native';
 
 import { navigationRef, RouterSync, useRouterBridge } from '@/lib/router';
+import { AuthContext } from '@/context/AuthContext';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import { useThemeTokens } from '@/styles/darkTheme';
 import Layout from '@/Layout';
@@ -30,6 +31,7 @@ import Calendar from '@/pages/Calendar';
 import AdminUsers from '@/pages/AdminUsers';
 import Support from '@/pages/Support';
 import PrivacyPolicy from '@/pages/PrivacyPolicy';
+import Explore from '@/pages/Explore';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -67,11 +69,19 @@ const withActiveSetup = (Component, hideFooter = false) =>
     );
   };
 
-const HomeScreen = withPublic(Home);
+function HomeScreen() {
+  const auth = useContext(AuthContext);
+  return (
+    <Layout hideFooter={Boolean(auth?.user)}>
+      <Home />
+    </Layout>
+  );
+}
 const LoginScreen = withPublic(Login);
 const RegisterScreen = withPublic(Register);
 const SupportScreen = withPublic(Support);
 const PrivacyScreen = withPublic(PrivacyPolicy);
+const ExploreScreen = withPublic(Explore);
 const NotFoundScreen = withPublic(NotFound);
 
 const OnboardingScreen = withProtected(Onboarding);
@@ -89,6 +99,7 @@ const TimetableTabScreen = withActiveSetup(Timetable, true);
 const OfficialScreen = withActiveSetup(Official);
 
 const TAB_ICONS = {
+  Home: HomeIcon,
   Dashboard: LayoutDashboard,
   Attendance: BarChart3,
   Calendar: CalendarRange,
@@ -102,14 +113,17 @@ const TAB_ICON_RENDERERS = Object.fromEntries(
   Object.entries(TAB_ICONS).map(([name, Icon]) => [
     name,
     function TabIcon({ color, size }) {
-      return <Icon size={Math.min(size, 20)} color={color} />;
+      return <Icon size={size} color={color} />;
     },
   ])
 );
 
 function MainTabs() {
+  const auth = useContext(AuthContext);
+  const showHomeBar = Boolean(auth?.user);
   return (
     <Tab.Navigator
+      initialRouteName="Home"
       tabBar={renderTabBar}
       screenOptions={({ route }) => ({
         headerShown: false,
@@ -118,6 +132,14 @@ function MainTabs() {
         tabBarIcon: TAB_ICON_RENDERERS[route.name] || TAB_ICON_RENDERERS.Dashboard,
       })}
     >
+      <Tab.Screen
+        name="Home"
+        component={HomeScreen}
+        options={{
+          tabBarLabel: 'Home',
+          tabBarStyle: showHomeBar ? undefined : { display: 'none' },
+        }}
+      />
       <Tab.Screen name="Dashboard" component={DashboardTabScreen} options={{ tabBarLabel: 'Today' }} />
       <Tab.Screen name="Timetable" component={TimetableTabScreen} options={{ tabBarLabel: 'Timetable' }} />
       <Tab.Screen name="Attendance" component={AttendanceTabScreen} options={{ tabBarLabel: 'Attendance' }} />
@@ -151,19 +173,19 @@ function NavigatorShell() {
   return (
     <NavigationContainer ref={navigationRef} theme={navTheme} onReady={syncFromNav} onStateChange={syncFromNav}>
       <Stack.Navigator
-        initialRouteName="Home"
+        initialRouteName="MainTabs"
         screenOptions={{
           headerShown: false,
           animation: 'slide_from_right',
           contentStyle: { backgroundColor: colors.page },
         }}
       >
-        <Stack.Screen name="Home" component={HomeScreen} options={{ animation: 'fade' }} />
+        <Stack.Screen name="MainTabs" component={MainTabs} options={{ animation: 'fade' }} />
         <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="Register" component={RegisterScreen} />
         <Stack.Screen name="Support" component={SupportScreen} />
         <Stack.Screen name="Privacy" component={PrivacyScreen} />
-        <Stack.Screen name="MainTabs" component={MainTabs} options={{ animation: 'fade' }} />
+        <Stack.Screen name="Explore" component={ExploreScreen} />
         <Stack.Screen name="Onboarding" component={OnboardingScreen} />
         <Stack.Screen name="SetupDetail" component={SetupDetailScreen} getId={({ params }) => params?.setupId} />
         <Stack.Screen name="Official" component={OfficialScreen} />

@@ -5,6 +5,7 @@ import {
   GraduationCap, Pencil, Plus, Sparkles, Sun, Trash2,
 } from 'lucide-react-native';
 import { eventsApi, errMsg, toDateInput } from '@/api/endpoints';
+import { useSearchParams } from '@/lib/router';
 import { Alert, Button, Field, Modal, Warnings, fmtDate } from '@/components/Ui';
 import { ConfirmDialog, FadeIn, Flash, SkeletonList, useFlash } from '@/components/Ux';
 import { daysBetween, dayNum, isoOf, monthKey, monthLabel, monthShort, todayISO } from '@/lib/dateui';
@@ -212,6 +213,7 @@ const EventCard = ({ ev, open, onToggle, readOnly, past, palette, onEdit, onRemo
 /* ---------- tab ---------- */
 
 const CalendarTab = ({ setupId, readOnly }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { colors, dark } = useThemeTokens();
   const palette = useMemo(() => getTonePalette(colors), [colors]);
 
@@ -244,6 +246,24 @@ const CalendarTab = ({ setupId, readOnly }) => {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (loading || readOnly) return;
+    if (searchParams.get('action') !== 'add') return;
+    const type = searchParams.get('type');
+    const validType = TYPES.some((t) => t.key === type) ? type : 'holiday';
+    setEditing('new');
+    setForm({
+      ...blank,
+      type: validType,
+      affectsClasses: validType === 'quiz' ? 'false' : '',
+    });
+    setFormError('');
+    const next = new URLSearchParams(searchParams);
+    next.delete('action');
+    next.delete('type');
+    setSearchParams(next, { replace: true });
+  }, [loading, readOnly, searchParams, setSearchParams]);
 
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
 
