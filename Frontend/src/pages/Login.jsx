@@ -28,7 +28,8 @@ export default function Login() {
     getSavedAccounts().then(setSavedAccounts).catch(() => {});
   }, []);
 
-  const from = location.state?.from?.pathname || "/dashboard";
+  const fromLoc = location.state?.from;
+  const from = fromLoc?.pathname ? `${fromLoc.pathname}${fromLoc.search || ""}` : "/";
   const notice = location.state?.registered ? "Your account is ready. Log in to get started." : "";
 
   if (user) return <Navigate to={from} replace />;

@@ -32,6 +32,8 @@ export default function ScheduleCard({
   att,
   target = 75,
   remaining,
+  focusSignal = 0,
+  highlighted = false,
 }) {
   const todayIso = today?.date || toIso(new Date());
   const [selectedIso, setSelectedIso] = useState(todayIso);
@@ -46,6 +48,15 @@ export default function ScheduleCard({
   useEffect(() => {
     setSelectedIso(todayIso);
   }, [todayIso]);
+
+  useEffect(() => {
+    if (focusSignal > 0) {
+      setSelectedIso(todayIso);
+      setInspect(null);
+      setOverrideTarget(null);
+      setLoadErr("");
+    }
+  }, [focusSignal, todayIso]);
 
   const bySubject = useMemo(() => {
     const m = {};
@@ -165,7 +176,12 @@ export default function ScheduleCard({
 
   return (
     <>
-      <Card className="p-4 sm:p-5 space-y-4">
+      <Card
+        className={cx(
+          "p-4 sm:p-5 space-y-4 transition-all duration-300",
+          highlighted && "ring-2 ring-[color:var(--accent)] ring-offset-2 ring-offset-[color:var(--page)]"
+        )}
+      >
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

@@ -5,13 +5,24 @@ import AttendanceCard from "./AttendanceCard";
 import SkipPlanner from "./SkipPlanner";
 import { WeekCard, EventsCard, OfficialCard } from "./CalendarPanels";
 
-export default function DashboardView({ vm, remaining, note, onMark, onBulkMark, onReadAll, onLoadDay }) {
+export default function DashboardView({
+  vm,
+  remaining,
+  note,
+  onMark,
+  onBulkMark,
+  onReadAll,
+  onLoadDay,
+  scheduleSectionRef,
+  markFocusSignal = 0,
+  markHighlighted = false,
+}) {
   return (
     <div className="space-y-3 sm:space-y-4">
       <StudentBriefBar vm={vm} note={note} onBulkMark={onBulkMark} onReadAll={onReadAll} />
 
       <div className="grid lg:grid-cols-12 gap-3 sm:gap-4 items-start">
-        <div className="lg:col-span-7 min-w-0">
+        <div ref={scheduleSectionRef} className="lg:col-span-7 min-w-0 scroll-mt-24">
           {vm.today ? (
             <ScheduleCard
               today={vm.today}
@@ -24,6 +35,8 @@ export default function DashboardView({ vm, remaining, note, onMark, onBulkMark,
               att={vm.att}
               target={vm.target}
               remaining={remaining}
+              focusSignal={markFocusSignal}
+              highlighted={markHighlighted}
             />
           ) : (
             <Card className="p-5 text-[13.5px] text-[color:var(--muted)]">Today&apos;s classes could not be loaded.</Card>

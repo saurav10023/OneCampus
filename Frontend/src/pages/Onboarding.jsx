@@ -79,7 +79,7 @@ const Onboarding = () => {
     }
   };
 
-  const finish = () => navigate("/dashboard", { replace: true });
+  const finish = () => navigate("/", { replace: true });
 
   return (
     <div className="max-w-xl mx-auto px-3 sm:px-6 pt-3 pb-24 sm:pt-6 lg:pb-8">

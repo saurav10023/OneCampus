@@ -85,14 +85,26 @@ export default function Dashboard() {
 
   const aliveRef = useRef(true);
   const todayDateRef = useRef(today?.date || "");
+  const todaySectionRef = useRef(null);
   todayDateRef.current = today?.date || "";
 
   useEffect(() => {
-    if (searchParams.get("help") !== "1") return;
-    setHelpOpen(true);
-    const next = new URLSearchParams(searchParams);
-    next.delete("help");
-    setSearchParams(next, { replace: true });
+    if (searchParams.get("help") === "1") {
+      setHelpOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete("help");
+      setSearchParams(next, { replace: true });
+      return;
+    }
+    if (searchParams.get("focus") === "mark") {
+      const t = setTimeout(() => {
+        todaySectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      }, 120);
+      const next = new URLSearchParams(searchParams);
+      next.delete("focus");
+      setSearchParams(next, { replace: true });
+      return () => clearTimeout(t);
+    }
   }, [searchParams, setSearchParams]);
 
   const remaining = useRemainingClasses(setup, {
@@ -411,7 +423,7 @@ export default function Dashboard() {
           {/* Main 2-column grid on desktop: Today + Backlog/Tomorrow/Browse */}
           <div className="grid lg:grid-cols-12 gap-5 items-start">
             {/* Left: Today's classes + bulk catchup */}
-            <div className="lg:col-span-7 space-y-4">
+            <div ref={todaySectionRef} className="lg:col-span-7 space-y-4 scroll-mt-24">
               <Card className="p-4 sm:p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>

@@ -117,14 +117,14 @@ export const FEATURES = [
   {
     id: "today",
     category: "daily",
-    title: "Today's Classes",
+    title: "Mark Today's Classes",
     description: "Mark today's lectures Present, Absent, or Excused and view upcoming classes.",
     location: "Today (/dashboard)",
     icon: LayoutDashboard,
-    to: "/dashboard",
+    to: "/dashboard?focus=mark",
     auth: true,
     popular: true,
-    keywords: ["today", "dashboard", "mark attendance", "present", "absent", "excused", "backlog", "classes today"],
+    keywords: ["today", "dashboard", "mark class", "mark attendance", "present", "absent", "excused", "backlog", "classes today"],
   },
   {
     id: "attendance",

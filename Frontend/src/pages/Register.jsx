@@ -57,7 +57,7 @@ export default function Register() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  if (user) return <Navigate to="/dashboard" replace />;
+  if (user) return <Navigate to="/" replace />;
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const strength = strengthOf(form.password);

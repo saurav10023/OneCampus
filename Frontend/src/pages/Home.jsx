@@ -1,6 +1,6 @@
-import { useCallback } from "react";
-import { Link, Navigate } from "react-router-dom";
-import { AlertTriangle, Layers, LayoutDashboard, Megaphone, Moon, RefreshCw, Sun, Sunrise, Sunset } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, Navigate, useNavigate } from "react-router-dom";
+import { AlertTriangle, CheckCircle2, ClipboardCheck, Layers, LayoutDashboard, Moon, RefreshCw, Sun, Sunrise, Sunset } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { Alert, Button, cx } from "../components/Ui";
 import { useRemainingClasses } from "../lib/useRemainingClasses";
@@ -28,10 +28,45 @@ const LiveDashboard = ({ vm, ...rest }) => {
 };
 
 const LiveHome = ({ user }) => {
+  const navigate = useNavigate();
   const live = useLive(true);
   const vm = live.vm;
   const first = (user.fullName || user.username || "there").split(/\s+/)[0];
   const forceReload = useCallback(() => live.reload({ force: true }), [live]);
+
+  const scheduleSectionRef = useRef(null);
+  const highlightTimerRef = useRef(null);
+  const [markFocusSignal, setMarkFocusSignal] = useState(0);
+  const [markHighlighted, setMarkHighlighted] = useState(false);
+
+  useEffect(
+    () => () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    },
+    []
+  );
+
+  const todayClasses = vm?.today?.classes;
+  const todayStats = useMemo(() => {
+    const classes = Array.isArray(todayClasses) ? todayClasses : [];
+    const active = classes.filter(
+      (c) => c && c.lock !== "official_cancellation" && c.lock !== "outside_range"
+    );
+    const pending = active.filter((c) => !c.status || c.status === "pending").length;
+    return { total: active.length, pending };
+  }, [todayClasses]);
+
+  const handleMarkClass = useCallback(() => {
+    if (vm?.today && scheduleSectionRef.current) {
+      setMarkFocusSignal((n) => n + 1);
+      setMarkHighlighted(true);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = setTimeout(() => setMarkHighlighted(false), 1600);
+      scheduleSectionRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      navigate("/dashboard?focus=mark");
+    }
+  }, [vm, navigate]);
 
   if (live.noSetup) {
     return <Navigate to={live.redirectTo || (live.hasSetups ? "/setups" : "/onboarding/setup")} replace />;
@@ -56,23 +91,39 @@ const LiveHome = ({ user }) => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <Link
               to={vm ? ROUTES.dashboard : ROUTES.setups}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--hover)] transition-colors"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--hover)] transition-colors"
             >
               {vm ? <LayoutDashboard className="w-4 h-4 text-[color:var(--accent-soft)]" /> : <Layers className="w-4 h-4 text-[color:var(--accent-soft)]" />}
               {vm ? "Dashboard" : "Open setups"}
             </Link>
 
-            {vm && (vm.cr || user.role === "admin") && (
-              <Link
-                to={ROUTES.crStudio}
-                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--hover)] transition-colors"
+            {vm && (
+              <button
+                type="button"
+                onClick={handleMarkClass}
+                aria-label={
+                  todayStats.pending > 0
+                    ? `Mark class, ${todayStats.pending} left today`
+                    : "Mark class"
+                }
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--accent)] dark:bg-[#F4F4F5] text-white dark:text-[#111113] text-[13.5px] font-bold hover:brightness-95 active:scale-[0.985] transition-all shadow-sm"
               >
-                <Megaphone className="w-4 h-4 text-[color:var(--violet-icon)]" />
-                CR Studio
-              </Link>
+                <ClipboardCheck className="w-4 h-4 shrink-0" />
+                <span>Mark class</span>
+                {todayStats.pending > 0 ? (
+                  <span className="inline-flex items-center rounded-full bg-white/20 dark:bg-black/10 px-2 py-0.5 text-[11px] font-bold tabular-nums">
+                    {todayStats.pending} left
+                  </span>
+                ) : todayStats.total > 0 ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/20 dark:bg-black/10 px-2 py-0.5 text-[11px] font-bold">
+                    <CheckCircle2 className="w-3 h-3" />
+                    Done
+                  </span>
+                ) : null}
+              </button>
             )}
 
             <button
@@ -80,7 +131,7 @@ const LiveHome = ({ user }) => {
               onClick={forceReload}
               aria-label="Refresh home"
               title="Refresh"
-              className="w-10 h-10 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] flex items-center justify-center text-[color:var(--ink)] hover:bg-[color:var(--hover)] transition-colors"
+              className="w-10 h-10 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] flex items-center justify-center text-[color:var(--ink)] hover:bg-[color:var(--hover)] transition-colors shrink-0"
             >
               <RefreshCw className={cx("w-4 h-4", live.loading && "animate-spin")} />
             </button>
@@ -128,6 +179,9 @@ const LiveHome = ({ user }) => {
           onBulkMark={live.bulkMarkToday}
           onReadAll={live.readAll}
           onLoadDay={live.loadDay}
+          scheduleSectionRef={scheduleSectionRef}
+          markFocusSignal={markFocusSignal}
+          markHighlighted={markHighlighted}
         />
       ) : null}
     </div>
