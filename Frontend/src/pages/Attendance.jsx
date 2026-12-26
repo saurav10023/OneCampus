@@ -2,12 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { AlertTriangle, ArrowDown, ArrowRight, CalendarClock, CalendarRange, Calculator, CheckCircle2, ChevronDown, RefreshCw, Undo2 } from "lucide-react";
 import { attendanceApi, extraApi, errMsg, getCachedSetupOverview } from "../api/endpoints";
+import { getCached, isSameSnapshot, setCached } from "../lib/appCache";
+import { isNetworkOfflineError, overlayQueuedMarksOnAttendance, useOfflineQueue } from "../lib/offlineQueue";
 import { STATUS_META, overallOf, plural, readRow, rowsOf, semesterPlan, statusOf, toneBox, toneText } from "../lib/attendance";
 import { useRemainingClasses } from "../lib/useRemainingClasses";
 import { Alert, Button, Card, EmptyState, Field, Modal, PageSpinner, ProgressBar, cx } from "../components/Ui";
 import Ring from "../components/Ring";
 import AttendancePlanner from "../components/AttendancePlanner";
 import SetupEndedPrompt from "../components/SetupEndedPrompt";
+import SyncStatusPill from "../components/SyncStatusPill";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1";
 
@@ -70,11 +73,18 @@ const Attendance = () => {
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
 
-  const [data, setData] = useState(() => getCachedSetupOverview(setupId, false, 180000, { freshOnly: true }));
-  const [extras, setExtras] = useState([]);
   const [showArchived, setShowArchived] = useState(() => searchParams.get("archived") === "1");
-  const [loading, setLoading] = useState(() => !getCachedSetupOverview(setupId, false, 180000, { freshOnly: true }));
+  const [data, setData] = useState(() =>
+    showArchived ? null : getCachedSetupOverview(setupId, false)
+  );
+  const [extras, setExtras] = useState(() =>
+    showArchived ? [] : getCached(`setup:${setupId}:extra`)?.value || []
+  );
+  const [loading, setLoading] = useState(() => (showArchived ? true : !getCachedSetupOverview(setupId, false)));
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [error, setError] = useState("");
+  const queue = useOfflineQueue(setupId);
   const [filter, setFilter] = useState(() => (searchParams.get("filter") === "critical" ? "critical" : "all")); // "all" | "critical"
   const [openIds, setOpenIds] = useState(() => new Set());
   const [showCritical, setShowCritical] = useState(false);
@@ -92,27 +102,43 @@ const Attendance = () => {
   const plannerRef = useRef(null);
   const criticalRef = useRef(null);
 
-  const rawRows = useMemo(() => rowsOf(data).map(readRow), [data]);
+  const effectiveData = useMemo(
+    () => (showArchived ? data : overlayQueuedMarksOnAttendance(setupId, data, queue.items)),
+    [data, setupId, showArchived, queue.items]
+  );
+  const rawRows = useMemo(() => rowsOf(effectiveData).map(readRow), [effectiveData]);
   const remaining = useRemainingClasses(setup, { subjects: rawRows, enabled: Boolean(setupId) });
   const remainingReady = remaining.status === "ready";
 
   const load = useCallback(async () => {
     setError("");
-    const fresh = getCachedSetupOverview(setupId, showArchived, 180000, { freshOnly: true });
-    setData(fresh);
-    setLoading(!fresh);
+    const cached = showArchived ? null : getCachedSetupOverview(setupId, false);
+    const cachedExtra = showArchived ? [] : getCached(`setup:${setupId}:extra`)?.value || [];
+    setData((prev) => cached || (showArchived ? null : prev));
+    if (!showArchived && cachedExtra.length) setExtras(cachedExtra);
+    setLoading(!cached);
+    setSyncing(true);
     try {
       const [overview, exRes] = await Promise.all([
         attendanceApi.overview(setupId, showArchived),
-        extraApi.list(setupId).catch(() => []),
+        extraApi.list(setupId).catch(() => null),
       ]);
-      setData(overview);
-      const exList = Array.isArray(exRes) ? exRes : exRes?.extraClasses || exRes?.items || [];
-      setExtras(exList);
+      setData((prev) => (isSameSnapshot(prev, overview) ? prev : overview));
+      if (exRes) {
+        const exList = Array.isArray(exRes) ? exRes : exRes?.extraClasses || exRes?.items || [];
+        if (!showArchived) setCached(`setup:${setupId}:extra`, exList, { persist: true });
+        setExtras((prev) => (isSameSnapshot(prev, exList) ? prev : exList));
+      }
+      setOffline(false);
     } catch (e) {
-      setError(errMsg(e, "Could not load attendance"));
+      const offlineHit = isNetworkOfflineError(e);
+      setOffline(offlineHit);
+      if (!cached || !offlineHit) {
+        setError(errMsg(e, "Could not load attendance"));
+      }
     } finally {
       setLoading(false);
+      setSyncing(false);
     }
   }, [setupId, showArchived]);
 
@@ -147,11 +173,11 @@ const Attendance = () => {
   const erpSubjects = useMemo(() => extras.filter((x) => (Number(x.attended) || 0) !== 0 || (Number(x.held) || 0) !== 0), [extras]);
 
   const overall = useMemo(() => {
-    if (!data) return null;
-    const o = overallOf(data);
+    if (!effectiveData) return null;
+    const o = overallOf(effectiveData);
     const left = remainingReady ? rows.reduce((s, r) => s + (r.left || 0), 0) : null;
     return { ...o, left };
-  }, [data, rows, remainingReady]);
+  }, [effectiveData, rows, remainingReady]);
 
   const overallStatus = statusOf(overall?.pct, target);
   const overallTone = STATUS_META[overallStatus].tone;
@@ -254,7 +280,16 @@ const Attendance = () => {
       {/* ---------------- compact heading ---------------- */}
       <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
         <div className="min-w-0 flex-1">
-          <h1 className="text-[20px] font-semibold leading-tight text-[color:var(--ink)] sm:text-[22px]">Attendance</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-[20px] font-semibold leading-tight text-[color:var(--ink)] sm:text-[22px]">Attendance</h1>
+            <SyncStatusPill
+              syncing={syncing}
+              offline={offline}
+              queuedCount={queue.count}
+              flushing={queue.flushing}
+              onRetry={load}
+            />
+          </div>
           <p className="truncate text-[12.5px] text-[color:var(--muted)]">Target {target}% - {setup.name}</p>
         </div>
         <label className="order-last inline-flex min-h-9 w-full cursor-pointer items-center gap-2 text-[12.5px] text-[color:var(--body)] sm:order-none sm:w-auto">

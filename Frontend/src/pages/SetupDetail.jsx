@@ -16,7 +16,10 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { setupsApi, errMsg } from "../api/endpoints";
+import { getCached, isSameSnapshot, setCached } from "../lib/appCache";
+import { isNetworkOfflineError } from "../lib/offlineQueue";
 import { Alert, Button, Card, cx, fmtDate } from "../components/Ui";
+import SyncStatusPill from "../components/SyncStatusPill";
 import SubjectsTab from "./setup/SubjectsTab";
 import ClassesTab from "./setup/ClassesTab";
 import CalendarTab from "./setup/CalendarTab";
@@ -141,9 +144,12 @@ const SetupDetail = () => {
   const { user, refreshUser } = useAuth();
   const [params, setParams] = useSearchParams();
 
-  const [setup, setSetup] = useState(null);
+  const cachedDetail = getCached(`setup:${setupId}:detail`)?.value || null;
+  const [setup, setSetup] = useState(() => cachedDetail);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedDetail);
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [activating, setActivating] = useState(false);
   const [flashMsg, flash] = useFlash();
 
@@ -159,12 +165,34 @@ const SetupDetail = () => {
 
   useEffect(() => {
     let alive = true;
-    setLoading(true);
+    const cached = getCached(`setup:${setupId}:detail`)?.value || null;
+    if (cached) setSetup(cached);
+    setLoading(!cached);
+    setSyncing(true);
     setupsApi
       .get(setupId)
-      .then((s) => alive && setSetup(s))
-      .catch((e) => alive && setError(errMsg(e, "Could not load this setup")))
-      .finally(() => alive && setLoading(false));
+      .then((s) => {
+        if (!alive) return;
+        setSetup((prev) => (isSameSnapshot(prev, s) ? prev : s));
+        if (s && s.status !== "archived") {
+          setCached(`setup:${setupId}:detail`, s, { persist: true });
+        }
+        setOffline(false);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        const offlineHit = isNetworkOfflineError(e);
+        setOffline(offlineHit);
+        if (!cached || !offlineHit) {
+          setError(errMsg(e, "Could not load this setup"));
+        }
+      })
+      .finally(() => {
+        if (alive) {
+          setLoading(false);
+          setSyncing(false);
+        }
+      });
     return () => {
       alive = false;
     };
@@ -263,6 +291,7 @@ const SetupDetail = () => {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <h1 className="min-w-0 text-[19px] sm:text-[22px] font-semibold tracking-tight leading-tight text-[color:var(--ink)] break-words">{setup.name}</h1>
+                <SyncStatusPill syncing={syncing} offline={offline} />
                 {isCurrent && (
                   <Chip>
                     <CheckCircle2 className="w-3 h-3" aria-hidden="true" />Current

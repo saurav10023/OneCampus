@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BookOpen, ListPlus, Plus, Search } from "lucide-react";
 import { officialSchedulesApi, errMsg } from "../../api/endpoints";
+import { getCached, isSameSnapshot, setCached } from "../../lib/appCache";
+import { isNetworkOfflineError } from "../../lib/offlineQueue";
 import { isWithdrawn } from "../../lib/prompt";
 import { Alert, Badge, Button, Card, EmptyState, Field, PageSpinner, cx } from "../../components/Ui";
 import { FormModal, RowActions, focusFirstInvalid, shortOf, useNoteDialog } from "../../components/FormKit";
@@ -14,8 +16,9 @@ const blank = { name: "", code: "", note: "" };
 const MAX_SCHEDULE_SUBJECTS = 20;
 
 const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
-  const [list, setList] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cachedSubj = getCached(`crSchedule:${scheduleId}:subjects`)?.value || null;
+  const [list, setList] = useState(() => cachedSubj || []);
+  const [loading, setLoading] = useState(() => !cachedSubj);
   const [error, setError] = useState("");
 
   const [editing, setEditing] = useState(null);
@@ -29,11 +32,16 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
   const [bulkOpen, setBulkOpen] = useState(false);
 
   const load = useCallback(async () => {
+    const cached = getCached(`crSchedule:${scheduleId}:subjects`)?.value || null;
     try {
-      setList(await api.list(scheduleId));
+      const next = await api.list(scheduleId);
+      setList((prev) => (isSameSnapshot(prev, next) ? prev : next));
+      setCached(`crSchedule:${scheduleId}:subjects`, next, { persist: true });
       setError("");
     } catch (e) {
-      setError(errMsg(e, "Could not load subjects"));
+      if (!cached || !isNetworkOfflineError(e)) {
+        setError(errMsg(e, "Could not load subjects"));
+      }
     } finally {
       setLoading(false);
     }

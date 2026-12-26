@@ -12,6 +12,7 @@ import HomeLoader from "../components/home/HomeLoader";
 import Landing from "../components/home/Landing";
 import NoSetupNavigator from "../components/NoSetupNavigator";
 import SetupEndedPrompt from "../components/SetupEndedPrompt";
+import SyncStatusPill from "../components/SyncStatusPill";
 
 const DayIcon = ({ className = "w-4 h-4" }) => {
   const h = new Date().getHours();
@@ -80,10 +81,19 @@ const LiveHome = ({ user }) => {
               {first.charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0">
-              <p className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[color:var(--muted)]">
-                <DayIcon className="w-3.5 h-3.5" />
-                <span>{fmtLong(vm?.today?.date || toIso(new Date()))}</span>
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[color:var(--muted)]">
+                  <DayIcon className="w-3.5 h-3.5" />
+                  <span>{fmtLong(vm?.today?.date || toIso(new Date()))}</span>
+                </p>
+                <SyncStatusPill
+                  syncing={live.syncing}
+                  offline={live.offline}
+                  queuedCount={live.queuedCount}
+                  flushing={live.flushing}
+                  onRetry={forceReload}
+                />
+              </div>
               <h1 className="text-[22px] sm:text-[26px] font-bold tracking-tight text-[color:var(--ink)] truncate">
                 {greeting()}, {first}
               </h1>

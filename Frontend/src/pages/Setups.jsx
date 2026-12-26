@@ -2,11 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Archive, ArrowRight, CalendarDays, CheckCircle2, ChevronRight, ClipboardCheck, Layers, Link2, Plus } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { setupsApi, errMsg } from "../api/endpoints";
+import { getCachedSetupsList, setupsApi, errMsg } from "../api/endpoints";
+import { isSameSnapshot } from "../lib/appCache";
+import { isNetworkOfflineError } from "../lib/offlineQueue";
 import { isScheduleEnded } from "../lib/dates";
 import { Alert, Badge, Button, Card, PageHeader, cx, fmtDate } from "../components/Ui";
 import OfficialConnectPrompt from "../components/OfficialConnectPrompt";
 import SetupEndedPrompt from "../components/SetupEndedPrompt";
+import SyncStatusPill from "../components/SyncStatusPill";
 import { ConfirmDialog, FadeIn, Flash, SemesterBar, SkeletonCards, Tabs, useFlash } from "../components/Ux";
 import "../styles/tones";
 
@@ -40,7 +43,7 @@ const Setups = () => {
   const { user, refreshUser } = useAuth();
   const [searchParams] = useSearchParams();
 
-  const [all, setAll] = useState([]);
+  const [all, setAll] = useState(() => getCachedSetupsList("") || []);
   const [filter, setFilter] = useState(() => {
     const f = searchParams.get("filter");
     return ["all", "active", "archived"].includes(f) ? f : "all";
@@ -50,7 +53,9 @@ const Setups = () => {
     const f = searchParams.get("filter");
     if (["all", "active", "archived"].includes(f)) setFilter(f);
   }, [searchParams]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedSetupsList(""));
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState(null);
   const [flashMsg, flash] = useFlash();
@@ -59,12 +64,20 @@ const Setups = () => {
 
   const load = useCallback(async () => {
     setError("");
+    setSyncing(true);
     try {
-      setAll(await setupsApi.list());
+      const next = await setupsApi.list();
+      setAll((prev) => (isSameSnapshot(prev, next) ? prev : next));
+      setOffline(false);
     } catch (e) {
-      setError(errMsg(e, "Could not load setups"));
+      const offlineHit = isNetworkOfflineError(e);
+      setOffline(offlineHit);
+      if (!getCachedSetupsList("") || !offlineHit) {
+        setError(errMsg(e, "Could not load setups"));
+      }
     } finally {
       setLoading(false);
+      setSyncing(false);
     }
   }, []);
 
@@ -117,9 +130,12 @@ const Setups = () => {
         title="Your setups"
         subtitle="One setup is one semester."
         action={
-          <Link to={NEW_SETUP_PATH} className={PRIMARY}>
-            <Plus className="w-4 h-4" aria-hidden="true" />New setup
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <SyncStatusPill syncing={syncing} offline={offline} onRetry={load} />
+            <Link to={NEW_SETUP_PATH} className={PRIMARY}>
+              <Plus className="w-4 h-4" aria-hidden="true" />New setup
+            </Link>
+          </div>
         }
       />
 

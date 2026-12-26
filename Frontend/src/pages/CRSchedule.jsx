@@ -3,6 +3,8 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Archive, ArrowLeft, BookOpen, CalendarClock, CalendarRange, ChevronDown, ChevronRight, History, ImagePlus, Layers, Pencil, RefreshCw, Rocket, Undo2, User, Users } from "lucide-react";
 import { officialSchedulesApi, scheduleRolesApi, errMsg, toDateInput } from "../api/endpoints";
 import { useAuth } from "../context/AuthContext";
+import { getCached, isSameSnapshot, setCached } from "../lib/appCache";
+import { isNetworkOfflineError } from "../lib/offlineQueue";
 import { fromApiGroups, cleanGroups } from "../lib/groups";
 import { Alert, Badge, Button, Field, PageSpinner, cx, fmtDate } from "../components/Ui";
 import { FormModal, focusFirstInvalid } from "../components/FormKit";
@@ -11,6 +13,7 @@ import GroupsEditor from "../components/GroupsEditor";
 import SemesterMeter from "../components/SemesterMeter";
 import ImportFromImages from "../components/ImportFromImages";
 import OfficialScheduleEndedPrompt from "../components/OfficialScheduleEndedPrompt";
+import SyncStatusPill from "../components/SyncStatusPill";
 import { BetaBadge, ImportBetaModal } from "../components/ImportBetaWarning";
 import SubjectsPanel from "./cr/SubjectsPanel";
 import OfficialRules from "./cr/OfficialRules";
@@ -153,9 +156,12 @@ const CRSchedule = () => {
   const { scheduleId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
-  const [schedule, setSchedule] = useState(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const cachedSched = getCached(`crSchedule:${scheduleId}`)?.value || null;
+  const [schedule, setSchedule] = useState(() => cachedSched?.schedule || null);
+  const [isAdmin, setIsAdmin] = useState(() => Boolean(cachedSched?.isAdmin));
+  const [loading, setLoading] = useState(() => !cachedSched?.schedule);
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [error, setError] = useState("");
   const rawTab = searchParams.get("tab");
   const tab = TAB_KEYS.has(rawTab) ? rawTab : "subjects";
@@ -203,21 +209,30 @@ const CRSchedule = () => {
       setLoading(false);
       return;
     }
+    const cached = getCached(`crSchedule:${scheduleId}`)?.value || null;
+    setSyncing(true);
     try {
       const [s, roles] = await Promise.all([officialSchedulesApi.get(scheduleId), scheduleRolesApi.mine().catch(() => [])]);
       // Expose both `_id` and `id` so child panels reading either one work.
       const sid = s?._id || s?.id || scheduleId;
-      setSchedule({ ...s, _id: sid, id: sid });
-      setIsAdmin(
+      const nextSchedule = { ...s, _id: sid, id: sid };
+      const nextAdmin =
         roles.some((r) => r.role === "admin" && (r.status === "approved" || r.status === "active")) ||
-          user?.role === "admin"
-      );
+        user?.role === "admin";
+      setSchedule((prev) => (isSameSnapshot(prev, nextSchedule) ? prev : nextSchedule));
+      setIsAdmin(nextAdmin);
+      setCached(`crSchedule:${scheduleId}`, { schedule: nextSchedule, isAdmin: nextAdmin }, { persist: true });
+      setOffline(false);
       setError("");
     } catch (e) {
-      console.error("Schedule load failed:", e?.response?.status, e?.response?.data || e);
-      setError(errMsg(e, "We couldn't load this schedule. Please refresh and try again."));
+      const offlineHit = isNetworkOfflineError(e);
+      setOffline(offlineHit);
+      if (!cached?.schedule || !offlineHit) {
+        setError(errMsg(e, "We couldn't load this schedule. Please refresh and try again."));
+      }
     } finally {
       setLoading(false);
+      setSyncing(false);
     }
   }, [scheduleId, user?.role]);
 
@@ -369,9 +384,12 @@ const CRSchedule = () => {
               <Layers className="w-5 h-5" />
             </span>
             <div className="min-w-0 flex-1">
-              <h1 id="schedule-title" className="text-[20px] sm:text-[23px] font-semibold tracking-tight leading-snug text-[color:var(--ink)] break-words">
-                {[schedule.branch, schedule.section && `Section ${schedule.section}`].filter(Boolean).join(" ") || "Schedule"}
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 id="schedule-title" className="text-[20px] sm:text-[23px] font-semibold tracking-tight leading-snug text-[color:var(--ink)] break-words">
+                  {[schedule.branch, schedule.section && `Section ${schedule.section}`].filter(Boolean).join(" ") || "Schedule"}
+                </h1>
+                <SyncStatusPill syncing={syncing} offline={offline} onRetry={load} />
+              </div>
               {schedule.college && <p className="text-[12.5px] text-[color:var(--muted)] break-words">{schedule.college}</p>}
             </div>
 

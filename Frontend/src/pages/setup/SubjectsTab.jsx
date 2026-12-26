@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Archive, ArchiveRestore, BookOpen, Check, ListPlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { subjectsApi, errMsg } from "../../api/endpoints";
+import { getCached, isSameSnapshot, setCached } from "../../lib/appCache";
+import { isNetworkOfflineError } from "../../lib/offlineQueue";
 import { Alert, Badge, Button, Card, EmptyState, Field, Modal, Warnings, cx } from "../../components/Ui";
 import { FadeIn, Flash, SkeletonCards, Tabs, useFlash } from "../../components/Ux";
 import BulkSubjects from "../../components/BulkSubjects";
@@ -40,10 +42,13 @@ const IconBtn = ({ children, tone = "neutral", ...rest }) => (
 
 const SubjectsTab = ({ setupId, readOnly }) => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [subjects, setSubjects] = useState([]);
   const [view, setView] = useState(() => {
     const v = searchParams.get("view");
     return VIEWS.some((x) => x.key === v) ? v : "active";
+  });
+  const [subjects, setSubjects] = useState(() => {
+    if (readOnly) return [];
+    return getCached(`setup:${setupId}:subjects:${view}`)?.value || [];
   });
 
   useEffect(() => {
@@ -51,7 +56,10 @@ const SubjectsTab = ({ setupId, readOnly }) => {
     if (v && VIEWS.some((x) => x.key === v)) setView(v);
   }, [searchParams]);
   const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => {
+    if (readOnly) return true;
+    return !getCached(`setup:${setupId}:subjects:${view}`);
+  });
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
   const [flashMsg, flash] = useFlash();
@@ -71,18 +79,27 @@ const SubjectsTab = ({ setupId, readOnly }) => {
 
   const load = useCallback(async () => {
     setError("");
+    const cacheKey = `setup:${setupId}:subjects:${view}`;
+    const cached = readOnly ? null : getCached(cacheKey)?.value;
+    if (cached) setSubjects(cached);
+    setLoading(!cached);
     try {
       const params = { limit: 100, sort: "name" };
       if (view === "active") params.isActive = true;
       if (view === "archived") params.isActive = false;
       const data = await subjectsApi.list(setupId, params);
-      setSubjects(data.subjects || []);
+      const list = data.subjects || [];
+      setSubjects((prev) => (isSameSnapshot(prev, list) ? prev : list));
+      if (!readOnly && view === "active") setCached(cacheKey, list, { persist: true });
+      else if (!readOnly) setCached(cacheKey, list);
     } catch (e) {
-      setError(errMsg(e, "Could not load subjects"));
+      if (!cached || !isNetworkOfflineError(e)) {
+        setError(errMsg(e, "Could not load subjects"));
+      }
     } finally {
       setLoading(false);
     }
-  }, [setupId, view]);
+  }, [setupId, view, readOnly]);
 
   useEffect(() => {
     load();

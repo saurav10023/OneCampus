@@ -16,10 +16,13 @@ import {
   User,
 } from "lucide-react";
 import { errMsg, occurrencesApi, rulesApi } from "../api/endpoints";
+import { getCached, isSameSnapshot, setCached } from "../lib/appCache";
+import { isNetworkOfflineError } from "../lib/offlineQueue";
 import { addDays, dayLabel, isVisibleClass, nowMinutesInZone, todayInZone } from "../lib/dates";
 import { dayNum } from "../lib/dateui";
 import OfficialConnectPrompt from "../components/OfficialConnectPrompt";
 import SetupEndedPrompt from "../components/SetupEndedPrompt";
+import SyncStatusPill from "../components/SyncStatusPill";
 import { Alert, Badge, Button, Card, EmptyState, Modal, PageHeader, cx } from "../components/Ui";
 import { Skeleton, Tabs } from "../components/Ux";
 import RulesPanel from "./timetable/RulesPanel";
@@ -281,9 +284,19 @@ export default function Timetable() {
   }, [params]);
   const [anchor, setAnchor] = useState("");
   const [selected, setSelected] = useState("");
-  const [days, setDays] = useState([]);
-  const [rules, setRules] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const liveTodayIso = todayInZone(setup.timezone);
+  const [days, setDays] = useState(() => {
+    const snap = getCached(`setup:${setupId}:timetable:current`)?.value;
+    if (!snap || snap.cachedDate !== liveTodayIso || !Array.isArray(snap.days)) return [];
+    return snap.days;
+  });
+  const [rules, setRules] = useState(() => getCached(`setup:${setupId}:rules`)?.value || []);
+  const [loading, setLoading] = useState(() => {
+    const snap = getCached(`setup:${setupId}:timetable:current`)?.value;
+    return !(snap && snap.cachedDate === liveTodayIso && Array.isArray(snap.days) && snap.days.length);
+  });
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [error, setError] = useState("");
   const [sheet, setSheet] = useState(null);
   const [manage, setManage] = useState(false);
@@ -293,27 +306,46 @@ export default function Timetable() {
   const now = useClock(setup.timezone);
 
   const load = useCallback(async (date) => {
-    setLoading(true);
+    const isCurrentWeek = !date;
+    const weekKey = isCurrentWeek ? `setup:${setupId}:timetable:current` : `setup:${setupId}:timetable:${date}`;
+    const snap = getCached(weekKey)?.value;
+    const curToday = todayInZone(setup.timezone);
+    const usableWeek = snap && (!isCurrentWeek || snap.cachedDate === curToday) && Array.isArray(snap.days) ? snap.days : null;
+    const cachedRules = getCached(`setup:${setupId}:rules`)?.value;
+    if (usableWeek) setDays(usableWeek);
+    if (cachedRules) setRules(cachedRules);
+    setLoading(!usableWeek);
+    setSyncing(true);
     setError("");
     try {
       const [weekRes, rulesRes] = await Promise.all([
         occurrencesApi.week(setupId, date || undefined, 1),
-        rulesApi.list(setupId).catch(() => []),
+        rulesApi.list(setupId).catch(() => null),
       ]);
       const d = (weekRes?.days || []).map((day) => ({
         ...day,
         classes: (day.classes || []).filter((c) => isVisibleClass(c, setup, day.date)),
       }));
-      setDays(d);
-      setRules(rulesRes);
+      setDays((prev) => (isSameSnapshot(prev, d) ? prev : d));
+      setCached(weekKey, { cachedDate: curToday, days: d }, { persist: isCurrentWeek });
+      if (rulesRes) {
+        setRules((prev) => (isSameSnapshot(prev, rulesRes) ? prev : rulesRes));
+        setCached(`setup:${setupId}:rules`, rulesRes, { persist: true });
+      }
       if (d.length) {
         const tod = d.find((x) => x.isToday)?.date || d[0].date;
         setSelected((s) => (d.some((x) => x.date === s) ? s : tod));
       }
+      setOffline(false);
     } catch (e) {
-      setError(errMsg(e, "Could not load timetable"));
+      const offlineHit = isNetworkOfflineError(e);
+      setOffline(offlineHit);
+      if (!usableWeek || !offlineHit) {
+        setError(errMsg(e, "Could not load timetable"));
+      }
     } finally {
       setLoading(false);
+      setSyncing(false);
     }
   }, [setupId, setup]);
 
@@ -381,7 +413,10 @@ export default function Timetable() {
         title="Timetable"
         subtitle={setup.name}
         action={
-          <Tabs items={VIEWS} value={view} onChange={setViewSync} size="sm" label="Timetable views" />
+          <div className="flex flex-wrap items-center gap-2">
+            <SyncStatusPill syncing={syncing} offline={offline} onRetry={() => load(anchor)} />
+            <Tabs items={VIEWS} value={view} onChange={setViewSync} size="sm" label="Timetable views" />
+          </div>
         }
       />
 

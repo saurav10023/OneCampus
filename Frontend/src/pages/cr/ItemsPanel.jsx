@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarRange, ChevronDown, Eye, Plus } from "lucide-react";
 import { officialSchedulesApi, errMsg, toDateInput } from "../../api/endpoints";
+import { getCached, isSameSnapshot, setCached } from "../../lib/appCache";
+import { isNetworkOfflineError } from "../../lib/offlineQueue";
 import { isWithdrawn } from "../../lib/prompt";
 import { Alert, Badge, Button, Card, EmptyState, Field, PageSpinner, Summary, cx, fmtDate } from "../../components/Ui";
 import { FormLabel, FormModal, RowActions, focusFirstInvalid, shortOf, useNoteDialog } from "../../components/FormKit";
@@ -83,10 +85,12 @@ const Group = ({ id, title, tone, count, next, chips, open, onToggle, children }
 const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged }) => {
   const scheduleId = scheduleIdProp || idOf(schedule);
 
-  const [items, setItems] = useState([]);
-  const [subjects, setSubjects] = useState([]);
+  const cachedItems = getCached(`crSchedule:${scheduleId}:items`)?.value || null;
+  const cachedSubj = getCached(`crSchedule:${scheduleId}:subjects`)?.value || null;
+  const [items, setItems] = useState(() => cachedItems || []);
+  const [subjects, setSubjects] = useState(() => (cachedSubj || []).filter((x) => !isWithdrawn(x)));
   const [openKinds, setOpenKinds] = useState(null); // null = default (the group with the next upcoming item)
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedItems);
   const [error, setError] = useState("");
 
   const [editing, setEditing] = useState(null);
@@ -102,13 +106,19 @@ const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged 
 
   const load = useCallback(async () => {
     if (!scheduleId) return;
+    const cached = getCached(`crSchedule:${scheduleId}:items`)?.value || null;
     try {
       const [i, s] = await Promise.all([api.list(scheduleId), officialSchedulesApi.subjects.list(scheduleId)]);
-      setItems(i);
-      setSubjects(s.filter((x) => !isWithdrawn(x)));
+      const nextSubj = s.filter((x) => !isWithdrawn(x));
+      setItems((prev) => (isSameSnapshot(prev, i) ? prev : i));
+      setSubjects((prev) => (isSameSnapshot(prev, nextSubj) ? prev : nextSubj));
+      setCached(`crSchedule:${scheduleId}:items`, i, { persist: true });
+      setCached(`crSchedule:${scheduleId}:subjects`, s, { persist: true });
       setError("");
     } catch (e) {
-      setError(errMsg(e, "Could not load items"));
+      if (!cached || !isNetworkOfflineError(e)) {
+        setError(errMsg(e, "Could not load items"));
+      }
     } finally {
       setLoading(false);
     }

@@ -20,13 +20,23 @@ import {
 } from "lucide-react";
 import { attendanceApi, errMsg, getCachedSetupOverview, occurrencesApi } from "../api/endpoints";
 import { normAttendance, normOcc } from "../api/home";
-import { getCached, setCached } from "../lib/appCache";
+import { getCached, isSameSnapshot, setCached } from "../lib/appCache";
+import {
+  enqueueOfflineMark,
+  flushOfflineQueue,
+  isBrowserOffline,
+  isNetworkOfflineError,
+  overlayQueuedMarksOnAttendance,
+  overlayQueuedMarksOnClasses,
+  useOfflineQueue,
+} from "../lib/offlineQueue";
 import { adviceOf, round1, shiftCounts, statusDelta } from "../lib/attendance";
 import { addDays, dayLabel, isVisibleClass, todayInZone } from "../lib/dates";
 import { useRemainingClasses } from "../lib/useRemainingClasses";
 import { AttendanceClassRow, AdviceLine, MarkButtons, projectAttendance } from "../components/AttendanceClassRow";
 import OfficialConnectPrompt from "../components/OfficialConnectPrompt";
 import SetupEndedPrompt from "../components/SetupEndedPrompt";
+import SyncStatusPill from "../components/SyncStatusPill";
 import Ring from "../components/Ring";
 import { Alert, Badge, Button, Card, EmptyState, Modal, PageHeader, cx } from "../components/Ui";
 import { SkeletonCards } from "../components/Ux";
@@ -57,24 +67,33 @@ export default function Dashboard() {
   const [searchParams, setSearchParams] = useSearchParams();
   const setupId = setup._id;
   const target = setup.targetPercentage ?? 75;
+  const liveTodayIso = todayInZone(setup.timezone);
+  const dashExtraKey = `setup:${setupId}:dashboard:extra`;
 
   const [today, setToday] = useState(() => {
-    const c = getCached(`setup:${setupId}:today`, 180000);
-    if (!c || c.stale || c.value?.date !== todayInZone(setup.timezone)) return null;
-    return normalizeDay(c.value, setup);
+    const c = getCached(`setup:${setupId}:today`)?.value;
+    if (!c || c.date !== liveTodayIso) return null;
+    const norm = normalizeDay(c, setup);
+    return { ...norm, classes: overlayQueuedMarksOnClasses(setupId, norm.classes) };
   });
   const [att, setAtt] = useState(() => {
-    const c = getCachedSetupOverview(setupId, false, 180000, { freshOnly: true });
-    return c ? normAttendance(c, target) : null;
+    const c = getCachedSetupOverview(setupId, false);
+    return c ? normAttendance(overlayQueuedMarksOnAttendance(setupId, c), target) : null;
   });
-  const [tomorrow, setTomorrow] = useState(null);
-  const [backlog, setBacklog] = useState([]);
-  const [cancelledUpcoming, setCancelledUpcoming] = useState([]);
-  const [rangeCache, setRangeCache] = useState({});
+  const [extraSnap] = useState(() => {
+    const c = getCached(dashExtraKey)?.value;
+    return c && c.cachedDate === liveTodayIso ? c : null;
+  });
+  const [tomorrow, setTomorrow] = useState(() => extraSnap?.tomorrow || null);
+  const [backlog, setBacklog] = useState(() => extraSnap?.backlog || []);
+  const [cancelledUpcoming, setCancelledUpcoming] = useState(() => extraSnap?.cancelledUpcoming || []);
+  const [rangeCache, setRangeCache] = useState(() => extraSnap?.recentDays || {});
   const [dayOffset, setDayOffset] = useState(0);
   const [showTomorrow, setShowTomorrow] = useState(false);
 
   const [loading, setLoading] = useState(() => !today && !att);
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busyId, setBusyId] = useState("");
@@ -84,9 +103,12 @@ export default function Dashboard() {
   const [helpOpen, setHelpOpen] = useState(false);
 
   const aliveRef = useRef(true);
+  const hasSnapshotRef = useRef(Boolean(today || att));
   const todayDateRef = useRef(today?.date || "");
   const todaySectionRef = useRef(null);
+  hasSnapshotRef.current = Boolean(today || att);
   todayDateRef.current = today?.date || "";
+  const queue = useOfflineQueue(setupId);
 
   useEffect(() => {
     if (searchParams.get("help") === "1") {
@@ -114,9 +136,11 @@ export default function Dashboard() {
 
   const loadAll = useCallback(
     async ({ silent = false } = {}) => {
-      if (!silent) setLoading((prev) => prev || (!today && !att));
+      if (!silent) setLoading((prev) => prev || !hasSnapshotRef.current);
+      setSyncing(true);
       setError("");
       try {
+        await flushOfflineQueue().catch(() => {});
         const todayIso = todayInZone(setup.timezone);
         const tomIso = addDays(todayIso, 1);
         const backFrom = addDays(todayIso, -7);
@@ -132,18 +156,22 @@ export default function Dashboard() {
         if (!aliveRef.current) return;
 
         if (tRes.status === "fulfilled" && tRes.value) {
-          setCached(`setup:${setupId}:today`, tRes.value);
-          setToday(normalizeDay(tRes.value, setup));
+          setCached(`setup:${setupId}:today`, tRes.value, { persist: true });
+          const nextToday = normalizeDay(tRes.value, setup);
+          setToday((prev) => (isSameSnapshot(prev, nextToday) ? prev : nextToday));
         } else if (tRes.status === "rejected" && aRes.status === "rejected") {
           throw tRes.reason;
         }
 
+        let nextTom = null;
         if (tomRes.status === "fulfilled" && tomRes.value) {
-          setTomorrow(normalizeDay(tomRes.value, setup));
+          nextTom = normalizeDay(tomRes.value, setup);
+          setTomorrow((prev) => (isSameSnapshot(prev, nextTom) ? prev : nextTom));
         }
 
         if (aRes.status === "fulfilled" && aRes.value) {
-          setAtt(normAttendance(aRes.value, target));
+          const nextAtt = normAttendance(aRes.value, target);
+          setAtt((prev) => (isSameSnapshot(prev, nextAtt) ? prev : nextAtt));
         }
 
         if (rangeRes.status === "fulfilled") {
@@ -171,25 +199,52 @@ export default function Dashboard() {
           }
 
           Object.values(byD).forEach((arr) => arr.sort((a, b) => String(a.start || "").localeCompare(String(b.start || ""))));
-          setRangeCache(byD);
-          setBacklog(
-            [...bMap.entries()]
-              .map(([date, classes]) => ({
-                date,
-                classes: classes.sort((a, b) => String(a.start || "").localeCompare(String(b.start || ""))),
-              }))
-              .sort((a, b) => b.date.localeCompare(a.date))
+          const nextBacklog = [...bMap.entries()]
+            .map(([date, classes]) => ({
+              date,
+              classes: classes.sort((a, b) => String(a.start || "").localeCompare(String(b.start || ""))),
+            }))
+            .sort((a, b) => b.date.localeCompare(a.date));
+          const nextCancelled = cUpcoming.slice(0, 8);
+
+          setRangeCache((prev) => (isSameSnapshot(prev, byD) ? prev : byD));
+          setBacklog((prev) => (isSameSnapshot(prev, nextBacklog) ? prev : nextBacklog));
+          setCancelledUpcoming((prev) => (isSameSnapshot(prev, nextCancelled) ? prev : nextCancelled));
+
+          // Persist compact snapshot: tomorrow, backlog, cancelledUpcoming, and up to 3 recent day keys
+          const recentKeys = [addDays(liveToday, -1), liveToday, addDays(liveToday, 1)];
+          const recentDays = {};
+          for (const rk of recentKeys) {
+            if (byD[rk]) recentDays[rk] = byD[rk];
+          }
+          setCached(
+            dashExtraKey,
+            {
+              cachedDate: liveToday,
+              tomorrow: nextTom,
+              backlog: nextBacklog,
+              cancelledUpcoming: nextCancelled,
+              recentDays,
+            },
+            { persist: true }
           );
-          setCancelledUpcoming(cUpcoming.slice(0, 8));
         }
+        setOffline(false);
       } catch (e) {
-        if (aliveRef.current) setError(errMsg(e, "Could not load today's classes"));
+        if (!aliveRef.current) return;
+        const offlineHit = isNetworkOfflineError(e);
+        setOffline(offlineHit);
+        if (!hasSnapshotRef.current || !offlineHit) {
+          setError(errMsg(e, "Could not load today's classes"));
+        }
       } finally {
-        if (aliveRef.current) setLoading(false);
+        if (aliveRef.current) {
+          setLoading(false);
+          setSyncing(false);
+        }
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [setupId, setup, target]
+    [setupId, setup, target, dashExtraKey]
   );
 
   useEffect(() => {
@@ -285,31 +340,83 @@ export default function Dashboard() {
     setNote("");
     setBusyId(c.id);
     applyOptimistic(c, effectiveNext);
+
+    const queueSingleOffline = () => {
+      enqueueOfflineMark({
+        setupId,
+        occurrenceId: c.id,
+        status: effectiveNext,
+        date: c.date || today?.date || todayInZone(setup.timezone),
+        subjectId: c.subjectId,
+        attendanceUnits: c.attendanceUnits || 1,
+        prevStatus,
+      });
+      setOffline(true);
+      setNote("Saved offline — will sync automatically when you're back online.");
+    };
+
+    if (isBrowserOffline()) {
+      queueSingleOffline();
+      setBusyId("");
+      return;
+    }
+
     try {
       await (clearing
         ? occurrencesApi.clear(setupId, c.id)
         : occurrencesApi.mark(setupId, c.id, effectiveNext, override));
       await loadAll({ silent: true });
     } catch (e) {
-      applyOptimistic({ ...c, status: effectiveNext }, prevStatus);
-      setNote(errMsg(e, "Could not update attendance"));
+      if (isNetworkOfflineError(e)) {
+        queueSingleOffline();
+      } else {
+        applyOptimistic({ ...c, status: effectiveNext }, prevStatus);
+        setNote(errMsg(e, "Could not update attendance"));
+      }
     } finally {
       setBusyId("");
     }
   };
 
   const handleBulkToday = async (status) => {
-    const pendingIds = (today?.classes || [])
-      .filter((c) => (!c.status || c.status === "pending") && !c.lock?.locked)
-      .map((c) => c.id);
+    const pendingClasses = (today?.classes || []).filter((c) => (!c.status || c.status === "pending") && !c.lock?.locked);
+    const pendingIds = pendingClasses.map((c) => c.id);
     if (!pendingIds.length || bulkBusy) return;
     setBulkBusy(status);
     setNote("");
+
+    const queueBulkOffline = () => {
+      for (const item of pendingClasses) {
+        applyOptimistic(item, status);
+        enqueueOfflineMark({
+          setupId,
+          occurrenceId: item.id,
+          status,
+          date: item.date || today?.date || todayInZone(setup.timezone),
+          subjectId: item.subjectId,
+          attendanceUnits: item.attendanceUnits || 1,
+          prevStatus: item.status || "pending",
+        });
+      }
+      setOffline(true);
+      setNote("Saved offline — will sync automatically when you're back online.");
+    };
+
+    if (isBrowserOffline()) {
+      queueBulkOffline();
+      setBulkBusy("");
+      return;
+    }
+
     try {
       await occurrencesApi.bulkMark(setupId, { occurrenceIds: pendingIds, status });
       await loadAll({ silent: true });
     } catch (e) {
-      setNote(errMsg(e, "Could not mark all classes"));
+      if (isNetworkOfflineError(e)) {
+        queueBulkOffline();
+      } else {
+        setNote(errMsg(e, "Could not mark all classes"));
+      }
     } finally {
       setBulkBusy("");
     }
@@ -338,6 +445,13 @@ export default function Dashboard() {
         subtitle={`${setup.name} · Target ${target}%`}
         action={
           <div className="flex flex-wrap items-center gap-2">
+            <SyncStatusPill
+              syncing={syncing}
+              offline={offline}
+              queuedCount={queue.count}
+              flushing={queue.flushing}
+              onRetry={() => loadAll({ silent: true })}
+            />
             <Link
               to={`/setups/${setupId}`}
               className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--surface)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--inset)] transition-colors"

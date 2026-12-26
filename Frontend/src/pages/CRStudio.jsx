@@ -19,7 +19,8 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { officialSchedulesApi, scheduleRolesApi, errMsg } from "../api/endpoints";
-import { getCached, setCached } from "../lib/appCache";
+import { getCached, isSameSnapshot, setCached } from "../lib/appCache";
+import { isNetworkOfflineError } from "../lib/offlineQueue";
 import { prefetchRoute } from "../lib/routeChunks";
 import { cleanGroups } from "../lib/groups";
 import { isScheduleEnded } from "../lib/dates";
@@ -27,6 +28,7 @@ import { Alert, Badge, Button, Card, EmptyState, Field, PageSpinner, cx, fmtDate
 import { FormModal, focusFirstInvalid } from "../components/FormKit";
 import ActionDialog from "../components/ActionDialog";
 import OfficialScheduleEndedPrompt from "../components/OfficialScheduleEndedPrompt";
+import SyncStatusPill from "../components/SyncStatusPill";
 import GroupsEditor from "../components/GroupsEditor";
 import SemesterMeter from "../components/SemesterMeter";
 import Choice from "../components/Choice";
@@ -185,7 +187,7 @@ const CRStudio = () => {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const initialCache = useMemo(() => getCached(CACHE_KEY, CACHE_MAX_AGE_MS)?.value || null, []);
+  const initialCache = useMemo(() => getCached(CACHE_KEY)?.value || null, []);
 
   const [roles, setRoles] = useState(() => initialCache?.roles || []);
   const [activeSchedules, setActiveSchedules] = useState(() => initialCache?.activeSchedules || []);
@@ -196,6 +198,7 @@ const CRStudio = () => {
   const [reqLoadError, setReqLoadError] = useState("");
   const [loading, setLoading] = useState(() => !initialCache);
   const [refreshing, setRefreshing] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [error, setError] = useState("");
 
   /* ---- list filters & grouping ---- */
@@ -301,18 +304,23 @@ const CRStudio = () => {
           }
         }
 
-        setRoles(nextRoles);
-        setActiveSchedules(nextActive);
-        setRequests(nextRequests);
+        setRoles((prev) => (isSameSnapshot(prev, nextRoles) ? prev : nextRoles));
+        setActiveSchedules((prev) => (isSameSnapshot(prev, nextActive) ? prev : nextActive));
+        setRequests((prev) => (isSameSnapshot(prev, nextRequests) ? prev : nextRequests));
         setReqLoadError(nextReqErr);
-        setCached(CACHE_KEY, { roles: nextRoles, activeSchedules: nextActive, requests: nextRequests });
+        setCached(CACHE_KEY, { roles: nextRoles, activeSchedules: nextActive, requests: nextRequests }, { persist: true });
+        setOffline(false);
 
         if (includeArchived) {
           await loadArchived();
         }
       } catch (e) {
         if (seq !== reqSeqRef.current) return;
-        setError(errMsg(e, "We couldn't load your roles. Please refresh and try again."));
+        const offlineHit = isNetworkOfflineError(e);
+        setOffline(offlineHit);
+        if (!getCached(CACHE_KEY)?.value || !offlineHit) {
+          setError(errMsg(e, "We couldn't load your roles. Please refresh and try again."));
+        }
       } finally {
         if (seq === reqSeqRef.current) setLoading(false);
       }
@@ -824,8 +832,9 @@ const CRStudio = () => {
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-4 pb-24 sm:py-6">
       <header className="flex items-center justify-between gap-2 mb-3">
-        <div className="min-w-0">
-          <h1 className="truncate text-[21px] sm:text-[24px] font-semibold tracking-tight text-[color:var(--ink)]">CR Studio</h1>
+        <div className="min-w-0 flex flex-wrap items-center gap-2">
+          <h1 className="text-[21px] sm:text-[24px] font-semibold tracking-tight text-[color:var(--ink)]">CR Studio</h1>
+          <SyncStatusPill syncing={refreshing} offline={offline} onRetry={refresh} />
         </div>
         {canManage && (
           <div className="flex items-center gap-2 shrink-0">

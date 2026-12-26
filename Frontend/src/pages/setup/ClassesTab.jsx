@@ -19,6 +19,8 @@ import {
   X,
 } from "lucide-react";
 import { rulesApi, subjectsApi, extraApi, errMsg } from "../../api/endpoints";
+import { getCached, isSameSnapshot, setCached } from "../../lib/appCache";
+import { isNetworkOfflineError } from "../../lib/offlineQueue";
 import { WEEKDAYS } from "../../lib/dates";
 import BitAddClasses from "../../components/BitAddClasses";
 import { Alert, Badge, Button, Card, EmptyState, Field, PageSpinner, cx } from "../../components/Ui";
@@ -246,10 +248,11 @@ const ExtraCard = ({ a, subj, readOnly, onEdit, onRemove }) => {
 
 const ClassesTab = ({ setupId, setup, readOnly }) => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [rules, setRules] = useState([]);
-  const [subjects, setSubjects] = useState([]);
-  const [extras, setExtras] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cachedSnap = readOnly ? null : getCached(`setup:${setupId}:classesTab`)?.value || null;
+  const [rules, setRules] = useState(() => cachedSnap?.rules || (readOnly ? [] : getCached(`setup:${setupId}:rules`)?.value || []));
+  const [subjects, setSubjects] = useState(() => cachedSnap?.subjects || []);
+  const [extras, setExtras] = useState(() => cachedSnap?.extras || []);
+  const [loading, setLoading] = useState(() => !cachedSnap);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [bitOpen, setBitOpen] = useState(false);
@@ -285,22 +288,31 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
   const [undo, setUndo] = useState(null);
 
   const load = useCallback(async () => {
+    const cached = readOnly ? null : getCached(`setup:${setupId}:classesTab`)?.value || null;
     try {
       const [r, s, x] = await Promise.all([
         rulesApi.list(setupId),
         subjectsApi.list(setupId, { limit: 100, sort: "name" }),
         extraApi.list(setupId).catch(() => ({ adjustments: [] })),
       ]);
-      setRules(r);
-      setSubjects((s?.subjects || []).filter((x) => x.isActive !== false));
-      setExtras(x?.adjustments || []);
+      const nextSubj = (s?.subjects || []).filter((it) => it.isActive !== false);
+      const nextExtras = x?.adjustments || [];
+      setRules((prev) => (isSameSnapshot(prev, r) ? prev : r));
+      setSubjects((prev) => (isSameSnapshot(prev, nextSubj) ? prev : nextSubj));
+      setExtras((prev) => (isSameSnapshot(prev, nextExtras) ? prev : nextExtras));
+      if (!readOnly) {
+        setCached(`setup:${setupId}:rules`, r, { persist: true });
+        setCached(`setup:${setupId}:classesTab`, { rules: r, subjects: nextSubj, extras: nextExtras }, { persist: true });
+      }
       setError("");
     } catch (e) {
-      setError(errMsg(e, "Could not load classes"));
+      if (!cached || !isNetworkOfflineError(e)) {
+        setError(errMsg(e, "Could not load classes"));
+      }
     } finally {
       setLoading(false);
     }
-  }, [setupId]);
+  }, [setupId, readOnly]);
 
   useEffect(() => {
     load();

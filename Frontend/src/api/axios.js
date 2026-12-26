@@ -105,6 +105,14 @@ const clearSession = () => {
   storage.remove(LAST_ACTIVE_KEY);
   lastTouchMs = 0;
   clearAppCache();
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("offlineQueue:v1:")) localStorage.removeItem(k);
+    }
+  } catch {
+    /* ignore */
+  }
   setCacheScope(null);
 };
 

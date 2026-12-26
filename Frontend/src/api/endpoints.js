@@ -110,7 +110,7 @@ export const setupsApi = {
     const key = `setups:list:${status || "all"}`;
     return dedupeInflight(`${key}:req`, async () => {
       const list = asList(unwrap(await API.get(`${V1}/setup`, { params: status ? { status } : {} })), "setups");
-      setCached(key, list);
+      setCached(key, list, { persist: !status });
       return list;
     });
   },
@@ -336,7 +336,7 @@ export const attendanceApi = {
     const key = `setup:${id}:overview:${Boolean(includeArchived)}`;
     return dedupeInflight(`${key}:req`, async () => {
       const res = unwrap(await API.get(`${S(id)}/attendance`, { params: { includeArchived } }));
-      setCached(key, res);
+      setCached(key, res, { persist: !includeArchived });
       return res;
     });
   },

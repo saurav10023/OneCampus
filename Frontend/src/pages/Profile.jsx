@@ -4,8 +4,10 @@ import { CalendarDays, Camera, ChevronDown, GraduationCap, KeyRound, ShieldCheck
 import { useAuth } from "../context/AuthContext";
 import { changePassword } from "../api/axios";
 import { profileApi, errMsg } from "../api/endpoints";
+import { isBrowserOffline } from "../lib/offlineQueue";
 import { BRANCHES, SECTIONS } from "../lib/academic";
 import { Alert, Badge, Button, Card, Field, Modal, cx, fmtDate } from "../components/Ui";
+import SyncStatusPill from "../components/SyncStatusPill";
 
 // Fields PATCH /users/me accepts (college is not editable).
 const FIELDS = [
@@ -94,6 +96,10 @@ const Profile = () => {
   const saveProfile = async (e) => {
     e.preventDefault();
     setMsg({ type: "", text: "" });
+    if (isBrowserOffline()) {
+      setMsg({ type: "error", text: "You're offline. Reconnect to save profile changes." });
+      return;
+    }
 
     if ("mobile" in changes) {
       const digits = changes.mobile.replace(/[\s-]/g, "").replace(/^(\+91|91)(?=\d{10}$)/, "");
@@ -153,6 +159,9 @@ const Profile = () => {
   const savePassword = async (e) => {
     e.preventDefault();
     setPwMsg({ type: "", text: "" });
+    if (isBrowserOffline()) {
+      return setPwMsg({ type: "error", text: "You're offline. Reconnect to change your password." });
+    }
 
     if (pw.next.length < 8) return setPwMsg({ type: "error", text: "New password must be at least 8 characters." });
     if (pw.next !== pw.confirm) return setPwMsg({ type: "error", text: "New passwords do not match." });
@@ -278,6 +287,7 @@ const Profile = () => {
                 <p className="text-[13px] text-[color:var(--muted)] break-all">@{user?.username}</p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 lg:justify-center">
                   <Badge tone="brand">{roleLabel[user?.role] || "Student"}</Badge>
+                  <SyncStatusPill />
                   {(avatarOf(user) || avatarFile) && !removeAvatar && (
                     <button
                       type="button"

@@ -28,6 +28,7 @@ export default function Login() {
   const [capsOn, setCapsOn] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [navigatingHome, setNavigatingHome] = useState(false);
   const [submitStartedAt, setSubmitStartedAt] = useState(0);
   const [sessionExpired] = useState(() => hasSessionExpiredNotice());
   const passwordRef = useRef(null);
@@ -44,25 +45,28 @@ export default function Login() {
     return () => clearTimeout(timer);
   }, [sessionExpired]);
 
-  const fromLoc = location.state?.from;
-  const from = fromLoc?.pathname ? `${fromLoc.pathname}${fromLoc.search || ""}` : "/";
   const notice = location.state?.registered ? "Your account is ready. Log in to get started." : "";
 
-  if (user) return <Navigate to={from} replace />;
+  if (user && !loading && !navigatingHome) return <Navigate to="/" replace />;
 
   const performLogin = async ({ id, pw, shouldSave }) => {
     setError("");
+    let succeeded = false;
     try {
       const loggedIn = await login({ identifier: id.trim(), password: pw });
+      succeeded = true;
+      setNavigatingHome(true);
       if (shouldSave) {
         const next = await saveLoginAccount({ identifier: id.trim(), user: loggedIn });
         setSavedAccounts(next);
       }
-      navigate(from, { replace: true });
+      navigate("/", { replace: true });
     } catch (err) {
+      setNavigatingHome(false);
       setError(errMsg(err, "We couldn't log you in. Check your details and try again."));
       shake();
     }
+    return succeeded;
   };
 
   const submit = async (e) => {
@@ -74,11 +78,14 @@ export default function Login() {
     }
     setLoading(true);
     setSubmitStartedAt(Date.now());
+    let ok = false;
     try {
-      await performLogin({ id: identifier, pw: password, shouldSave: rememberAccount });
+      ok = await performLogin({ id: identifier, pw: password, shouldSave: rememberAccount });
     } finally {
-      setLoading(false);
-      setSubmitStartedAt(0);
+      if (!ok) {
+        setLoading(false);
+        setSubmitStartedAt(0);
+      }
     }
   };
 

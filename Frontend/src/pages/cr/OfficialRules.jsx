@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarPlus, ChevronDown, Grid3X3, Plus, X } from "lucide-react";
 import { officialSchedulesApi, errMsg, toDateInput } from "../../api/endpoints";
+import { getCached, isSameSnapshot, setCached } from "../../lib/appCache";
+import { isNetworkOfflineError } from "../../lib/offlineQueue";
 import { WEEKDAYS } from "../../lib/dates";
 import { isWithdrawn } from "../../lib/prompt";
 import BitAddOfficialClasses from "../../components/BitAddOfficialClasses";
@@ -86,9 +88,11 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
   const scheduleId = scheduleIdProp || idOf(schedule);
   const api = officialSchedulesApi.rules;
 
-  const [rules, setRules] = useState([]);
-  const [subjects, setSubjects] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cachedRules = getCached(`crSchedule:${scheduleId}:rules`)?.value || null;
+  const cachedSubj = getCached(`crSchedule:${scheduleId}:subjects`)?.value || null;
+  const [rules, setRules] = useState(() => cachedRules || []);
+  const [subjects, setSubjects] = useState(() => (cachedSubj || []).filter((x) => !isWithdrawn(x)));
+  const [loading, setLoading] = useState(() => !cachedRules);
   const [error, setError] = useState("");
 
   const [editing, setEditing] = useState(null);
@@ -104,13 +108,19 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
 
   const load = useCallback(async () => {
     if (!scheduleId) return;
+    const cached = getCached(`crSchedule:${scheduleId}:rules`)?.value || null;
     try {
       const [r, s] = await Promise.all([api.list(scheduleId), officialSchedulesApi.subjects.list(scheduleId)]);
-      setRules(r);
-      setSubjects(s.filter((x) => !isWithdrawn(x)));
+      const nextSubj = s.filter((x) => !isWithdrawn(x));
+      setRules((prev) => (isSameSnapshot(prev, r) ? prev : r));
+      setSubjects((prev) => (isSameSnapshot(prev, nextSubj) ? prev : nextSubj));
+      setCached(`crSchedule:${scheduleId}:rules`, r, { persist: true });
+      setCached(`crSchedule:${scheduleId}:subjects`, s, { persist: true });
       setError("");
     } catch (e) {
-      setError(errMsg(e, "Could not load classes"));
+      if (!cached || !isNetworkOfflineError(e)) {
+        setError(errMsg(e, "Could not load classes"));
+      }
     } finally {
       setLoading(false);
     }

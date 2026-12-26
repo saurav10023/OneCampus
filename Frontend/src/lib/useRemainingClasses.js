@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { errMsg, occurrencesApi } from "../api/endpoints";
-import { dedupeInflight, getFreshCached, setCached } from "./appCache";
+import { dedupeInflight, getCached, getFreshCached, setCached } from "./appCache";
 import { todayInZone } from "./dates";
 
 const DAY = 86400000;
@@ -87,9 +87,16 @@ export const useRemainingClasses = (setup, { subjects = null, enabled = true } =
     () => (!derived && enabled && info ? getFreshCached(info.key, REMAINING_TTL_MS) : null),
     [derived, enabled, info]
   );
+  const persistedFallback = useMemo(() => {
+    if (derived || !enabled || !setupId) return null;
+    const snap = getCached(`setup:${setupId}:remaining`)?.value;
+    if (!snap || snap.date !== today) return null;
+    return snap;
+  }, [derived, enabled, setupId, today]);
 
   const [state, setState] = useState(() => {
-    if (freshCached) return { status: "ready", bySubject: freshCached.bySubject, total: freshCached.total, message: "" };
+    const initial = freshCached || persistedFallback;
+    if (initial) return { status: "ready", bySubject: initial.bySubject, total: initial.total, message: "" };
     return { status: "loading", bySubject: {}, total: 0, message: "" };
   });
 
@@ -126,6 +133,7 @@ export const useRemainingClasses = (setup, { subjects = null, enabled = true } =
           }
           const value = { bySubject, total };
           setCached(info.key, value);
+          setCached(`setup:${setupId}:remaining`, { date: today, ...value }, { persist: true });
           return value;
         });
 
@@ -139,7 +147,7 @@ export const useRemainingClasses = (setup, { subjects = null, enabled = true } =
     return () => {
       dead = true;
     };
-  }, [derived, enabled, info, freshCached, setupId]);
+  }, [derived, enabled, info, freshCached, setupId, today]);
 
   return useMemo(() => {
     if (derived) return { status: "ready", bySubject: derived.bySubject, total: derived.total, message: "" };

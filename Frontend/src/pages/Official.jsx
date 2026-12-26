@@ -6,7 +6,10 @@ import { Badge, cx } from "../components/Ui";
 import NoSetupNavigator from "../components/NoSetupNavigator";
 import OfficialJoin from "../components/OfficialJoin";
 import SetupEndedPrompt from "../components/SetupEndedPrompt";
-import { resolveActiveSetup } from "../api/endpoints";
+import SyncStatusPill from "../components/SyncStatusPill";
+import { getCachedActiveSetup, resolveActiveSetup } from "../api/endpoints";
+import { getCached, isSameSnapshot, setCached } from "../lib/appCache";
+import { isNetworkOfflineError } from "../lib/offlineQueue";
 import { msg } from "../api/home";
 import { officialApi } from "../api/official";
 
@@ -142,20 +145,24 @@ const Official = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const outlet = useOutletContext() || {};
   const reloadRouteSetup = outlet.reload;
-  const [st, setSt] = useState({
-    loading: true,
+  const cachedActive = getCachedActiveSetup()?.setup;
+  const initialOff = cachedActive?._id ? getCached(`setup:${cachedActive._id}:official`)?.value : null;
+  const [st, setSt] = useState(() => ({
+    loading: !initialOff,
+    syncing: false,
+    offline: false,
     error: "",
     noSetup: false,
-    hasSetups: false,
-    setupsCount: 0,
+    hasSetups: Boolean(initialOff),
+    setupsCount: initialOff ? 1 : 0,
     archivedCount: 0,
-    activatableCount: 0,
-    setup: null,
-    status: null,
-    joined: false,
-    updates: [],
-    optOuts: [],
-  });
+    activatableCount: initialOff ? 1 : 0,
+    setup: initialOff?.setup || null,
+    status: initialOff?.status || null,
+    joined: Boolean(initialOff?.joined),
+    updates: initialOff?.updates || [],
+    optOuts: initialOff?.optOuts || [],
+  }));
   const [busy, setBusy] = useState("");
   const [flash, setFlash] = useState(null);
   const [leaving, setLeaving] = useState(false);
@@ -175,13 +182,15 @@ const Official = () => {
   }, [searchParams, setSearchParams, st.joined]);
 
   const load = useCallback(async () => {
-    setSt((p) => ({ ...p, loading: !p.setup, error: "" }));
+    setSt((p) => ({ ...p, loading: !p.setup, syncing: true, error: "" }));
     try {
       const resolved = await resolveActiveSetup();
       if (resolved.noSetup || !resolved.setup) {
         return setSt((p) => ({
           ...p,
           loading: false,
+          syncing: false,
+          offline: false,
           noSetup: true,
           hasSetups: Boolean(resolved.hasSetups),
           setupsCount: resolved.setupsCount ?? (resolved.hasSetups ? 1 : 0),
@@ -199,22 +208,37 @@ const Official = () => {
         joined ? officialApi.updates(id) : [],
         officialApi.optOuts(id).catch(() => []), // the hidden-items list is optional
       ]);
-      setSt({
-        loading: false,
-        error: "",
-        noSetup: false,
-        hasSetups: true,
-        setupsCount: 1,
-        archivedCount: 0,
-        activatableCount: 1,
-        setup,
-        status,
-        joined,
-        updates,
-        optOuts,
+      const nextPayload = { setup, status, joined, updates, optOuts };
+      setCached(`setup:${id}:official`, nextPayload, { persist: true });
+      setSt((p) => {
+        const nextState = {
+          loading: false,
+          syncing: false,
+          offline: false,
+          error: "",
+          noSetup: false,
+          hasSetups: true,
+          setupsCount: 1,
+          archivedCount: 0,
+          activatableCount: 1,
+          ...nextPayload,
+        };
+        return isSameSnapshot({ setup: p.setup, status: p.status, joined: p.joined, updates: p.updates, optOuts: p.optOuts }, nextPayload)
+          ? { ...p, loading: false, syncing: false, offline: false, error: "" }
+          : nextState;
       });
     } catch (e) {
-      setSt((p) => ({ ...p, loading: false, error: msg(e, "Could not load the official schedule") }));
+      const offlineHit = isNetworkOfflineError(e);
+      setSt((p) => {
+        const usable = Boolean(p.setup) && offlineHit;
+        return {
+          ...p,
+          loading: false,
+          syncing: false,
+          offline: offlineHit,
+          error: usable ? "" : msg(e, "Could not load the official schedule"),
+        };
+      });
     }
   }, []);
 
@@ -253,7 +277,12 @@ const Official = () => {
           <h1 className="text-[26px] sm:text-[32px] font-semibold tracking-tight leading-tight text-[color:var(--ink)] mt-2">Official schedule</h1>
           <p className="text-[14px] text-[color:var(--muted)] mt-1.5 max-w-xl leading-relaxed">The timetable your class representative publishes. Join it and every change reaches you without retyping.</p>
         </div>
-        {user && <button type="button" aria-label="Refresh" className={btn} onClick={load}><RefreshCw className={cx("w-4 h-4", loading && "animate-spin")} aria-hidden="true" /><span className="hidden sm:inline">Refresh</span></button>}
+        {user && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <SyncStatusPill syncing={st.syncing} offline={st.offline} onRetry={load} />
+            <button type="button" aria-label="Refresh" className={btn} onClick={load}><RefreshCw className={cx("w-4 h-4", st.loading && "animate-spin")} aria-hidden="true" /><span className="hidden sm:inline">Refresh</span></button>
+          </div>
+        )}
       </header>
 
       {!user ? (

@@ -5,14 +5,17 @@ import {
   ClipboardList, Clock, GraduationCap, List, Pencil, Plus, RefreshCw, Sparkles,
   Sun, Trash2, ZoomIn, ZoomOut,
 } from "lucide-react";
-import { attendanceApi, errMsg, eventsApi, extraApi, occurrencesApi, toDateInput } from "../api/endpoints";
+import { attendanceApi, errMsg, eventsApi, extraApi, getCachedSetupOverview, occurrencesApi, toDateInput } from "../api/endpoints";
 import { normAttendance, normOcc } from "../api/home";
+import { getCached, isSameSnapshot, setCached } from "../lib/appCache";
+import { isNetworkOfflineError } from "../lib/offlineQueue";
 import { adviceOf, round1 } from "../lib/attendance";
 import { isVisibleClass, todayInZone } from "../lib/dates";
 import { AttendanceClassRow, projectAttendance } from "../components/AttendanceClassRow";
 import { Alert, Badge, Button, Card, Field, Modal, PageHeader, cx } from "../components/Ui";
 import { SkeletonCards } from "../components/Ux";
 import SetupEndedPrompt from "../components/SetupEndedPrompt";
+import SyncStatusPill from "../components/SyncStatusPill";
 
 const DAY = 86400000;
 const toUtc = (iso) => {
@@ -126,11 +129,20 @@ export default function Calendar() {
   });
   const [zoom, setZoom] = useState(1);
 
-  const [occsByDate, setOccsByDate] = useState({});
-  const [events, setEvents] = useState([]);
-  const [att, setAtt] = useState(null);
-  const [erpSet, setErpSet] = useState(new Set());
-  const [loading, setLoading] = useState(true);
+  const initialMonthSnap = getCached(`setup:${setupId}:calendar:${monthKey(cursor.y, cursor.m)}`)?.value || null;
+  const initialEvents = initialMonthSnap?.events || getCached(`setup:${setupId}:events`)?.value || [];
+  const initialAtt = (() => {
+    const c = getCachedSetupOverview(setupId, false);
+    return c ? normAttendance(c, target) : null;
+  })();
+
+  const [occsByDate, setOccsByDate] = useState(() => initialMonthSnap?.occsByDate || {});
+  const [events, setEvents] = useState(() => initialEvents);
+  const [att, setAtt] = useState(() => initialAtt);
+  const [erpSet, setErpSet] = useState(() => new Set(initialMonthSnap?.erpIds || []));
+  const [loading, setLoading] = useState(() => !initialMonthSnap);
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busyId, setBusyId] = useState("");
@@ -152,7 +164,16 @@ export default function Calendar() {
   const cells = useMemo(() => gridFor(cursor.y, cursor.m), [cursor.y, cursor.m]);
 
   const loadMonth = useCallback(async () => {
-    setLoading(true);
+    const mKey = monthKey(cursor.y, cursor.m);
+    const cacheKey = `setup:${setupId}:calendar:${mKey}`;
+    const cachedSnap = getCached(cacheKey)?.value || null;
+    if (cachedSnap) {
+      setOccsByDate(cachedSnap.occsByDate || {});
+      if (cachedSnap.events) setEvents(cachedSnap.events);
+      if (cachedSnap.erpIds) setErpSet(new Set(cachedSnap.erpIds));
+    }
+    setLoading(!cachedSnap);
+    setSyncing(true);
     setError("");
     try {
       const from = cells[0];
@@ -175,23 +196,39 @@ export default function Calendar() {
       }
       Object.values(map).forEach((arr) => arr.sort(byStart));
 
-      setOccsByDate(map);
-      setEvents((evRes || []).map(normEv));
-      if (attRes) setAtt(normAttendance(attRes, target));
+      const nextEvents = (evRes || []).map(normEv);
       const exArr = Array.isArray(exRes) ? exRes : exRes?.extraClasses || exRes?.items || [];
-      setErpSet(
-        new Set(
-          exArr
-            .filter((x) => (Number(x.attended) || 0) !== 0 || (Number(x.held) || 0) !== 0)
-            .map((x) => String(x.subjectId?._id || x.subjectId || x.subject || ""))
-        )
+      const nextErpIds = exArr
+        .filter((x) => (Number(x.attended) || 0) !== 0 || (Number(x.held) || 0) !== 0)
+        .map((x) => String(x.subjectId?._id || x.subjectId || x.subject || ""));
+
+      setOccsByDate((prev) => (isSameSnapshot(prev, map) ? prev : map));
+      setEvents((prev) => (isSameSnapshot(prev, nextEvents) ? prev : nextEvents));
+      if (attRes) {
+        const nextAtt = normAttendance(attRes, target);
+        setAtt((prev) => (isSameSnapshot(prev, nextAtt) ? prev : nextAtt));
+      }
+      setErpSet(new Set(nextErpIds));
+
+      setCached(`setup:${setupId}:events`, nextEvents, { persist: true });
+      // Persist up to 4 most recently viewed months per setup (LRU)
+      setCached(
+        cacheKey,
+        { occsByDate: map, events: nextEvents, erpIds: nextErpIds },
+        { persist: true, maxPrefixKeys: 4, prefixGroup: `setup:${setupId}:calendar:` }
       );
+      setOffline(false);
     } catch (e) {
-      setError(errMsg(e, "Could not load calendar"));
+      const offlineHit = isNetworkOfflineError(e);
+      setOffline(offlineHit);
+      if (!cachedSnap || !offlineHit) {
+        setError(errMsg(e, "Could not load calendar"));
+      }
     } finally {
       setLoading(false);
+      setSyncing(false);
     }
-  }, [cells, setupId, target, setup]);
+  }, [cells, cursor.y, cursor.m, setupId, target, setup]);
 
   useEffect(() => {
     const wantedView = searchParams.get("view");
@@ -475,6 +512,7 @@ export default function Calendar() {
         subtitle={`${setup.name} · Academic events and daily attendance`}
         action={
           <div className="flex flex-wrap items-center gap-2">
+            <SyncStatusPill syncing={syncing} offline={offline} onRetry={loadMonth} />
             <Button size="sm" variant="glass" onClick={loadMonth}>
               <RefreshCw className={cx("w-4 h-4", loading && "animate-spin")} />
               Refresh

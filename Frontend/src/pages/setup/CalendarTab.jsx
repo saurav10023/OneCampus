@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Ban, CalendarRange, Check, ChevronDown, ClipboardCheck, Coffee, GraduationCap, Info, Pencil, Plus, Sparkles, Sun, Trash2 } from "lucide-react";
 import { eventsApi, errMsg, toDateInput } from "../../api/endpoints";
+import { getCached, isSameSnapshot, setCached } from "../../lib/appCache";
+import { isNetworkOfflineError } from "../../lib/offlineQueue";
 import { Alert, Badge, Button, Card, EmptyState, Field, Modal, Warnings, cx, fmtDate } from "../../components/Ui";
 import { ConfirmDialog, Flash, SkeletonList, useFlash } from "../../components/Ux";
 import { daysBetween, dayNum, isoOf, monthKey, monthLabel, monthShort, todayISO } from "../../lib/dateui";
@@ -152,10 +154,11 @@ const Group = ({ title, count, hint, open, onToggle, children }) => (
 
 const CalendarTab = ({ setupId, readOnly }) => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [events, setEvents] = useState([]);
+  const cachedEv = readOnly ? null : getCached(`setup:${setupId}:rawEvents`)?.value || null;
+  const [events, setEvents] = useState(() => cachedEv || []);
   const [filter, setFilter] = useState("");
   const [toggled, setToggled] = useState({}); // group key -> open, once the user has tapped it
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedEv);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
   const [flashMsg, flash] = useFlash();
@@ -170,14 +173,19 @@ const CalendarTab = ({ setupId, readOnly }) => {
 
   const load = useCallback(async () => {
     setError("");
+    const cached = readOnly ? null : getCached(`setup:${setupId}:rawEvents`)?.value || null;
     try {
-      setEvents(await eventsApi.list(setupId));
+      const next = await eventsApi.list(setupId);
+      setEvents((prev) => (isSameSnapshot(prev, next) ? prev : next));
+      if (!readOnly) setCached(`setup:${setupId}:rawEvents`, next, { persist: true });
     } catch (e) {
-      setError(errMsg(e, "Could not load calendar events"));
+      if (!cached || !isNetworkOfflineError(e)) {
+        setError(errMsg(e, "Could not load calendar events"));
+      }
     } finally {
       setLoading(false);
     }
-  }, [setupId]);
+  }, [setupId, readOnly]);
 
   useEffect(() => {
     load();
