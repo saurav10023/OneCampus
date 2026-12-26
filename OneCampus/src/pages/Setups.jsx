@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import {
@@ -8,9 +8,13 @@ import { useAuth } from '@/context/AuthContext';
 import { useNavigate, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { getCachedSetupsList, setupsApi, errMsg } from '@/api/endpoints';
+import { hydratePersistedValue, isSameSnapshot } from '@/lib/appCache';
+import { isNetworkOfflineError, useNetworkOffline, useOnReconnect } from '@/lib/offlineQueue';
 import { isScheduleEnded } from '@/lib/dates';
 import { getTonePalette } from '@/lib/attendance';
 import { Alert, PageHeader, PageSpinner, fmtDate } from '@/components/Ui';
+import OfflineEmptyCard from '@/components/OfflineEmptyCard';
+import SyncStatusPill from '@/components/SyncStatusPill';
 import OfficialConnectPrompt from '@/components/OfficialConnectPrompt';
 import SetupEndedPrompt from '@/components/SetupEndedPrompt';
 import { ConfirmDialog, FadeIn, Flash, SemesterBar, SkeletonCards, useFlash } from '@/components/Ux';
@@ -282,6 +286,8 @@ const Setups = () => {
   const palette = useMemo(() => getTonePalette(colors), [colors]);
 
   const [all, setAll] = useState(() => getCachedSetupsList('', SETUPS_CACHE_TTL_MS) || []);
+  const allRef = useRef(all);
+  allRef.current = all;
   const [filter, setFilter] = useState(() => {
     const f = searchParams.get('filter');
     return ['all', 'active', 'archived'].includes(f) ? f : 'all';
@@ -292,36 +298,43 @@ const Setups = () => {
     if (['all', 'active', 'archived'].includes(f)) setFilter(f);
   }, [searchParams]);
   const [loading, setLoading] = useState(() => !getCachedSetupsList('', SETUPS_CACHE_TTL_MS));
+  const [syncing, setSyncing] = useState(false);
+  const netOffline = useNetworkOffline();
+  const [offline, setOffline] = useState(false);
+  const isOffline = offline || netOffline;
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
   const [flashMsg, flash] = useFlash();
   const [toArchive, setToArchive] = useState(null);
 
-  const load = useCallback(async ({ force = false } = {}) => {
-    const fresh = !force ? getCachedSetupsList('', SETUPS_FOCUS_FRESH_MS) : null;
-    if (fresh) {
-      setAll(fresh);
-      setLoading(false);
-      setError('');
-      return;
+  const load = useCallback(async () => {
+    let cached = getCachedSetupsList('', SETUPS_CACHE_TTL_MS);
+    if (!cached) {
+      const persisted = await hydratePersistedValue('setups:list:all');
+      if (Array.isArray(persisted)) cached = persisted;
     }
-    const cached = getCachedSetupsList('', SETUPS_CACHE_TTL_MS);
     if (cached) {
-      setAll(cached);
+      setAll((prev) => (isSameSnapshot(prev, cached) ? prev : cached));
       setLoading(false);
     }
     setError('');
+    setSyncing(true);
     try {
-      setAll(await setupsApi.list());
+      const freshList = await setupsApi.list();
+      setOffline(false);
+      setAll((prev) => (isSameSnapshot(prev, freshList) ? prev : freshList));
     } catch (e) {
-      if (!cached) setError(errMsg(e, 'Could not load setups'));
+      if (isNetworkOfflineError(e)) setOffline(true);
+      if (!cached && !allRef.current?.length) setError(errMsg(e, 'Could not load setups'));
     } finally {
       setLoading(false);
+      setSyncing(false);
     }
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
-  usePullToRefresh(() => Promise.all([load({ force: true }), refreshUser?.()]));
+  usePullToRefresh(() => Promise.all([load({ force: true }), refreshUser?.().catch(() => {})]));
+  useOnReconnect(() => load({ force: true }));
 
   const current = useMemo(
     () => all.find((s) => s._id === user?.activeSetupId && s.status !== 'archived'),
@@ -346,7 +359,7 @@ const Setups = () => {
     setError('');
     try {
       await fn(id);
-      await Promise.all([load({ force: true }), refreshUser?.()]);
+      await Promise.all([load({ force: true }), refreshUser?.().catch(() => {})]);
       if (okText) flash(okText);
     } catch (e) {
       setError(errMsg(e, failText));
@@ -376,10 +389,18 @@ const Setups = () => {
 
   return (
     <View style={styles.page}>
-      <PageHeader title="Your setups" subtitle="One setup is one semester."
-        action={<Btn primary icon={Plus} label="New setup" onPress={create} />} />
+      <PageHeader
+        title="Your setups"
+        subtitle="One setup is one semester."
+        action={
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
+            <SyncStatusPill syncing={syncing} offline={isOffline} onRetry={() => load({ force: true })} />
+            <Btn primary icon={Plus} label="New setup" disabled={netOffline} onPress={create} />
+          </View>
+        }
+      />
 
-      {error ? <Alert type="error" style={styles.gapB}>{error}</Alert> : null}
+      {error && !(isOffline && all.length === 0) ? <Alert type="error" style={styles.gapB}>{error}</Alert> : null}
       <Flash message={flashMsg} />
 
       {loading ? (
@@ -387,7 +408,15 @@ const Setups = () => {
           <SkeletonCards count={3} height={96} />
         </PageSpinner>
       ) : all.length === 0 ? (
-        <Onboarding onCreate={create} />
+        isOffline ? (
+          <OfflineEmptyCard
+            title="Semesters aren't saved offline yet"
+            text="Connect to the internet once to load your semesters for offline use."
+            onRetry={() => load({ force: true })}
+          />
+        ) : (
+          <Onboarding onCreate={create} />
+        )
       ) : (
         <View style={styles.stack}>
           {current ? (

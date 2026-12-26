@@ -1,12 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   AlertTriangle, Ban, CalendarRange, Check, ChevronDown, ChevronUp, ClipboardCheck, Coffee, EyeOff,
   GraduationCap, Pencil, Plus, Sparkles, Sun, Trash2,
 } from 'lucide-react-native';
 import { eventsApi, errMsg, toDateInput } from '@/api/endpoints';
+import { getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
+import { isNetworkOfflineError, useNetworkOffline, useOnReconnect } from '@/lib/offlineQueue';
 import { useSearchParams } from '@/lib/router';
 import { Alert, Button, Field, Modal, Warnings, fmtDate } from '@/components/Ui';
+import OfflineEmptyCard from '@/components/OfflineEmptyCard';
 import { ConfirmDialog, FadeIn, Flash, SkeletonList, useFlash } from '@/components/Ux';
 import { daysBetween, dayNum, isoOf, monthKey, monthLabel, monthShort, todayISO } from '@/lib/dateui';
 import { getTonePalette } from '@/lib/attendance';
@@ -217,11 +220,17 @@ const CalendarTab = ({ setupId, readOnly }) => {
   const { colors, dark } = useThemeTokens();
   const palette = useMemo(() => getTonePalette(colors), [colors]);
 
-  const [events, setEvents] = useState([]);
+  const evKey = `setup:${setupId}:setupEvents`;
+  const initEvents = (setupId ? getCached(evKey)?.value : null) || null;
+  const [events, setEvents] = useState(() => (Array.isArray(initEvents) ? initEvents : []));
+  const hasEventsRef = useRef(Array.isArray(initEvents));
+  hasEventsRef.current = events.length > 0 || Array.isArray(initEvents);
   const [filter, setFilter] = useState('');
   const [showPast, setShowPast] = useState(false);
   const [openId, setOpenId] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const netOffline = useNetworkOffline();
+  const [offlineUncached, setOfflineUncached] = useState(false);
+  const [loading, setLoading] = useState(!Array.isArray(initEvents));
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
   const [flashMsg, flash] = useFlash();
@@ -233,19 +242,37 @@ const CalendarTab = ({ setupId, readOnly }) => {
   const [removing, setRemoving] = useState(false);
 
   const load = useCallback(async () => {
+    const canPersist = !readOnly;
+    let cached = getCached(evKey)?.value;
+    if (!cached && canPersist) cached = await hydratePersistedValue(evKey);
+    if (Array.isArray(cached)) {
+      setEvents((prev) => (isSameSnapshot(prev, cached) ? prev : cached));
+      setLoading(false);
+    }
     setError('');
     try {
-      setEvents(await eventsApi.list(setupId));
+      const list = await eventsApi.list(setupId);
+      const isUncached = Boolean(list?._offlineUncached && !list.length && !Array.isArray(cached) && !hasEventsRef.current);
+      setOfflineUncached(isUncached);
+      setEvents((prev) => (isSameSnapshot(prev, list) ? prev : list));
+      if (!list?._offlineUncached) {
+        setCached(evKey, list, { persist: canPersist });
+      }
     } catch (e) {
-      setError(errMsg(e, 'Could not load calendar events'));
+      if (!Array.isArray(cached) && !hasEventsRef.current) {
+        if (isNetworkOfflineError(e)) setOfflineUncached(true);
+        else setError(errMsg(e, 'Could not load calendar events'));
+      }
     } finally {
       setLoading(false);
     }
-  }, [setupId]);
+  }, [setupId, evKey, readOnly]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  useOnReconnect(load);
 
   useEffect(() => {
     if (loading || readOnly) return;
@@ -440,6 +467,12 @@ const CalendarTab = ({ setupId, readOnly }) => {
 
       {loading ? (
         <SkeletonList count={4} />
+      ) : filtered.length === 0 && (offlineUncached || (netOffline && events.length === 0)) && !filter ? (
+        <OfflineEmptyCard
+          title="Events aren't saved offline yet"
+          text="Connect to the internet once to sync holidays, exams, and breaks."
+          onRetry={load}
+        />
       ) : filtered.length === 0 ? (
         <FadeIn>
           <View style={[styles.emptyBox, surface(colors, dark)]}>

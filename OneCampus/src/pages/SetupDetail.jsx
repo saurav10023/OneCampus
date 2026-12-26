@@ -8,8 +8,12 @@ import { useAuth } from '@/context/AuthContext';
 import { Link, useNavigate, useParams, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { setupsApi, errMsg } from '@/api/endpoints';
+import { getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
+import { isNetworkOfflineError, useNetworkOffline, useOnReconnect } from '@/lib/offlineQueue';
 import { getTonePalette } from '@/lib/attendance';
 import { Alert, PageSpinner, fmtDate } from '@/components/Ui';
+import OfflineEmptyCard from '@/components/OfflineEmptyCard';
+import SyncStatusPill from '@/components/SyncStatusPill';
 import SubjectsTab from './setup/SubjectsTab';
 import ClassesTab from './setup/ClassesTab';
 import CalendarTab from './setup/CalendarTab';
@@ -318,9 +322,17 @@ const SetupDetail = () => {
   const palette = useMemo(() => getTonePalette(colors), [colors]);
   const [params, setParams] = useSearchParams();
 
-  const [setup, setSetup] = useState(null);
+  const detailKey = `setup:${setupId}:detail`;
+  const initSetup = (setupId ? getCached(detailKey)?.value : null) || null;
+  const [setup, setSetup] = useState(initSetup);
+  const setupRef = useRef(setup);
+  setupRef.current = setup;
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initSetup);
+  const [syncing, setSyncing] = useState(false);
+  const netOffline = useNetworkOffline();
+  const [offline, setOffline] = useState(false);
+  const isOffline = offline || netOffline;
   const [activating, setActivating] = useState(false);
   const [flashMsg, flash] = useFlash();
 
@@ -340,24 +352,40 @@ const SetupDetail = () => {
   }, []);
 
   const loadSetup = useCallback(async () => {
+    const cached = getCached(detailKey)?.value || (await hydratePersistedValue(detailKey));
+    if (cached && aliveRef.current) {
+      setSetup((prev) => (isSameSnapshot(prev, cached) ? prev : cached));
+      setLoading(false);
+    }
+    setSyncing(true);
     try {
       const s = await setupsApi.get(setupId);
       if (!aliveRef.current) return null;
-      setSetup(s);
+      setOffline(false);
+      setSetup((prev) => (isSameSnapshot(prev, s) ? prev : s));
       setError('');
+      setCached(detailKey, s, { persist: s?.status !== 'archived' });
       return s;
     } catch (e) {
-      if (aliveRef.current) setError(errMsg(e, 'Could not load this setup'));
+      if (isNetworkOfflineError(e) && aliveRef.current) setOffline(true);
+      if (aliveRef.current && !cached && !setupRef.current) {
+        setError(errMsg(e, 'Could not load this setup'));
+      }
       return null;
     } finally {
-      if (aliveRef.current) setLoading(false);
+      if (aliveRef.current) {
+        setLoading(false);
+        setSyncing(false);
+      }
     }
-  }, [setupId]);
+  }, [setupId, detailKey]);
 
   useEffect(() => {
     setLoading(true);
     loadSetup();
   }, [loadSetup]);
+
+  useOnReconnect(loadSetup);
 
   const readOnlySetup = setup?.status === 'archived';
   useEffect(() => {
@@ -392,7 +420,15 @@ const SetupDetail = () => {
   if (error && !setup) {
     return (
       <View style={[styles.page, styles.stack]}>
-        <Alert type="error">{error}</Alert>
+        {isOffline ? (
+          <OfflineEmptyCard
+            title="This setup isn't saved offline yet"
+            text="Connect to the internet once to open it, then it stays available offline."
+            onRetry={loadSetup}
+          />
+        ) : (
+          <Alert type="error">{error}</Alert>
+        )}
         <BackLink color={accentText(colors, dark)} label="Back to setups" />
       </View>
     );
@@ -412,7 +448,10 @@ const SetupDetail = () => {
 
   return (
     <View style={styles.page}>
-      <BackLink color={colors.muted} label="All setups" />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <BackLink color={colors.muted} label="All setups" />
+        <SyncStatusPill syncing={syncing} offline={isOffline} onRetry={loadSetup} />
+      </View>
 
       <View style={styles.stack}>
         <FadeIn>

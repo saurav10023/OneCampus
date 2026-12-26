@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   Archive,
@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { officialSchedulesApi, errMsg, toDateInput } from '@/api/endpoints';
+import { getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
 import { WEEKDAYS } from '@/lib/dates';
 import { isWithdrawn } from '@/lib/prompt';
 import { Alert, Field, PageSpinner, fmtDate } from '@/components/Ui';
@@ -295,10 +296,14 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
   const { colors, dark } = useThemeTokens();
   const scheduleId = scheduleIdProp || idOf(schedule);
   const api = officialSchedulesApi.rules;
+  const rulesKey = `crSchedule:${scheduleId}:rules`;
+  const initSnap = (scheduleId ? getCached(rulesKey)?.value : null) || null;
 
-  const [rules, setRules] = useState([]);
-  const [subjects, setSubjects] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [rules, setRules] = useState(() => initSnap?.rules || []);
+  const [subjects, setSubjects] = useState(() => initSnap?.subjects || []);
+  const hasSnapRef = useRef(Boolean(initSnap));
+  hasSnapRef.current = Boolean(initSnap || rules.length || subjects.length);
+  const [loading, setLoading] = useState(!initSnap);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [ask, noteDialog] = useNoteDialog();
@@ -318,20 +323,30 @@ const OfficialRules = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChang
 
   const load = useCallback(async () => {
     if (!scheduleId) return;
+    const canPersist = !readOnly;
+    let cached = getCached(rulesKey)?.value;
+    if (!cached && canPersist) cached = await hydratePersistedValue(rulesKey);
+    if (cached) {
+      if (cached.rules) setRules((prev) => (isSameSnapshot(prev, cached.rules) ? prev : cached.rules));
+      if (cached.subjects) setSubjects((prev) => (isSameSnapshot(prev, cached.subjects) ? prev : cached.subjects));
+      setLoading(false);
+    }
     try {
       const [r, s] = await Promise.all([
         api.list(scheduleId),
         officialSchedulesApi.subjects.list(scheduleId),
       ]);
-      setRules(r);
-      setSubjects(s.filter((x) => !isWithdrawn(x)));
+      const activeSubjects = s.filter((x) => !isWithdrawn(x));
+      setRules((prev) => (isSameSnapshot(prev, r) ? prev : r));
+      setSubjects((prev) => (isSameSnapshot(prev, activeSubjects) ? prev : activeSubjects));
+      setCached(rulesKey, { rules: r, subjects: activeSubjects }, { persist: canPersist });
       setError('');
     } catch (e) {
-      setError(errMsg(e, 'Could not load classes'));
+      if (!cached && !hasSnapRef.current) setError(errMsg(e, 'Could not load classes'));
     } finally {
       setLoading(false);
     }
-  }, [scheduleId, api]);
+  }, [scheduleId, api, rulesKey, readOnly]);
 
   useEffect(() => {
     load();

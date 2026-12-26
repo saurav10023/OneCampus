@@ -175,7 +175,7 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
     setArchiveError('');
     try {
       const data = await setupsApi.archive(setup._id);
-      await refreshUser();
+      await refreshUser?.().catch(() => {});
       setArchiveOpen(false);
       onUpdated({ ...setup, ...pick(data, 'setup'), status: 'archived' });
     } catch (e) {

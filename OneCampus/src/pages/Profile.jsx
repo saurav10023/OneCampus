@@ -25,7 +25,9 @@ import { useNavigate, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { changePassword } from '@/api/axios';
 import { profileApi, errMsg } from '@/api/endpoints';
+import { isNetworkOfflineError } from '@/lib/offlineQueue';
 import { Alert, Badge, Button, Modal, fmtDate } from '@/components/Ui';
+import SyncStatusPill from '@/components/SyncStatusPill';
 import { AuthInput, FadeIn } from '@/components/AuthKit';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { BRANCHES, SECTIONS } from '@/lib/academic';
@@ -259,8 +261,21 @@ const Profile = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { colors, dark } = useThemeTokens();
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
 
-  usePullToRefresh(refreshUser);
+  const syncProfile = async () => {
+    setSyncing(true);
+    try {
+      await refreshUser();
+      setOffline(false);
+    } catch (err) {
+      if (isNetworkOfflineError(err)) setOffline(true);
+    } finally {
+      setSyncing(false);
+    }
+  };
+  usePullToRefresh(syncProfile);
 
   const base = useMemo(() => fromUser(user), [user]);
   const [form, setForm] = useState(base);
@@ -354,11 +369,19 @@ const Profile = () => {
     try {
       await profileApi.update(payload, avatarFile);
       await refreshUser();
+      setOffline(false);
       setAvatarFile(null);
       setRemoveAvatar(false);
       setMsg({ type: 'success', text: 'Profile updated.' });
     } catch (err) {
-      setMsg({ type: 'error', text: errMsg(err, 'Could not update the profile') });
+      const netOff = isNetworkOfflineError(err);
+      if (netOff) setOffline(true);
+      setMsg({
+        type: 'error',
+        text: netOff
+          ? 'You are offline — reconnect to update your profile.'
+          : errMsg(err, 'Could not update the profile'),
+      });
     } finally {
       setSaving(false);
     }
@@ -395,10 +418,18 @@ const Profile = () => {
     setPwSaving(true);
     try {
       await changePassword({ currentPassword: pw.current, newPassword: pw.next });
+      setOffline(false);
       setPw({ current: '', next: '', confirm: '' });
       setPwMsg({ type: 'success', text: 'Password changed. Other devices have been signed out.' });
     } catch (err) {
-      setPwMsg({ type: 'error', text: errMsg(err, 'Could not change the password') });
+      const netOff = isNetworkOfflineError(err);
+      if (netOff) setOffline(true);
+      setPwMsg({
+        type: 'error',
+        text: netOff
+          ? 'You are offline — reconnect to change your password.'
+          : errMsg(err, 'Could not change the password'),
+      });
     } finally {
       setPwSaving(false);
     }
@@ -426,9 +457,15 @@ const Profile = () => {
     setDelError('');
     try {
       await profileApi.requestDeletion();
-      await logout();
+      await logout({ preserveOfflineData: false });
     } catch (err) {
-      setDelError(errMsg(err, 'Could not delete the account'));
+      const netOff = isNetworkOfflineError(err);
+      if (netOff) setOffline(true);
+      setDelError(
+        netOff
+          ? 'You are offline — reconnect to delete your account.'
+          : errMsg(err, 'Could not delete the account')
+      );
       setDeleting(false);
     }
   };
@@ -458,7 +495,10 @@ const Profile = () => {
 
   return (
     <View style={styles.page}>
-      <Text accessibilityRole="header" style={[styles.title, { color: colors.ink }]}>Your account</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+        <Text accessibilityRole="header" style={[styles.title, { color: colors.ink, marginBottom: 0 }]}>Your account</Text>
+        <SyncStatusPill syncing={syncing} offline={offline} onRetry={syncProfile} />
+      </View>
 
       <View style={styles.stack}>
         {/* Identity */}

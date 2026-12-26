@@ -1,12 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   Archive, ArchiveRestore, BookOpen, Check, ChevronDown, ChevronUp, ListPlus, Pencil, Plus, Search, Trash2, X,
 } from 'lucide-react-native';
 import { subjectsApi, errMsg } from '@/api/endpoints';
+import { getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
+import { isNetworkOfflineError, useNetworkOffline, useOnReconnect } from '@/lib/offlineQueue';
 import { useSearchParams } from '@/lib/router';
 import { getTonePalette } from '@/lib/attendance';
 import { Alert, Button, Field, Modal, Warnings } from '@/components/Ui';
+import OfflineEmptyCard from '@/components/OfflineEmptyCard';
 import { FadeIn, Flash, SkeletonCards, useFlash } from '@/components/Ux';
 import BulkSubjects from '@/components/BulkSubjects';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -193,11 +196,15 @@ const SubjectsTab = ({ setupId, readOnly }) => {
   const { colors, dark } = useThemeTokens();
   const palette = useMemo(() => getTonePalette(colors), [colors]);
 
-  const [subjects, setSubjects] = useState([]);
   const [view, setView] = useState(() => {
     const v = searchParams.get('view');
     return VIEWS.some((x) => x.key === v) ? v : 'active';
   });
+  const subKey = `setup:${setupId}:subjects:${view}`;
+  const initSubj = (setupId ? getCached(subKey)?.value : null) || null;
+  const [subjects, setSubjects] = useState(() => (Array.isArray(initSubj) ? initSubj : []));
+  const subjectsRef = useRef(subjects);
+  subjectsRef.current = subjects;
 
   useEffect(() => {
     const v = searchParams.get('view');
@@ -206,7 +213,9 @@ const SubjectsTab = ({ setupId, readOnly }) => {
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState(null);
   const [busyId, setBusyId] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const netOffline = useNetworkOffline();
+  const [offlineUncached, setOfflineUncached] = useState(false);
+  const [loading, setLoading] = useState(!Array.isArray(initSubj));
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
   const [flashMsg, flash] = useFlash();
@@ -224,23 +233,41 @@ const SubjectsTab = ({ setupId, readOnly }) => {
   const [deleteError, setDeleteError] = useState('');
 
   const load = useCallback(async () => {
+    const canPersist = !readOnly && view === 'active';
+    let cached = getCached(subKey)?.value;
+    if (!cached && canPersist) cached = await hydratePersistedValue(subKey);
+    if (Array.isArray(cached)) {
+      setSubjects((prev) => (isSameSnapshot(prev, cached) ? prev : cached));
+      setLoading(false);
+    }
     setError('');
     try {
       const params = { limit: 100, sort: 'name' };
       if (view === 'active') params.isActive = true;
       if (view === 'archived') params.isActive = false;
       const data = await subjectsApi.list(setupId, params);
-      setSubjects(data.subjects || []);
+      const list = data.subjects || [];
+      const isUncached = Boolean(data?.uncached && list.length === 0 && !Array.isArray(cached) && !subjectsRef.current?.length);
+      setOfflineUncached(isUncached);
+      setSubjects((prev) => (isSameSnapshot(prev, list) ? prev : list));
+      if (!data?.uncached) {
+        setCached(subKey, list, { persist: canPersist });
+      }
     } catch (e) {
-      setError(errMsg(e, 'Could not load subjects'));
+      if (!Array.isArray(cached) && !subjectsRef.current?.length) {
+        if (isNetworkOfflineError(e)) setOfflineUncached(true);
+        else setError(errMsg(e, 'Could not load subjects'));
+      }
     } finally {
       setLoading(false);
     }
-  }, [setupId, view]);
+  }, [setupId, view, subKey, readOnly]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  useOnReconnect(load);
 
   useEffect(() => {
     if (loading || readOnly) return;
@@ -409,6 +436,12 @@ const SubjectsTab = ({ setupId, readOnly }) => {
 
       {loading ? (
         <SkeletonCards count={4} height={60} />
+      ) : shown.length === 0 && (offlineUncached || (netOffline && subjects.length === 0)) && !query ? (
+        <OfflineEmptyCard
+          title="Subjects aren't saved offline yet"
+          text="Connect to the internet once to load your subjects for offline use."
+          onRetry={load}
+        />
       ) : shown.length === 0 ? (
         <Notice
           icon={query ? Search : BookOpen}

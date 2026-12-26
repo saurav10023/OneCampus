@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   Archive, ArchiveRestore, Ban, CalendarRange, ChevronDown, ChevronUp, ClipboardCheck, Copy, Eye,
   GraduationCap, Pencil, Plus, Search, Sparkles, Sun, UserX, X,
 } from 'lucide-react-native';
 import { officialSchedulesApi, errMsg, toDateInput } from '@/api/endpoints';
+import { getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
 import { isWithdrawn } from '@/lib/prompt';
 import { Alert, Button, Field, Summary, fmtDate } from '@/components/Ui';
 import { FadeIn, Flash, SkeletonList, useFlash } from '@/components/Ux';
@@ -47,14 +48,18 @@ const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged 
   const palette = useMemo(() => getTonePalette(colors), [colors]);
   const scheduleId = scheduleIdProp || idOf(schedule);
 
-  const [items, setItems] = useState([]);
-  const [subjects, setSubjects] = useState([]);
+  const itemKey = `crSchedule:${scheduleId}:items`;
+  const initSnap = (scheduleId ? getCached(itemKey)?.value : null) || null;
+  const [items, setItems] = useState(() => initSnap?.items || []);
+  const [subjects, setSubjects] = useState(() => initSnap?.subjects || []);
+  const hasSnapRef = useRef(Boolean(initSnap));
+  hasSnapRef.current = Boolean(initSnap || items.length || subjects.length);
   const [filter, setFilter] = useState('');
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState(null);
   const [showPast, setShowPast] = useState(false);
   const [showWithdrawn, setShowWithdrawn] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initSnap);
   const [error, setError] = useState('');
   const [flashMsg, flash] = useFlash();
 
@@ -70,17 +75,27 @@ const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged 
 
   const load = useCallback(async () => {
     if (!scheduleId) return;
+    const canPersist = !readOnly;
+    let cached = getCached(itemKey)?.value;
+    if (!cached && canPersist) cached = await hydratePersistedValue(itemKey);
+    if (cached) {
+      if (cached.items) setItems((prev) => (isSameSnapshot(prev, cached.items) ? prev : cached.items));
+      if (cached.subjects) setSubjects((prev) => (isSameSnapshot(prev, cached.subjects) ? prev : cached.subjects));
+      setLoading(false);
+    }
     try {
       const [i, s] = await Promise.all([api.list(scheduleId), officialSchedulesApi.subjects.list(scheduleId)]);
-      setItems(i);
-      setSubjects(s.filter((x) => !isWithdrawn(x)));
+      const activeSubjects = s.filter((x) => !isWithdrawn(x));
+      setItems((prev) => (isSameSnapshot(prev, i) ? prev : i));
+      setSubjects((prev) => (isSameSnapshot(prev, activeSubjects) ? prev : activeSubjects));
+      setCached(itemKey, { items: i, subjects: activeSubjects }, { persist: canPersist });
       setError('');
     } catch (e) {
-      setError(errMsg(e, 'Could not load items'));
+      if (!cached && !hasSnapRef.current) setError(errMsg(e, 'Could not load items'));
     } finally {
       setLoading(false);
     }
-  }, [scheduleId]);
+  }, [scheduleId, itemKey, readOnly]);
 
   useEffect(() => {
     load();

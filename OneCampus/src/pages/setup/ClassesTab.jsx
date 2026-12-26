@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   Archive,
@@ -17,9 +17,12 @@ import {
   X,
 } from 'lucide-react-native';
 import { rulesApi, subjectsApi, extraApi, errMsg } from '@/api/endpoints';
+import { getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
+import { isNetworkOfflineError, useNetworkOffline, useOnReconnect } from '@/lib/offlineQueue';
 import { useSearchParams } from '@/lib/router';
 import { WEEKDAYS } from '@/lib/dates';
 import { Alert, Field, PageSpinner } from '@/components/Ui';
+import OfflineEmptyCard from '@/components/OfflineEmptyCard';
 import { FormLabel, FormModal, shortOf, useNoteDialog } from '@/components/FormKit';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { FadeIn, Tabs } from '@/components/Ux';
@@ -333,10 +336,14 @@ const ExtraCard = ({ a, subj, readOnly, onEdit, onRemove }) => {
 const ClassesTab = ({ setupId, setup, readOnly }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { colors, dark } = useThemeTokens();
-  const [rules, setRules] = useState([]);
-  const [subjects, setSubjects] = useState([]);
-  const [extras, setExtras] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const clsKey = `setup:${setupId}:classes`;
+  const initCls = (setupId ? getCached(clsKey)?.value : null) || null;
+  const [rules, setRules] = useState(() => initCls?.rules || []);
+  const [subjects, setSubjects] = useState(() => initCls?.subjects || []);
+  const [extras, setExtras] = useState(() => initCls?.extras || []);
+  const hasDataRef = useRef(Boolean(initCls));
+  hasDataRef.current = Boolean(rules.length || subjects.length || extras.length || initCls);
+  const [loading, setLoading] = useState(!initCls);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [ask, noteDialog] = useNoteDialog();
@@ -368,28 +375,51 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
   const [mSaving, setMSaving] = useState(false);
   const [mError, setMError] = useState('');
   const [undo, setUndo] = useState(null);
+  const netOffline = useNetworkOffline();
+  const [offlineUncached, setOfflineUncached] = useState(false);
 
   const load = useCallback(async () => {
+    const canPersist = !readOnly;
+    let cached = getCached(clsKey)?.value;
+    if (!cached && canPersist) cached = await hydratePersistedValue(clsKey);
+    if (cached) {
+      if (cached.rules) setRules((prev) => (isSameSnapshot(prev, cached.rules) ? prev : cached.rules));
+      if (cached.subjects) setSubjects((prev) => (isSameSnapshot(prev, cached.subjects) ? prev : cached.subjects));
+      if (cached.extras) setExtras((prev) => (isSameSnapshot(prev, cached.extras) ? prev : cached.extras));
+      setLoading(false);
+    }
     try {
       const [r, s, x] = await Promise.all([
         rulesApi.list(setupId),
         subjectsApi.list(setupId, { limit: 100, sort: 'name' }),
         extraApi.list(setupId).catch(() => ({ adjustments: [] })),
       ]);
-      setRules(r);
-      setSubjects((s?.subjects || []).filter((item) => item.isActive !== false));
-      setExtras(x?.adjustments || []);
+      const activeSubjects = (s?.subjects || []).filter((item) => item.isActive !== false);
+      const nextExtras = x?.adjustments || [];
+      const isUncached = Boolean((r?._offlineUncached || s?.uncached) && !r.length && !activeSubjects.length && !cached && !hasDataRef.current);
+      setOfflineUncached(isUncached);
+      setRules((prev) => (isSameSnapshot(prev, r) ? prev : r));
+      setSubjects((prev) => (isSameSnapshot(prev, activeSubjects) ? prev : activeSubjects));
+      setExtras((prev) => (isSameSnapshot(prev, nextExtras) ? prev : nextExtras));
+      if (!r?._offlineUncached && !s?.uncached) {
+        setCached(clsKey, { rules: r, subjects: activeSubjects, extras: nextExtras }, { persist: canPersist });
+      }
       setError('');
     } catch (e) {
-      setError(errMsg(e, 'Could not load classes'));
+      if (!cached && !hasDataRef.current) {
+        if (isNetworkOfflineError(e)) setOfflineUncached(true);
+        else setError(errMsg(e, 'Could not load classes'));
+      }
     } finally {
       setLoading(false);
     }
-  }, [setupId]);
+  }, [setupId, clsKey, readOnly]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  useOnReconnect(load);
 
   useEffect(() => {
     if (searchParams.get('showArchived') === '1') setShowArchived(true);
@@ -897,7 +927,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         </Alert>
       ) : null}
 
-      {noSubjects && !readOnly ? (
+      {noSubjects && !readOnly && !offlineUncached && !(netOffline && subjects.length === 0) ? (
         <Alert type="warning">
           Add a subject in the Subjects tab first. Classes are attached to subjects.
         </Alert>
@@ -927,7 +957,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
 
       {/* ---------- timetable ---------- */}
       <View style={[styles.stack, { display: tab === 'week' ? 'flex' : 'none' }]}>
-        {!readOnly ? (
+        {!readOnly && !(offlineUncached || (netOffline && rules.length === 0 && subjects.length === 0)) ? (
           <View style={styles.formatGrid}>
             <Pressable
               disabled={noSubjects}
@@ -978,7 +1008,13 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
           </View>
         ) : null}
 
-        {rules.length === 0 ? (
+        {rules.length === 0 && (offlineUncached || (netOffline && subjects.length === 0)) ? (
+          <OfflineEmptyCard
+            title="Classes aren't saved offline yet"
+            text="Connect to the internet once to load your weekly classes."
+            onRetry={load}
+          />
+        ) : rules.length === 0 ? (
           <Notice
             icon={CalendarPlus}
             title="No classes yet"

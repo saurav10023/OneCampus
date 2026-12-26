@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import {
   Archive, ArrowLeft, BookOpen, CalendarClock, CalendarRange, ChevronDown, ChevronUp, History, ImagePlus, Lock,
@@ -9,7 +9,10 @@ import { useAuth } from '@/context/AuthContext';
 import { fromApiGroups, cleanGroups } from '@/lib/groups';
 import { Link, useParams, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
+import { getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
+import { isNetworkOfflineError } from '@/lib/offlineQueue';
 import { Alert, Badge, Field, PageSpinner, fmtDate } from '@/components/Ui';
+import SyncStatusPill from '@/components/SyncStatusPill';
 import { FormModal } from '@/components/FormKit';
 import ActionDialog from '@/components/ActionDialog';
 import GroupsEditor from '@/components/GroupsEditor';
@@ -134,9 +137,15 @@ const CRSchedule = () => {
   const { width } = useWindowDimensions();
   const wide = width >= WIDE_BREAKPOINT;
 
-  const [schedule, setSchedule] = useState(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const crKey = `crSchedule:${scheduleId}`;
+  const initCr = (scheduleId && scheduleId !== 'undefined' ? getCached(crKey)?.value : null) || null;
+  const [schedule, setSchedule] = useState(() => initCr?.schedule || null);
+  const [isAdmin, setIsAdmin] = useState(() => Boolean(initCr?.isAdmin));
+  const scheduleRef = useRef(schedule);
+  scheduleRef.current = schedule;
+  const [loading, setLoading] = useState(!initCr?.schedule);
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
   const [tab, setTab] = useState(VALID_TABS.has(wantedTab) ? wantedTab : 'subjects');
   const [groupsOpen, setGroupsOpen] = useState(false);
@@ -161,24 +170,38 @@ const CRSchedule = () => {
       setLoading(false);
       return;
     }
+    const cached = getCached(crKey)?.value || (await hydratePersistedValue(crKey));
+    if (cached?.schedule) {
+      setSchedule((prev) => (isSameSnapshot(prev, cached.schedule) ? prev : cached.schedule));
+      setIsAdmin(Boolean(cached.isAdmin));
+      setLoading(false);
+    }
+    setSyncing(true);
     try {
       const [s, roles] = await Promise.all([
         officialSchedulesApi.get(scheduleId),
         scheduleRolesApi.mine().catch(() => []),
       ]);
       const sid = s?._id || s?.id || scheduleId;
-      setSchedule({ ...s, _id: sid, id: sid });
-      setIsAdmin(
+      const nextSched = { ...s, _id: sid, id: sid };
+      const adminFlag =
         roles.some((r) => r.role === 'admin' && (r.status === 'approved' || r.status === 'active')) ||
-          user?.role === 'admin'
-      );
+        user?.role === 'admin';
+      setOffline(false);
+      setSchedule((prev) => (isSameSnapshot(prev, nextSched) ? prev : nextSched));
+      setIsAdmin(adminFlag);
+      setCached(crKey, { schedule: nextSched, isAdmin: adminFlag }, { persist: s?.status !== 'archived' });
       setError('');
     } catch (e) {
-      setError(errMsg(e, "We couldn't load this schedule. Please refresh and try again."));
+      if (isNetworkOfflineError(e)) setOffline(true);
+      if (!cached?.schedule && !scheduleRef.current) {
+        setError(errMsg(e, "We couldn't load this schedule. Please refresh and try again."));
+      }
     } finally {
       setLoading(false);
+      setSyncing(false);
     }
-  }, [scheduleId, user?.role]);
+  }, [scheduleId, crKey, user?.role]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -330,6 +353,7 @@ const CRSchedule = () => {
 
         <View style={st.chips}>
           <Badge tone={tone[schedule.status] || 'neutral'}>{statusText[schedule.status] || schedule.status}</Badge>
+          <SyncStatusPill syncing={syncing} offline={offline} onRetry={load} />
           {studentCount !== null ? (
             <Pressable
               onPress={() => selectTab('students')}

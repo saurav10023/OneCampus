@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, GraduationCap, Link2, Pencil, RefreshCw, RotateCcw, SlidersHorizontal, Unlink } from 'lucide-react-native';
 import { officialApi, extraApi, errMsg } from '@/api/endpoints';
+import { useNetworkOffline } from '@/lib/offlineQueue';
 import { partitionScheduleGroups, toggleGroupSelection } from '@/lib/groups';
 import { Alert, Badge, Checkbox, EmptyState, Field, Modal, PageSpinner, Summary, Warnings, fmtDate } from './Ui';
 import { GroupLabel } from './FormKit';
@@ -344,7 +345,9 @@ const MatchSubjectsPanel = ({ setupId, subjects, readOnly, onDone }) => {
   );
 };
 
-const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false, autoOpenChangeGroups = false, onAutoOpenHandled }) => {
+const OfficialJoin = ({ setupId, readOnly: readOnlyProp, onJoined, autoContinue = false, autoOpenChangeGroups = false, onAutoOpenHandled }) => {
+  const netOffline = useNetworkOffline();
+  const readOnly = Boolean(readOnlyProp || netOffline);
   const { colors, dark } = useThemeTokens();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -587,7 +590,11 @@ const OfficialJoin = ({ setupId, readOnly, onJoined, autoContinue = false, autoO
   return (
     <View style={styles.root}>
       {error ? <Alert type="error">{error}</Alert> : null}
-      {readOnly && <Alert type="info">You are in view-only mode, so joining or leaving a schedule is turned off.</Alert>}
+      {netOffline ? (
+        <Alert type="info">You are offline. Connecting to or updating an official CR schedule requires an internet connection.</Alert>
+      ) : readOnlyProp ? (
+        <Alert type="info">You are in view-only mode, so joining or leaving a schedule is turned off.</Alert>
+      ) : null}
 
       {(result || linked) && (() => {
         const sched = status?.schedule || {};

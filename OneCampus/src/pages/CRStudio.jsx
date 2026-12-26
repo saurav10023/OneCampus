@@ -6,10 +6,12 @@ import { useAuth } from '@/context/AuthContext';
 import { Link, useNavigate, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { officialSchedulesApi, scheduleRolesApi, errMsg } from '@/api/endpoints';
-import { getCached, setCached } from '@/lib/appCache';
+import { getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
+import { isNetworkOfflineError } from '@/lib/offlineQueue';
 import { isScheduleEnded } from '@/lib/dates';
 import { cleanGroups } from '@/lib/groups';
 import { Alert, Badge, Button, EmptyState, Field, PageSpinner, fmtDate } from '@/components/Ui';
+import SyncStatusPill from '@/components/SyncStatusPill';
 import { FormModal } from '@/components/FormKit';
 import ActionDialog from '@/components/ActionDialog';
 import GroupsEditor from '@/components/GroupsEditor';
@@ -132,13 +134,17 @@ const CRStudio = () => {
   const wantedAction = searchParams.get('action');
   const { colors, dark } = useThemeTokens();
 
-  const cachedBundle = useMemo(() => getCached(CR_BUNDLE_CACHE_KEY, 60_000), []);
+  const cachedBundle = useMemo(() => getCached(CR_BUNDLE_CACHE_KEY)?.value || null, []);
   const [roles, setRoles] = useState(() => cachedBundle?.roles || []);
   const [schedules, setSchedules] = useState(() => cachedBundle?.schedules || []);
   const [requests, setRequests] = useState(() => cachedBundle?.requests || []);
+  const hasBundleRef = useRef(Boolean(cachedBundle));
+  hasBundleRef.current = Boolean(cachedBundle || roles.length || schedules.length);
   const [reqLoadError, setReqLoadError] = useState('');
   const [loading, setLoading] = useState(() => !cachedBundle);
   const [refreshing, setRefreshing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [archivedLoaded, setArchivedLoaded] = useState(false);
   const [archivedLoading, setArchivedLoading] = useState(false);
   const [error, setError] = useState('');
@@ -184,6 +190,19 @@ const CRStudio = () => {
 
   const load = useCallback(async (includeArchived = false) => {
     setError('');
+    let hydrated = hasBundleRef.current;
+    if (!hydrated) {
+      const persisted = await hydratePersistedValue(CR_BUNDLE_CACHE_KEY);
+      if (persisted) {
+        hydrated = true;
+        hasBundleRef.current = true;
+        if (persisted.roles) setRoles((prev) => (isSameSnapshot(prev, persisted.roles) ? prev : persisted.roles));
+        if (persisted.schedules) setSchedules((prev) => (isSameSnapshot(prev, persisted.schedules) ? prev : persisted.schedules));
+        if (persisted.requests) setRequests((prev) => (isSameSnapshot(prev, persisted.requests) ? prev : persisted.requests));
+        setLoading(false);
+      }
+    }
+    setSyncing(true);
     try {
       const accountAdmin = user?.role === 'admin';
       const accountCr = user?.role === 'cr' && Boolean(user?.branch && user?.section);
@@ -192,7 +211,8 @@ const CRStudio = () => {
       const reqPromise = accountAdmin ? scheduleRolesApi.requests({ status: 'pending' }).catch((e) => ({ __err: e })) : null;
 
       const r = await rolesPromise;
-      setRoles(r);
+      setOffline(false);
+      setRoles((prev) => (isSameSnapshot(prev, r) ? prev : r));
       const ok = r.filter(isApproved);
       const admin = ok.some((x) => x.role === 'admin') || accountAdmin;
       const crOrAdmin = ok.length > 0 || admin || accountCr;
@@ -202,8 +222,11 @@ const CRStudio = () => {
         try {
           activeList = activePromise ? await activePromise : await officialSchedulesApi.list();
         } catch (e) {
-          setSchedules([]);
-          setError(errMsg(e, "We couldn't load your schedules. Please refresh and try again."));
+          if (isNetworkOfflineError(e)) setOffline(true);
+          if (!hasBundleRef.current) {
+            setSchedules([]);
+            setError(errMsg(e, "We couldn't load your schedules. Please refresh and try again."));
+          }
           activeList = null;
         }
       }
@@ -212,7 +235,7 @@ const CRStudio = () => {
       if (Array.isArray(activeList)) {
         setSchedules((prev) => {
           nextSchedules = mergeSchedules(prev, activeList, true);
-          return nextSchedules;
+          return isSameSnapshot(prev, nextSchedules) ? prev : nextSchedules;
         });
       }
 
@@ -224,22 +247,27 @@ const CRStudio = () => {
           if (rawReq?.__err) throw rawReq.__err;
           list = asList(rawReq);
         } catch (e) {
-          listError = errMsg(e, 'Could not load role requests.');
+          if (!hasBundleRef.current) listError = errMsg(e, 'Could not load role requests.');
         }
       }
-      setRequests(list);
+      setRequests((prev) => (isSameSnapshot(prev, list) ? prev : list));
       setReqLoadError(listError);
 
       if (Array.isArray(activeList)) {
-        setCached(CR_BUNDLE_CACHE_KEY, { roles: r, schedules: activeList, requests: list });
+        hasBundleRef.current = true;
+        setCached(CR_BUNDLE_CACHE_KEY, { roles: r, schedules: activeList, requests: list }, { persist: true });
       }
       if (includeArchived || archivedLoadedRef.current) {
         await loadArchived(true);
       }
     } catch (e) {
-      setError(errMsg(e, "We couldn't load your roles. Please refresh and try again."));
+      if (isNetworkOfflineError(e)) setOffline(true);
+      if (!hydrated && !hasBundleRef.current) {
+        setError(errMsg(e, "We couldn't load your roles. Please refresh and try again."));
+      }
     } finally {
       setLoading(false);
+      setSyncing(false);
     }
   }, [user?.branch, user?.role, user?.section, mergeSchedules, loadArchived]);
 
@@ -656,7 +684,10 @@ const CRStudio = () => {
 
       <Panel style={st.card}>
         <View style={st.row}>
-          <Text style={[st.title, st.flex, ink]}>CR Studio</Text>
+          <View style={st.titleWrap}>
+            <Text style={[st.title, ink]}>CR Studio</Text>
+            <SyncStatusPill syncing={syncing} offline={offline} onRetry={refresh} />
+          </View>
           {canManage ? (
             <>
               <IconBtn icon={RefreshCw} label="Refresh" onPress={refresh} disabled={refreshing} />
@@ -909,6 +940,7 @@ const CRStudio = () => {
 const st = StyleSheet.create({
   page: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  titleWrap: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   flex: { flex: 1, minWidth: 0 },
   dim: { opacity: 0.4 },
   card: { padding: 14, gap: 8 },

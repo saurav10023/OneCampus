@@ -12,6 +12,14 @@ import { useAuth } from '@/context/AuthContext';
 import { useThemeTokens } from '@/styles/darkTheme';
 import BrandLogo from '@/components/BrandLogo';
 import QuickSearchModal from '@/components/QuickSearchModal';
+import SyncConflictsModal from '@/components/SyncConflictsModal';
+import { Button, Modal as UiModal } from '@/components/Ui';
+import {
+  flushOfflineQueue,
+  hasPendingOfflineChanges,
+  useNetworkOffline,
+  useOfflineQueue,
+} from '@/lib/offlineQueue';
 import { GlassBackdrop, GlassDivider, HAS_BLUR, glassTokens } from '@/components/Glass';
 import { useTheme } from './ThemeToggle';
 
@@ -126,6 +134,11 @@ const Navbar = ({ context }) => {
   const r = useResponsive();
   const [open, setOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [logoutPromptOpen, setLogoutPromptOpen] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
+  const [logoutErr, setLogoutErr] = useState('');
+  const netOffline = useNetworkOffline();
+  const queue = useOfflineQueue();
   const progress = useRef(new Animated.Value(0)).current;
   const g = glassTokens(dark);
 
@@ -264,7 +277,12 @@ const Navbar = ({ context }) => {
         <Pressable
           onPress={() => {
             closeMenu();
-            logout();
+            if (hasPendingOfflineChanges()) {
+              setLogoutErr('');
+              setLogoutPromptOpen(true);
+            } else {
+              logout();
+            }
           }}
           accessibilityRole="button"
           style={({ pressed }) => [styles.cta, { backgroundColor: colors.badBg, opacity: pressed ? 0.75 : 1 }]}
@@ -448,6 +466,87 @@ const Navbar = ({ context }) => {
       </Modal>
 
       <QuickSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <SyncConflictsModal />
+
+      <UiModal
+        open={logoutPromptOpen}
+        onClose={() => !logoutBusy && setLogoutPromptOpen(false)}
+        title="Unsynced offline changes"
+        footer={
+          <View style={{ gap: 8, width: '100%' }}>
+            {!netOffline ? (
+              <Button
+                variant="primary"
+                loading={logoutBusy}
+                onPress={async () => {
+                  setLogoutBusy(true);
+                  setLogoutErr('');
+                  try {
+                    const res = await flushOfflineQueue();
+                    if (res?.remaining > 0 || hasPendingOfflineChanges()) {
+                      setLogoutErr('Some changes could not sync yet. You can keep them saved or discard them.');
+                      setLogoutBusy(false);
+                      return;
+                    }
+                    setLogoutPromptOpen(false);
+                    await logout({ preserveOfflineData: true });
+                  } catch {
+                    setLogoutErr('Sync failed. Try again or keep changes saved on this device.');
+                  } finally {
+                    setLogoutBusy(false);
+                  }
+                }}
+              >
+                Sync now & Log out
+              </Button>
+            ) : null}
+            <Button
+              variant={netOffline ? 'primary' : 'soft'}
+              disabled={logoutBusy}
+              onPress={async () => {
+                setLogoutBusy(true);
+                setLogoutErr('');
+                try {
+                  setLogoutPromptOpen(false);
+                  await logout({ preserveOfflineData: true });
+                } finally {
+                  setLogoutBusy(false);
+                }
+              }}
+            >
+              Keep saved & Log out
+            </Button>
+            <Button
+              variant="dangerSoft"
+              disabled={logoutBusy}
+              onPress={async () => {
+                setLogoutBusy(true);
+                setLogoutErr('');
+                try {
+                  setLogoutPromptOpen(false);
+                  await logout({ preserveOfflineData: false });
+                } finally {
+                  setLogoutBusy(false);
+                }
+              }}
+            >
+              Discard & Log out
+            </Button>
+          </View>
+        }
+      >
+        <View style={{ gap: 8 }}>
+          <Text style={{ fontSize: 13.5, lineHeight: 20, color: colors.ink }}>
+            You have {queue.count} offline {queue.count === 1 ? 'change' : 'changes'} waiting to sync with the server.
+          </Text>
+          <Text style={{ fontSize: 12.5, lineHeight: 18, color: colors.muted }}>
+            If you choose Keep saved, your changes stay linked to your account on this device and will sync automatically next time you log in while online.
+          </Text>
+          {logoutErr ? (
+            <Text style={{ fontSize: 12.5, lineHeight: 18, color: colors.danger }}>{logoutErr}</Text>
+          ) : null}
+        </View>
+      </UiModal>
     </>
   );
 };

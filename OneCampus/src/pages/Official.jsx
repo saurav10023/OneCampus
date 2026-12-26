@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { ArrowLeft, CheckCheck, ChevronDown, ChevronUp, Megaphone, RefreshCw, RotateCcw, SlidersHorizontal } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
@@ -8,9 +8,12 @@ import { Alert, Badge, PageSpinner } from '@/components/Ui';
 import NoSetupNavigator from '@/components/NoSetupNavigator';
 import OfficialJoin from '@/components/OfficialJoin';
 import SetupEndedPrompt from '@/components/SetupEndedPrompt';
+import SyncStatusPill from '@/components/SyncStatusPill';
 import { Btn, Panel, rgba, surface, tint } from '@/components/LiquidKit';
 import { homeApi, msg } from '@/api/home';
-import { resolveActiveSetup } from '@/api/endpoints';
+import { getCachedActiveSetup, resolveActiveSetup } from '@/api/endpoints';
+import { getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
+import { isNetworkOfflineError, useNetworkOffline, useOnReconnect } from '@/lib/offlineQueue';
 import { officialApi } from '@/api/official';
 import { useThemeTokens } from '@/styles/darkTheme';
 
@@ -40,7 +43,7 @@ const TABS = [
   ['archived', 'Dismissed', isGone, 'No dismissed updates.'],
 ];
 
-const UpdateRow = ({ u, run, busy, setupId, confirm, setConfirm }) => {
+const UpdateRow = ({ u, run, busy, setupId, confirm, setConfirm, offline }) => {
   const { colors, dark } = useThemeTokens();
   const pending = u.status === 'pending';
   const unread = !u.readAt;
@@ -76,7 +79,7 @@ const UpdateRow = ({ u, run, busy, setupId, confirm, setConfirm }) => {
         <View style={[styles.item, tint(colors.warnSolid, dark)]}>
           {confirm.errors.map((x) => <Text key={x} style={[styles.meta, { color: colors.warnFg }]}>{x}</Text>)}
           <View style={styles.actionRow}>
-            <Btn solid label="Accept anyway" style={grow} loading={busy === `a${key}`}
+            <Btn solid label="Accept anyway" style={grow} disabled={offline} loading={busy === `a${key}`}
               onPress={() => run(`a${key}`, () => accept({ confirm: true, confirmOverlap: true }), { ok: 'Change accepted.' })} />
             <Btn label="Cancel" style={grow} onPress={() => setConfirm(null)} />
           </View>
@@ -85,19 +88,19 @@ const UpdateRow = ({ u, run, busy, setupId, confirm, setConfirm }) => {
 
       {!confirming && pending ? (
         <View style={styles.actionRow}>
-          <Btn solid label="Accept" style={grow} loading={busy === `a${key}`} onPress={() => run(`a${key}`, () => accept(), { ok: 'Change accepted.' })} />
-          <Btn label="Dismiss" style={grow} loading={busy === `d${key}`}
+          <Btn solid label="Accept" style={grow} disabled={offline} loading={busy === `a${key}`} onPress={() => run(`a${key}`, () => accept(), { ok: 'Change accepted.' })} />
+          <Btn label="Dismiss" style={grow} disabled={offline} loading={busy === `d${key}`}
             onPress={() => run(`d${key}`, () => officialApi.dismiss(setupId, key), { ok: 'Change dismissed.' })} />
         </View>
       ) : null}
       {!confirming && !pending && unread ? (
-        <Btn label="Mark as read" style={styles.start} onPress={() => run(`r${key}`, () => officialApi.read(setupId, key), { quiet: true })} />
+        <Btn label="Mark as read" style={styles.start} disabled={offline} onPress={() => run(`r${key}`, () => officialApi.read(setupId, key), { quiet: true })} />
       ) : null}
     </View>
   );
 };
 
-const Inbox = ({ updates, setupId, run, busy, wantedTab }) => {
+const Inbox = ({ updates, setupId, run, busy, wantedTab, offline }) => {
   const { colors, dark } = useThemeTokens();
   const [tab, setTab] = useState(() => (TABS.some((t) => t[0] === wantedTab) ? wantedTab : 'all'));
   useEffect(() => {
@@ -115,7 +118,7 @@ const Inbox = ({ updates, setupId, run, busy, wantedTab }) => {
       <View style={styles.actionRow}>
         <Text style={[styles.head, styles.flex, { color: colors.ink }]}>Updates</Text>
         {unread > 0 ? (
-          <Btn icon={CheckCheck} label="Mark all read" loading={busy === 'readall'}
+          <Btn icon={CheckCheck} label="Mark all read" disabled={offline} loading={busy === 'readall'}
             onPress={() => run('readall', () => officialApi.readAll(setupId), { ok: 'All updates marked as read.' })} />
         ) : null}
       </View>
@@ -140,7 +143,7 @@ const Inbox = ({ updates, setupId, run, busy, wantedTab }) => {
       </View>
       {list.length ? (
         list.map((u) => (
-          <UpdateRow key={idOf(u)} u={u} run={run} busy={busy} setupId={setupId} confirm={confirm} setConfirm={setConfirm} />
+          <UpdateRow key={idOf(u)} u={u} run={run} busy={busy} setupId={setupId} confirm={confirm} setConfirm={setConfirm} offline={offline} />
         ))
       ) : (
         <Text style={[styles.meta, styles.none, { color: colors.muted }]}>{current[3]}</Text>
@@ -154,20 +157,45 @@ const Official = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { colors, dark } = useThemeTokens();
-  const [st, setSt] = useState({
-    loading: true,
-    error: '',
-    noSetup: false,
-    hasSetups: false,
-    setupsCount: 0,
-    archivedCount: 0,
-    activatableCount: 0,
-    setup: null,
-    status: null,
-    joined: false,
-    updates: [],
-    optOuts: [],
-  });
+  const knownSetupId = user?.activeSetupId || getCachedActiveSetup()?.setup?._id || '';
+  const initialCache = (knownSetupId ? getCached(`setup:${knownSetupId}:official`)?.value : null) || null;
+  const [st, setSt] = useState(() =>
+    initialCache?.setup
+      ? {
+          loading: false,
+          error: '',
+          noSetup: false,
+          hasSetups: true,
+          setupsCount: 1,
+          archivedCount: 0,
+          activatableCount: 1,
+          setup: initialCache.setup,
+          status: initialCache.status || null,
+          joined: Boolean(initialCache.joined),
+          updates: initialCache.updates || [],
+          optOuts: initialCache.optOuts || [],
+        }
+      : {
+          loading: true,
+          error: '',
+          noSetup: false,
+          hasSetups: false,
+          setupsCount: 0,
+          archivedCount: 0,
+          activatableCount: 0,
+          setup: null,
+          status: null,
+          joined: false,
+          updates: [],
+          optOuts: [],
+        }
+  );
+  const setupRef = useRef(st.setup);
+  setupRef.current = st.setup;
+  const netOffline = useNetworkOffline();
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const isOffline = offline || netOffline;
   const [busy, setBusy] = useState('');
   const [flash, setFlash] = useState(null);
   const [leaving, setLeaving] = useState(false);
@@ -183,10 +211,47 @@ const Official = () => {
   }, [searchParams, setSearchParams, st.joined]);
 
   const load = useCallback(async () => {
-    setSt((p) => ({ ...p, loading: !p.setup, error: '' }));
+    let candidateId = setupRef.current?._id || user?.activeSetupId || getCachedActiveSetup()?.setup?._id;
+    if (!candidateId) {
+      const setupsList = await hydratePersistedValue('setups:list:all');
+      if (Array.isArray(setupsList)) {
+        const active = setupsList.find((s) => s.status !== 'archived');
+        candidateId = active?._id;
+      }
+    }
+    let cached = candidateId ? getCached(`setup:${candidateId}:official`)?.value : null;
+    if (!cached && candidateId) cached = await hydratePersistedValue(`setup:${candidateId}:official`);
+    if (cached?.setup) {
+      setSt((p) =>
+        isSameSnapshot(
+          { setup: p.setup, status: p.status, joined: p.joined, updates: p.updates, optOuts: p.optOuts },
+          cached
+        )
+          ? { ...p, loading: false, error: '' }
+          : {
+              loading: false,
+              error: '',
+              noSetup: false,
+              hasSetups: true,
+              setupsCount: 1,
+              archivedCount: 0,
+              activatableCount: 1,
+              setup: cached.setup,
+              status: cached.status || null,
+              joined: Boolean(cached.joined),
+              updates: cached.updates || [],
+              optOuts: cached.optOuts || [],
+            }
+      );
+    } else {
+      setSt((p) => ({ ...p, loading: !p.setup, error: '' }));
+    }
+
+    setSyncing(true);
     try {
       const resolved = await resolveActiveSetup();
       if (resolved.noSetup || !resolved.setup) {
+        setOffline(false);
         return setSt((p) => ({
           ...p,
           loading: false,
@@ -204,6 +269,9 @@ const Official = () => {
       const status = await officialApi.status(id);
       const joined = Boolean(status?.officialStatus === 'joined' || status?.joined || status?.isJoined || setup.officialScheduleId);
       const [updates, optOuts] = await Promise.all([joined ? officialApi.updates(id) : [], officialApi.optOuts(id).catch(() => [])]);
+      const snap = { setup, status, joined, updates, optOuts };
+      setOffline(false);
+      setCached(`setup:${id}:official`, snap, { persist: setup?.status !== 'archived' });
       setSt({
         loading: false,
         error: '',
@@ -219,12 +287,20 @@ const Official = () => {
         optOuts,
       });
     } catch (e) {
-      setSt((p) => ({ ...p, loading: false, error: msg(e, 'Could not load the official schedule') }));
+      if (isNetworkOfflineError(e)) setOffline(true);
+      setSt((p) => ({
+        ...p,
+        loading: false,
+        error: p.setup ? '' : msg(e, 'Could not load the official schedule'),
+      }));
+    } finally {
+      setSyncing(false);
     }
-  }, []);
+  }, [user?.activeSetupId]);
 
   useEffect(() => { if (user) load(); }, [user, load]);
   usePullToRefresh(() => (user ? load() : null));
+  useOnReconnect(() => { if (user) load(); });
 
   const run = async (key, fn, { ok, reload = true, quiet = false } = {}) => {
     setBusy(key);
@@ -292,7 +368,10 @@ const Official = () => {
             <ArrowLeft size={16} color={colors.ink} />
           </Link>
           <View style={styles.flex}>
-            <Text style={[styles.title, ink]}>Official schedule</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              <Text style={[styles.title, ink]}>Official schedule</Text>
+              <SyncStatusPill syncing={syncing} offline={offline} onRetry={load} />
+            </View>
             <Text style={[styles.meta, muted]}>Your CR's timetable, kept in sync.</Text>
           </View>
           {user ? (
@@ -317,13 +396,18 @@ const Official = () => {
                 </Text>
               </View>
             </View>
+            {isOffline ? (
+              <Alert type="info">
+                You are offline. CR updates and schedule syncing require an internet connection; your last synced schedule stays visible here.
+              </Alert>
+            ) : null}
             {leaving ? (
               <View style={[styles.item, tint(colors.warnSolid, dark)]}>
                 <Text style={[styles.meta, { color: colors.warnFg }]}>
                   Leave this schedule? Your setup, classes and attendance stay, but you'll stop receiving changes from your CR.
                 </Text>
                 <View style={styles.actionRow}>
-                  <Btn solid color={colors.badSolid} label="Leave schedule" loading={busy === 'leave'} onPress={leave} />
+                  <Btn solid color={colors.badSolid} label="Leave schedule" loading={busy === 'leave'} disabled={isOffline} onPress={leave} />
                   <Btn label="Stay" onPress={() => setLeaving(false)} />
                 </View>
               </View>
@@ -333,12 +417,13 @@ const Official = () => {
                   <Btn
                     icon={SlidersHorizontal}
                     label="Batches & electives"
+                    disabled={isOffline}
                     onPress={() => navigate(`/setups/${sid}?tab=official&changeGroups=1`)}
                     style={wide ? styles.actionFlex : styles.fullRow}
                   />
                 ) : null}
-                <Btn icon={RefreshCw} label="Sync now" color={colors.accent} loading={busy === 'sync'} onPress={sync} style={styles.actionFlex} />
-                <Btn label="Leave" onPress={() => setLeaving(true)} />
+                <Btn icon={RefreshCw} label="Sync now" color={colors.accent} loading={busy === 'sync'} disabled={isOffline} onPress={sync} style={styles.actionFlex} />
+                <Btn label="Leave" disabled={isOffline} onPress={() => setLeaving(true)} />
               </View>
             )}
           </>
@@ -379,7 +464,7 @@ const Official = () => {
 
           {setup && joined ? (
             <>
-              <Inbox updates={updates} setupId={sid} run={run} busy={busy} wantedTab={searchParams.get('tab')} />
+              <Inbox updates={updates} setupId={sid} run={run} busy={busy} wantedTab={searchParams.get('tab')} offline={isOffline} />
               <Panel>
                 <Pressable onPress={() => setHiddenOpen((v) => !v)} hitSlop={8} accessibilityState={{ expanded: hiddenOpen }} style={styles.row}>
                   <Text style={[styles.head, ink]}>Hidden by you</Text>
@@ -402,7 +487,7 @@ const Official = () => {
                             <Text style={[styles.name, ink]}>{itemLabel(o) || humanize(kind || 'item')}</Text>
                             <Text style={[styles.meta, muted]}>{humanize(kind || 'item')}</Text>
                           </View>
-                          <Btn icon={RotateCcw} label="Restore" loading={busy === `o${oid}`}
+                          <Btn icon={RotateCcw} label="Restore" disabled={isOffline} loading={busy === `o${oid}`}
                             onPress={() => run(`o${oid}`, () => officialApi.restore(sid, kind, oid), { ok: 'Item restored.' })} />
                         </View>
                       );

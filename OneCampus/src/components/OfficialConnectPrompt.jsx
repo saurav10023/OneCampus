@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { LayoutAnimation, Platform, Pressable, StyleSheet, Text, UIManager, View } from 'react-native';
 import { ArrowRight, ChevronDown, Link2 } from 'lucide-react-native';
 import { officialApi } from '@/api/endpoints';
+import { useNetworkOffline } from '@/lib/offlineQueue';
 import { useNavigate } from '@/lib/router';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { Button, Modal } from '@/components/Ui';
@@ -31,6 +32,7 @@ const formatShortDate = (s) => {
 export default function OfficialConnectPrompt({ setup, onConnected, style }) {
   const { colors, dark } = useThemeTokens();
   const navigate = useNavigate();
+  const netOffline = useNetworkOffline();
   const setupId = setup?._id;
   const archived = setup?.status === 'archived';
   const alreadyLinked = Boolean(setup?.officialScheduleId);
@@ -41,7 +43,7 @@ export default function OfficialConnectPrompt({ setup, onConnected, style }) {
   const [joinedInModal, setJoinedInModal] = useState(false);
 
   const checkAvailability = useCallback(async () => {
-    if (!setupId || archived || alreadyLinked) {
+    if (!setupId || archived || alreadyLinked || netOffline) {
       setJoinable([]);
       return false;
     }
@@ -67,11 +69,11 @@ export default function OfficialConnectPrompt({ setup, onConnected, style }) {
       setJoinable([]);
       return false;
     }
-  }, [setupId, archived, alreadyLinked]);
+  }, [setupId, archived, alreadyLinked, netOffline]);
 
   useEffect(() => {
     let active = true;
-    if (!setupId || archived || alreadyLinked) {
+    if (!setupId || archived || alreadyLinked || netOffline) {
       setJoinable([]);
       return undefined;
     }
@@ -81,9 +83,9 @@ export default function OfficialConnectPrompt({ setup, onConnected, style }) {
     return () => {
       active = false;
     };
-  }, [setupId, archived, alreadyLinked, checkAvailability]);
+  }, [setupId, archived, alreadyLinked, netOffline, checkAvailability]);
 
-  if (!setupId || archived || alreadyLinked || !joinable.length) return null;
+  if (!setupId || archived || alreadyLinked || netOffline || !joinable.length) return null;
 
   const first = joinable[0];
   const scopeText = [

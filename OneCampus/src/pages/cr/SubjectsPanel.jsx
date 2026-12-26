@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   Archive, ArchiveRestore, BookOpen, ChevronDown, ChevronUp, ListPlus, Pencil, Plus, Search, X,
 } from 'lucide-react-native';
 import { officialSchedulesApi, errMsg } from '@/api/endpoints';
+import { getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
 import { getTonePalette } from '@/lib/attendance';
 import { isWithdrawn } from '@/lib/prompt';
 import { Alert, Field } from '@/components/Ui';
@@ -179,11 +180,15 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
   const { colors, dark } = useThemeTokens();
   const palette = useMemo(() => getTonePalette(colors), [colors]);
 
-  const [list, setList] = useState([]);
+  const key = `crSchedule:${scheduleId}:subjects`;
+  const initList = (scheduleId ? getCached(key)?.value : null) || null;
+  const [list, setList] = useState(() => (Array.isArray(initList) ? initList : []));
+  const listRef = useRef(list);
+  listRef.current = list;
   const [view, setView] = useState('active');
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!Array.isArray(initList));
   const [error, setError] = useState('');
   const [flashMsg, flash] = useFlash();
 
@@ -197,15 +202,26 @@ const SubjectsPanel = ({ scheduleId, readOnly, onChanged }) => {
   const [ask, noteDialog] = useNoteDialog();
 
   const load = useCallback(async () => {
+    const canPersist = !readOnly;
+    let cached = getCached(key)?.value;
+    if (!cached && canPersist) cached = await hydratePersistedValue(key);
+    if (Array.isArray(cached)) {
+      setList((prev) => (isSameSnapshot(prev, cached) ? prev : cached));
+      setLoading(false);
+    }
     try {
-      setList(await api.list(scheduleId));
+      const next = await api.list(scheduleId);
+      setList((prev) => (isSameSnapshot(prev, next) ? prev : next));
+      setCached(key, next, { persist: canPersist });
       setError('');
     } catch (e) {
-      setError(errMsg(e, 'Could not load subjects'));
+      if (!Array.isArray(cached) && !listRef.current?.length) {
+        setError(errMsg(e, 'Could not load subjects'));
+      }
     } finally {
       setLoading(false);
     }
-  }, [scheduleId]);
+  }, [scheduleId, key, readOnly]);
 
   useEffect(() => {
     load();
