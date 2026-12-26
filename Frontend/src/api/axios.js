@@ -1,5 +1,6 @@
 import axios from "axios";
 import { clearAppCache, setCacheScope } from "../lib/appCache";
+import { markBackendReady } from "./warmup";
 
 // ---------------------------------------------------------------------------
 // Base URL
@@ -48,27 +49,82 @@ const storage = {
   },
 };
 
+const SESSION_MAX_IDLE_MS = 365 * 24 * 60 * 60 * 1000;
+const LAST_ACTIVE_KEY = "sessionLastActiveAt";
+const SESSION_EXPIRED_KEY = "sessionExpiredNotice";
+let lastTouchMs = 0;
+
+const decodeJwtExpMs = (token) => {
+  if (typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const pad = b64.length % 4 ? "=".repeat(4 - (b64.length % 4)) : "";
+    const json = JSON.parse(atob(b64 + pad));
+    return typeof json?.exp === "number" ? json.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+};
+
+const touchSessionActivity = (force = false) => {
+  const now = Date.now();
+  if (!force && now - lastTouchMs < 60_000) return;
+  lastTouchMs = now;
+  storage.set(LAST_ACTIVE_KEY, String(now));
+};
+
+const isStoredSessionExpired = () => {
+  const token = storage.get("accessToken");
+  if (!token) return false;
+  const now = Date.now();
+  const expMs = decodeJwtExpMs(token);
+  if (expMs !== null && now >= expMs) return true;
+  const rawLast = storage.get(LAST_ACTIVE_KEY);
+  const lastMs = rawLast ? Number(rawLast) : NaN;
+  if (Number.isFinite(lastMs) && now - lastMs >= SESSION_MAX_IDLE_MS) return true;
+  return false;
+};
+
 const setSession = ({ user, accessToken } = {}) => {
   if (accessToken) storage.set("accessToken", accessToken);
   if (user) {
     storage.set("user", JSON.stringify(user));
     setCacheScope(user?._id || user?.id);
   }
+  if (accessToken || user) {
+    storage.remove(SESSION_EXPIRED_KEY);
+    touchSessionActivity(true);
+  }
 };
 
 const clearSession = () => {
   storage.remove("user");
   storage.remove("accessToken");
+  storage.remove(LAST_ACTIVE_KEY);
+  lastTouchMs = 0;
   clearAppCache();
   setCacheScope(null);
 };
 
+export const hasSessionExpiredNotice = () => storage.get(SESSION_EXPIRED_KEY) === "1";
+export const clearSessionExpiredNotice = () => storage.remove(SESSION_EXPIRED_KEY);
+
 const getStoredUser = () => {
   const raw = storage.get("user");
   if (!raw) return null;
+  if (isStoredSessionExpired()) {
+    clearSession();
+    storage.set(SESSION_EXPIRED_KEY, "1");
+    return null;
+  }
   try {
     const parsed = JSON.parse(raw);
-    if (parsed) setCacheScope(parsed?._id || parsed?.id);
+    if (parsed) {
+      setCacheScope(parsed?._id || parsed?.id);
+      touchSessionActivity();
+    }
     return parsed;
   } catch {
     return null;
@@ -99,6 +155,7 @@ const expireSession = (reason) => {
   // eslint-disable-next-line no-console
   console.warn("[auth] session ended by a 401:", reason);
   clearSession();
+  storage.set(SESSION_EXPIRED_KEY, "1");
   window.dispatchEvent(new Event("auth:session-expired"));
   setTimeout(() => {
     expiring = false;
@@ -108,11 +165,27 @@ const expireSession = (reason) => {
 const AUTH_PATHS = ["/login", "/register", "/logout"];
 
 API.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    markBackendReady();
+    if (storage.get("user")) {
+      const refreshedToken = response.headers?.["x-refreshed-token"];
+      if (refreshedToken) {
+        setSession({ accessToken: refreshedToken });
+      } else if (response.config?.headers?.Authorization) {
+        touchSessionActivity();
+      }
+    }
+    return response;
+  },
   (error) => {
+    const status = error.response?.status;
+    if (status && status !== 502 && status !== 503 && status !== 504) {
+      markBackendReady();
+    }
+
     const originalRequest = error.config;
 
-    if (!originalRequest || error.response?.status !== 401) {
+    if (!originalRequest || status !== 401) {
       return Promise.reject(error);
     }
 
@@ -132,8 +205,29 @@ API.interceptors.response.use(
 
 const AUTH_BASE = "/api/v1/users";
 
+const isColdBootTransientError = (err) => {
+  if (!err || err.code === "ERR_CANCELED" || err.code === "ECONNABORTED") return false;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  const status = err.response?.status;
+  return !err.response || status === 502 || status === 503 || status === 504;
+};
+
+const postAuthWithWarmRetry = async (path, payload) => {
+  const startedAt = Date.now();
+  try {
+    return await API.post(path, payload);
+  } catch (err) {
+    // Retry once if Render's proxy returned a transient boot error within 35s
+    if (!isColdBootTransientError(err) || Date.now() - startedAt > 35000) {
+      throw err;
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+    return await API.post(path, payload);
+  }
+};
+
 export const loginUser = async (credentials) => {
-  const res = await API.post(`${AUTH_BASE}/login`, credentials);
+  const res = await postAuthWithWarmRetry(`${AUTH_BASE}/login`, credentials);
   const { user, accessToken, accountRestored } = res.data.data;
   clearSession();
   setSession({ user, accessToken });
@@ -141,7 +235,7 @@ export const loginUser = async (credentials) => {
 };
 
 export const registerUser = async (payload) => {
-  const res = await API.post(`${AUTH_BASE}/register`, payload);
+  const res = await postAuthWithWarmRetry(`${AUTH_BASE}/register`, payload);
   return res.data.data;
 };
 

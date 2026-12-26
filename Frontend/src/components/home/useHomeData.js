@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { homeApi, normOcc, normEvent, normAttendance, msg } from "../../api/home";
 import { occurrencesApi, resolveActiveSetup } from "../../api/endpoints";
-import { getCached, getFreshCached, hydrateCached, setCached } from "../../lib/appCache";
+import { getCached, getFreshCached, hydrateCached, setCached, subscribeCacheInvalidation } from "../../lib/appCache";
 import { shiftCounts, statusDelta } from "../../lib/attendance";
 import { isVisibleClass, todayInZone, addDays as addDaysIso } from "../../lib/dates";
 import { toIso, addDays, pad } from "./Shared";
@@ -213,25 +213,34 @@ export const useLive = (enabled) => {
     vm: initialVm,
     noSetup: false,
     hasSetups: Boolean(initialVm),
+    setupsCount: initialVm ? 1 : 0,
+    archivedCount: 0,
+    activatableCount: initialVm ? 1 : 0,
     redirectTo: "",
     error: "",
   });
   const [note, setNote] = useState("");
   const vmRef = useRef(null);
+  const noSetupRef = useRef(false);
+  const staleInvalidatedRef = useRef(false);
   const aliveRef = useRef(true);
   const seqRef = useRef(0);
   vmRef.current = st.vm;
+  noSetupRef.current = st.noSetup;
 
   useEffect(() => {
     aliveRef.current = true;
-    if (enabled && !vmRef.current) {
+    if (enabled && !vmRef.current && !noSetupRef.current && !staleInvalidatedRef.current) {
       hydrateCached(HOME_VM_KEY).then((entry) => {
-        if (aliveRef.current && isCurrentDayVm(entry) && !vmRef.current) {
+        if (aliveRef.current && isCurrentDayVm(entry) && !vmRef.current && !noSetupRef.current && !staleInvalidatedRef.current) {
           setSt({
             loading: false,
             vm: entry,
             noSetup: false,
             hasSetups: true,
+            setupsCount: 1,
+            archivedCount: 0,
+            activatableCount: 1,
             redirectTo: "",
             error: "",
           });
@@ -253,12 +262,16 @@ export const useLive = (enabled) => {
     try {
       const resolved = await resolveActiveSetup();
       if (!aliveRef.current || mine !== seqRef.current) return;
+      staleInvalidatedRef.current = false;
       if (resolved.noSetup || !resolved.setup) {
         return setSt({
           loading: false,
           vm: null,
           noSetup: true,
           hasSetups: resolved.hasSetups,
+          setupsCount: resolved.setupsCount ?? (resolved.hasSetups ? 1 : 0),
+          archivedCount: resolved.archivedCount ?? 0,
+          activatableCount: resolved.activatableCount ?? 0,
           redirectTo: resolved.redirectTo,
           error: "",
         });
@@ -376,13 +389,27 @@ export const useLive = (enabled) => {
       });
     } catch (e) {
       if (!aliveRef.current || mine !== seqRef.current) return;
-      setSt((p) => ({ ...p, loading: false, error: p.vm ? "" : msg(e, "Could not load your home page") }));
+      setSt((p) => {
+        const usable = Boolean(p.vm) && !staleInvalidatedRef.current;
+        return {
+          ...p,
+          vm: usable ? p.vm : null,
+          loading: false,
+          error: usable ? "" : msg(e, "Could not load your home page"),
+        };
+      });
     }
   }, []);
 
   useEffect(() => {
     if (!enabled) return undefined;
     load();
+    const unsub = subscribeCacheInvalidation((prefix) => {
+      if (prefix === "*" || prefix === "activeSetup") {
+        staleInvalidatedRef.current = true;
+        if (aliveRef.current) load({ force: true });
+      }
+    });
     const onFocus = () => load();
     const onVis = () => {
       if (document.visibilityState === "visible") load();
@@ -394,6 +421,7 @@ export const useLive = (enabled) => {
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
     return () => {
+      unsub();
       clearInterval(midnightTimer);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVis);

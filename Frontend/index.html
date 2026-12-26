@@ -20,11 +20,12 @@
       } catch (e) {}
     </script>
     <script>
-      window.addEventListener("error", function (e) {
-        if (!document.getElementById("root") || document.getElementById("root").children.length) return;
-        var d = document.createElement("pre");
-        d.style.cssText = "padding:16px;white-space:pre-wrap;font:13px monospace;color:#A32A42";
-        d.textContent = "Error: " + e.message + "\n" + (e.filename || "") + ":" + (e.lineno || "");
+      window.addEventListener("error", function () {
+        var root = document.getElementById("root");
+        if (!root || root.children.length) return;
+        var d = document.createElement("div");
+        d.style.cssText = "min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;text-align:center;color:#334155;";
+        d.innerHTML = "<div style='max-width:360px'><p style='font-size:16px;font-weight:600;margin:0 0 8px'>BitAttend couldn\u2019t load right now</p><p style='font-size:14px;opacity:0.8;margin:0'>Please check your connection and refresh the page.</p></div>";
         document.body.appendChild(d);
       });
     </script>

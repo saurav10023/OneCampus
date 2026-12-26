@@ -32,6 +32,7 @@ import { useAuth } from "../context/AuthContext";
 import ThemeToggle, { useTheme } from "./ThemeToggle";
 import QuickSearchModal from "./QuickSearchModal";
 import { prefetchRoute } from "../lib/routeChunks";
+import { warmBackend } from "../api/warmup";
 
 // `more: true` items live in the desktop "More" menu. The drawer lists everything.
 const NAV = [
@@ -369,8 +370,8 @@ const Navbar = () => {
       ) : (
         <>
           <ThemeToggle />
-          <Link to="/login" className={pill(false)}>Log in</Link>
-          <Link to="/register" className={cx("flex items-center h-10 px-4 rounded-xl bg-[color:var(--accent)] text-white text-[13.5px] font-semibold whitespace-nowrap hover:bg-[color:var(--accent-hover)] transition-colors", FOCUS)}>Get started</Link>
+          <Link to="/login" onMouseEnter={() => warmBackend()} onFocus={() => warmBackend()} className={pill(false)}>Log in</Link>
+          <Link to="/register" onMouseEnter={() => warmBackend()} onFocus={() => warmBackend()} className={cx("flex items-center h-10 px-4 rounded-xl bg-[color:var(--accent)] text-white text-[13.5px] font-semibold whitespace-nowrap hover:bg-[color:var(--accent-hover)] transition-colors", FOCUS)}>Get started</Link>
         </>
       )}
     </div>

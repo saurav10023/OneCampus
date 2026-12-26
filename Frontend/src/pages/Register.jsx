@@ -15,9 +15,10 @@ import {
   User,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useBackendWarmup } from "../api/warmup";
 import { errMsg } from "../api/endpoints";
 import { BRANCHES, SECTIONS } from "../lib/academic";
-import { AuthHero, AuthInput, AuthTabs, FadeIn, useShake } from "../components/AuthKit";
+import { AuthHero, AuthInput, AuthServerStatus, AuthTabs, FadeIn, useShake, useSubmitElapsed } from "../components/AuthKit";
 import { Alert, Button, Card, cx } from "../components/Ui";
 
 const COLLEGES = ["BIT Mesra, Ranchi"];
@@ -55,7 +56,10 @@ export default function Register() {
   const [confirmPw, setConfirmPw] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [submitStartedAt, setSubmitStartedAt] = useState(0);
   const [error, setError] = useState("");
+  const warmup = useBackendWarmup({ autoWarm: !user, trackElapsed: true });
+  const submitElapsed = useSubmitElapsed(submitStartedAt);
 
   if (user) return <Navigate to="/" replace />;
 
@@ -104,6 +108,7 @@ export default function Register() {
     }
 
     setSaving(true);
+    setSubmitStartedAt(Date.now());
     try {
       await register({
         fullName: form.fullName.trim(),
@@ -122,6 +127,7 @@ export default function Register() {
       shake();
     } finally {
       setSaving(false);
+      setSubmitStartedAt(0);
     }
   };
 
@@ -132,6 +138,14 @@ export default function Register() {
           <Card className={cx("p-5 sm:p-7", shaking && "animate-pulse")}>
             <AuthTabs current="register" />
             <AuthHero title="Create your account" subtitle="Quick 3-step sign up for BitAttend." />
+
+            <AuthServerStatus
+              status={warmup.status}
+              isWarming={warmup.isWarming}
+              showReadyBanner={warmup.showReadyBanner}
+              elapsedSec={warmup.elapsedSec}
+              onRetry={() => warmup.warmBackend({ force: true })}
+            />
 
             {/* Animated 3-Step Indicator */}
             <div className="mb-5 space-y-2">
@@ -331,9 +345,23 @@ export default function Register() {
                       <ArrowLeft className="w-4 h-4" /> Back
                     </Button>
                     <Button type="submit" loading={saving} className="flex-[2]">
-                      <Check className="w-4 h-4" /> Create account
+                      {!saving && <Check className="w-4 h-4" />}
+                      {saving
+                        ? submitElapsed >= 8
+                          ? warmup.isWarm
+                            ? `Creating account (${submitElapsed}s)...`
+                            : `Starting workspace (${submitElapsed}s)...`
+                          : submitElapsed >= 2 && !warmup.isWarm
+                            ? "Connecting..."
+                            : "Creating account..."
+                        : "Create account"}
                     </Button>
                   </div>
+                  {saving && submitElapsed >= 3 && !warmup.isWarm && (
+                    <p className="text-center text-[12px] text-[color:var(--muted)]">
+                      Hang tight — starting up your workspace. No need to refresh.
+                    </p>
+                  )}
                 </div>
               )}
             </form>

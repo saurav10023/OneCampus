@@ -3,9 +3,11 @@ import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { CheckCheck, ChevronDown, Megaphone, RefreshCw, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { Badge, cx } from "../components/Ui";
+import NoSetupNavigator from "../components/NoSetupNavigator";
 import OfficialJoin from "../components/OfficialJoin";
 import SetupEndedPrompt from "../components/SetupEndedPrompt";
-import { homeApi, msg } from "../api/home";
+import { resolveActiveSetup } from "../api/endpoints";
+import { msg } from "../api/home";
 import { officialApi } from "../api/official";
 
 const ROUTES = { home: "/", setup: "/onboarding/setup", login: "/login" };
@@ -140,7 +142,20 @@ const Official = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const outlet = useOutletContext() || {};
   const reloadRouteSetup = outlet.reload;
-  const [st, setSt] = useState({ loading: true, error: "", noSetup: false, setup: null, status: null, joined: false, updates: [], optOuts: [] });
+  const [st, setSt] = useState({
+    loading: true,
+    error: "",
+    noSetup: false,
+    hasSetups: false,
+    setupsCount: 0,
+    archivedCount: 0,
+    activatableCount: 0,
+    setup: null,
+    status: null,
+    joined: false,
+    updates: [],
+    optOuts: [],
+  });
   const [busy, setBusy] = useState("");
   const [flash, setFlash] = useState(null);
   const [leaving, setLeaving] = useState(false);
@@ -162,11 +177,20 @@ const Official = () => {
   const load = useCallback(async () => {
     setSt((p) => ({ ...p, loading: !p.setup, error: "" }));
     try {
-      let setup;
-      try { setup = await homeApi.activeSetup(); } catch (e) {
-        if (e?.response?.status === 404) return setSt((p) => ({ ...p, loading: false, noSetup: true }));
-        throw e;
+      const resolved = await resolveActiveSetup();
+      if (resolved.noSetup || !resolved.setup) {
+        return setSt((p) => ({
+          ...p,
+          loading: false,
+          noSetup: true,
+          hasSetups: Boolean(resolved.hasSetups),
+          setupsCount: resolved.setupsCount ?? (resolved.hasSetups ? 1 : 0),
+          archivedCount: resolved.archivedCount ?? 0,
+          activatableCount: resolved.activatableCount ?? 0,
+          setup: null,
+        }));
       }
+      const setup = resolved.setup;
       const id = setup._id;
       const status = await officialApi.status(id);
       const joined = Boolean(status?.officialStatus === "joined" || status?.joined || status?.isJoined || setup.officialScheduleId);
@@ -175,7 +199,20 @@ const Official = () => {
         joined ? officialApi.updates(id) : [],
         officialApi.optOuts(id).catch(() => []), // the hidden-items list is optional
       ]);
-      setSt({ loading: false, error: "", noSetup: false, setup, status, joined, updates, optOuts });
+      setSt({
+        loading: false,
+        error: "",
+        noSetup: false,
+        hasSetups: true,
+        setupsCount: 1,
+        archivedCount: 0,
+        activatableCount: 1,
+        setup,
+        status,
+        joined,
+        updates,
+        optOuts,
+      });
     } catch (e) {
       setSt((p) => ({ ...p, loading: false, error: msg(e, "Could not load the official schedule") }));
     }
@@ -238,11 +275,17 @@ const Official = () => {
             </Card>
           )}
           {noSetup && (
-            <Card className="p-8 text-center">
-              <p className="text-[16px] font-semibold text-[color:var(--ink)]">Set up your semester first</p>
-              <p className="text-[14px] text-[color:var(--muted)] mt-1.5 max-w-md mx-auto">Official schedules are matched to your semester, branch and section.</p>
-              <Link to={ROUTES.setup} className={cx(btnPrimary, "mt-5 px-6")}>Create a setup</Link>
-            </Card>
+            <NoSetupNavigator
+              hasSetups={st.hasSetups}
+              setupsCount={st.setupsCount}
+              archivedCount={st.archivedCount}
+              activatableCount={st.activatableCount}
+              contextLabel="Official schedule"
+              showHomeLink
+              onRefresh={load}
+              refreshing={loading}
+              user={user}
+            />
           )}
 
           {setup && (

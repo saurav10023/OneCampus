@@ -1,4 +1,5 @@
 import API from "./axios";
+import { errMsg } from "./endpoints";
 import { invalidateCachePrefix } from "../lib/appCache";
 
 const V1 = "/api/v1";
@@ -11,12 +12,7 @@ export const asList = (d, ...keys) => {
   return [];
 };
 
-export const msg = (e, fallback = "Something went wrong") => {
-  const d = e?.response?.data;
-  if (!d) return e?.message || fallback;
-  const more = Array.isArray(d.errors) && d.errors.length ? ` (${d.errors.join(", ")})` : "";
-  return `${d.message || fallback}${more}`;
-};
+export const msg = (e, fallback = "Something went wrong") => errMsg(e, fallback);
 
 const num = (...vals) => {
   for (const v of vals) if (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v))) return Number(v);

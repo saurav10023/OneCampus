@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Layers, LayoutDashboard, Moon, RefreshCw, Sun, Sunrise, Sunset } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { hasSessionExpiredNotice } from "../api/axios";
 import { Alert, Button, cx } from "../components/Ui";
 import { useRemainingClasses } from "../lib/useRemainingClasses";
 import { Card, ROUTES, fmtLong, greeting, toIso } from "../components/home/Shared";
@@ -9,6 +10,7 @@ import { useLive } from "../components/home/useHomeData";
 import DashboardView from "../components/home/DashboardView";
 import HomeLoader from "../components/home/HomeLoader";
 import Landing from "../components/home/Landing";
+import NoSetupNavigator from "../components/NoSetupNavigator";
 import SetupEndedPrompt from "../components/SetupEndedPrompt";
 
 const DayIcon = ({ className = "w-4 h-4" }) => {
@@ -32,7 +34,8 @@ const LiveHome = ({ user }) => {
   const live = useLive(true);
   const vm = live.vm;
   const first = (user.fullName || user.username || "there").split(/\s+/)[0];
-  const forceReload = useCallback(() => live.reload({ force: true }), [live]);
+  const { reload } = live;
+  const forceReload = useCallback(() => reload({ force: true }), [reload]);
 
   const scheduleSectionRef = useRef(null);
   const highlightTimerRef = useRef(null);
@@ -68,10 +71,6 @@ const LiveHome = ({ user }) => {
     }
   }, [vm, navigate]);
 
-  if (live.noSetup) {
-    return <Navigate to={live.redirectTo || (live.hasSetups ? "/setups" : "/onboarding/setup")} replace />;
-  }
-
   return (
     <div className="space-y-4">
       <Card className="p-4 sm:p-6 space-y-4">
@@ -92,39 +91,49 @@ const LiveHome = ({ user }) => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <Link
-              to={vm ? ROUTES.dashboard : ROUTES.setups}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--hover)] transition-colors"
-            >
-              {vm ? <LayoutDashboard className="w-4 h-4 text-[color:var(--accent-soft)]" /> : <Layers className="w-4 h-4 text-[color:var(--accent-soft)]" />}
-              {vm ? "Dashboard" : "Open setups"}
-            </Link>
+            {vm ? (
+              <>
+                <Link
+                  to={ROUTES.dashboard}
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--hover)] transition-colors"
+                >
+                  <LayoutDashboard className="w-4 h-4 text-[color:var(--accent-soft)]" />
+                  Dashboard
+                </Link>
 
-            {vm && (
-              <button
-                type="button"
-                onClick={handleMarkClass}
-                aria-label={
-                  todayStats.pending > 0
-                    ? `Mark class, ${todayStats.pending} left today`
-                    : "Mark class"
-                }
-                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--accent)] dark:bg-[#F4F4F5] text-white dark:text-[#111113] text-[13.5px] font-bold hover:brightness-95 active:scale-[0.985] transition-all shadow-sm"
+                <button
+                  type="button"
+                  onClick={handleMarkClass}
+                  aria-label={
+                    todayStats.pending > 0
+                      ? `Mark class, ${todayStats.pending} left today`
+                      : "Mark class"
+                  }
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--accent)] dark:bg-[#F4F4F5] text-white dark:text-[#111113] text-[13.5px] font-bold hover:brightness-95 active:scale-[0.985] transition-all shadow-sm"
+                >
+                  <ClipboardCheck className="w-4 h-4 shrink-0" />
+                  <span>Mark class</span>
+                  {todayStats.pending > 0 ? (
+                    <span className="inline-flex items-center rounded-full bg-white/20 dark:bg-black/10 px-2 py-0.5 text-[11px] font-bold tabular-nums">
+                      {todayStats.pending} left
+                    </span>
+                  ) : todayStats.total > 0 ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/20 dark:bg-black/10 px-2 py-0.5 text-[11px] font-bold">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Done
+                    </span>
+                  ) : null}
+                </button>
+              </>
+            ) : !live.noSetup ? (
+              <Link
+                to={ROUTES.setups}
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--hover)] transition-colors"
               >
-                <ClipboardCheck className="w-4 h-4 shrink-0" />
-                <span>Mark class</span>
-                {todayStats.pending > 0 ? (
-                  <span className="inline-flex items-center rounded-full bg-white/20 dark:bg-black/10 px-2 py-0.5 text-[11px] font-bold tabular-nums">
-                    {todayStats.pending} left
-                  </span>
-                ) : todayStats.total > 0 ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-white/20 dark:bg-black/10 px-2 py-0.5 text-[11px] font-bold">
-                    <CheckCircle2 className="w-3 h-3" />
-                    Done
-                  </span>
-                ) : null}
-              </button>
-            )}
+                <Layers className="w-4 h-4 text-[color:var(--accent-soft)]" />
+                Open setups
+              </Link>
+            ) : null}
 
             <button
               type="button"
@@ -161,7 +170,7 @@ const LiveHome = ({ user }) => {
 
       {live.loading && !vm ? (
         <HomeLoader />
-      ) : live.error ? (
+      ) : live.error && !vm ? (
         <Card className="p-5 space-y-3">
           <Alert type="error">
             <div className="flex items-center gap-2">
@@ -183,13 +192,27 @@ const LiveHome = ({ user }) => {
           markFocusSignal={markFocusSignal}
           markHighlighted={markHighlighted}
         />
-      ) : null}
+      ) : (
+        <NoSetupNavigator
+          hasSetups={live.hasSetups}
+          setupsCount={live.setupsCount}
+          archivedCount={live.archivedCount}
+          activatableCount={live.activatableCount}
+          onRefresh={forceReload}
+          refreshing={live.loading}
+          user={user}
+        />
+      )}
     </div>
   );
 };
 
 export default function Home() {
   const { user, loading } = useAuth();
+
+  if (!loading && !user && hasSessionExpiredNotice()) {
+    return <Navigate to="/login" replace />;
+  }
 
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-7">

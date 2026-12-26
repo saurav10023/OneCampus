@@ -215,7 +215,16 @@ const SetupDetail = () => {
     );
   }
 
-  if (!setup) return null;
+  if (!setup) {
+    return (
+      <div className="max-w-xl mx-auto px-3 sm:px-6 py-14 space-y-4">
+        <Alert type="warning">This setup was deleted or is no longer available.</Alert>
+        <Link to="/setups" className={cx("ac-tx inline-flex items-center gap-1.5 h-9 text-[14px] font-medium hover:underline rounded", FOCUS)}>
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />Back to all setups
+        </Link>
+      </div>
+    );
+  }
 
   const readOnly = setup.status === "archived";
   const isCurrent = setup._id === user?.activeSetupId && !readOnly;

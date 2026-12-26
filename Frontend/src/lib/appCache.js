@@ -4,7 +4,24 @@
 const PREFIX = 'appcache:v1:';
 const memory = new Map();
 const inflight = new Map();
+const invalidationListeners = new Set();
 let activeScope = 'anon';
+
+export const subscribeCacheInvalidation = (listener) => {
+  if (typeof listener !== 'function') return () => {};
+  invalidationListeners.add(listener);
+  return () => invalidationListeners.delete(listener);
+};
+
+const notifyInvalidation = (prefix) => {
+  for (const fn of [...invalidationListeners]) {
+    try {
+      fn(prefix);
+    } catch {
+      /* ignore */
+    }
+  }
+};
 
 const scopedKey = (key) => `${PREFIX}${activeScope}:${key}`;
 
@@ -87,6 +104,9 @@ export const invalidateCachePrefix = (prefix) => {
   for (const key of Array.from(memory.keys())) {
     if (key.startsWith(fullPrefix)) memory.delete(key);
   }
+  for (const key of Array.from(inflight.keys())) {
+    if (key.startsWith(fullPrefix)) inflight.delete(key);
+  }
   if (typeof localStorage !== 'undefined') {
     try {
       for (let i = localStorage.length - 1; i >= 0; i -= 1) {
@@ -97,6 +117,7 @@ export const invalidateCachePrefix = (prefix) => {
       /* ignore */
     }
   }
+  notifyInvalidation(prefix);
 };
 
 export const clearAppCache = () => {
@@ -112,6 +133,7 @@ export const clearAppCache = () => {
       /* ignore */
     }
   }
+  notifyInvalidation('*');
 };
 
 export const dedupeInflight = (key, factory) => {

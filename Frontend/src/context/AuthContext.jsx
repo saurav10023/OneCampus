@@ -84,26 +84,15 @@ export const AuthProvider = ({ children }) => {
   const login = useCallback(async (credentials) => {
     const { user: loggedIn, accountRestored } = await loginUser(credentials);
     setLastLoginRestored(accountRestored);
-
-    try {
-      const confirmed = await fetchCurrentUser();
-      const finalUser = confirmed || loggedIn;
-      setUser(finalUser);
-      resolveActiveSetup().catch(() => {});
-      return finalUser;
-    } catch (error) {
-      if (error?.response?.status === 401) {
-        clearSession();
-        setUser(null);
-        throw new Error(
-          "You logged in, but the server rejected your session token. " +
-            "This is a server setup problem (token not read from the Authorization header, " +
-            "or ACCESS_TOKEN_SECRET differs). Please tell the developer."
-        );
-      }
-      setUser(loggedIn);
-      return loggedIn;
-    }
+    setUser(loggedIn);
+    resolveActiveSetup().catch(() => {});
+    // Confirm the session token in the background without blocking navigation.
+    fetchCurrentUser()
+      .then((confirmed) => {
+        if (confirmed) setUser(confirmed);
+      })
+      .catch(() => {});
+    return loggedIn;
   }, []);
 
   const register = useCallback(async (payload) => registerUser(payload), []);

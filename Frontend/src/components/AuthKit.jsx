@@ -1,5 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { CheckCircle2, RefreshCw, WifiOff } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import { cx } from "./Ui";
 
@@ -21,6 +22,18 @@ export const useShake = () => {
     });
   }, []);
   return { shaking, shake };
+};
+
+export const useSubmitElapsed = (startedAt) => {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!startedAt) return undefined;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [startedAt]);
+
+  return startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0;
 };
 
 export const AuthTabs = ({ current }) => (
@@ -83,3 +96,67 @@ export const AuthInput = ({ label, icon: Icon, hint, rightSlot, className, ...pr
     {hint && <span className="block text-[12px] text-[color:var(--muted)] mt-1">{hint}</span>}
   </label>
 );
+
+export const AuthServerStatus = ({ status, isWarming, showReadyBanner, elapsedSec, onRetry }) => {
+  if (isWarming && elapsedSec >= 2) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="mb-4 rounded-xl bg-[color:var(--warn-bg)] border border-[color:var(--warn-line)] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-[12.5px]"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-2 h-2 rounded-full bg-[color:var(--warn-solid)] animate-pulse shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="font-semibold text-[color:var(--warn-ink)] truncate">Connecting to BitAttend...</p>
+            <p className="text-[11.5px] text-[color:var(--warn-fg)] opacity-90">
+              Starting up your workspace (~20–40s on first visit).
+            </p>
+          </div>
+        </div>
+        <span className="shrink-0 font-mono text-[11.5px] font-semibold text-[color:var(--warn-fg)] tabular-nums">
+          {elapsedSec}s
+        </span>
+      </div>
+    );
+  }
+
+  if (showReadyBanner) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="mb-4 rounded-xl bg-[color:var(--ok-bg)] border border-[color:var(--ok-line)] px-3.5 py-2 flex items-center gap-2 text-[12.5px] font-semibold text-[color:var(--ok-ink)]"
+      >
+        <CheckCircle2 className="w-4 h-4 text-[color:var(--ok-icon)] shrink-0" aria-hidden="true" />
+        <span>Connected and ready</span>
+      </div>
+    );
+  }
+
+  if (status === "unreachable") {
+    return (
+      <div
+        role="status"
+        className="mb-4 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-[12.5px]"
+      >
+        <div className="flex items-center gap-2 min-w-0 text-[color:var(--muted)]">
+          <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="truncate">Taking longer than usual to connect.</span>
+        </div>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="shrink-0 inline-flex items-center gap-1 text-[12px] font-semibold text-[color:var(--accent-soft)] hover:underline"
+          >
+            <RefreshCw className="w-3 h-3" aria-hidden="true" />
+            Retry
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return null;
+};

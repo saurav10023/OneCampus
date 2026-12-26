@@ -14,6 +14,7 @@ import {
 import { cx } from "../Ui";
 import BrandLogo from "../BrandLogo";
 import { ROUTES } from "./Shared";
+import { warmBackend } from "../../api/warmup";
 
 const PERKS = ["Works on phone and laptop", "Holidays handled", "Syncs with your CR"];
 const CLOSE = 3;
@@ -227,6 +228,8 @@ export default function LandingHero() {
         <div className="flex flex-col min-[420px]:flex-row justify-center lg:justify-start gap-2.5 mt-7">
           <Link
             to={ROUTES.register}
+            onMouseEnter={() => warmBackend()}
+            onFocus={() => warmBackend()}
             className="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-xl bg-[color:var(--accent)] text-white text-[14px] font-semibold hover:bg-[color:var(--accent-hover)] transition-colors shadow-sm"
           >
             Get started
@@ -234,6 +237,8 @@ export default function LandingHero() {
           </Link>
           <Link
             to={ROUTES.login}
+            onMouseEnter={() => warmBackend()}
+            onFocus={() => warmBackend()}
             className="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-xl bg-[color:var(--surface)] border border-[color:var(--line)] text-[color:var(--ink)] text-[14px] font-semibold hover:bg-[color:var(--inset)] transition-colors"
           >
             Log in

@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { ArrowRight, ChevronDown, Eye, EyeOff, Lock, Sparkles, Trash2, User } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Lock, Sparkles, Trash2, User } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { getSavedAccounts, removeSavedAccount, saveLoginAccount } from "../api/axios";
-import { errDetails } from "../api/endpoints";
-import { AuthHero, AuthInput, AuthTabs, FadeIn, useShake } from "../components/AuthKit";
+import {
+  clearSessionExpiredNotice,
+  getSavedAccounts,
+  hasSessionExpiredNotice,
+  removeSavedAccount,
+  saveLoginAccount,
+} from "../api/axios";
+import { useBackendWarmup } from "../api/warmup";
+import { errMsg } from "../api/endpoints";
+import { AuthHero, AuthInput, AuthServerStatus, AuthTabs, FadeIn, useShake, useSubmitElapsed } from "../components/AuthKit";
 import { Alert, Button, Card, cx } from "../components/Ui";
 
 export default function Login() {
@@ -19,14 +26,23 @@ export default function Login() {
   const [rememberAccount, setRememberAccount] = useState(true);
   const [savedAccounts, setSavedAccounts] = useState([]);
   const [capsOn, setCapsOn] = useState(false);
-  const [errorInfo, setErrorInfo] = useState(null);
-  const [showErrDetails, setShowErrDetails] = useState(false);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [submitStartedAt, setSubmitStartedAt] = useState(0);
+  const [sessionExpired] = useState(() => hasSessionExpiredNotice());
   const passwordRef = useRef(null);
+  const warmup = useBackendWarmup({ autoWarm: !user, trackElapsed: true });
+  const submitElapsed = useSubmitElapsed(submitStartedAt);
 
   useEffect(() => {
     getSavedAccounts().then(setSavedAccounts).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!sessionExpired) return undefined;
+    const timer = setTimeout(() => clearSessionExpiredNotice(), 150);
+    return () => clearTimeout(timer);
+  }, [sessionExpired]);
 
   const fromLoc = location.state?.from;
   const from = fromLoc?.pathname ? `${fromLoc.pathname}${fromLoc.search || ""}` : "/";
@@ -35,8 +51,7 @@ export default function Login() {
   if (user) return <Navigate to={from} replace />;
 
   const performLogin = async ({ id, pw, shouldSave }) => {
-    setErrorInfo(null);
-    setShowErrDetails(false);
+    setError("");
     try {
       const loggedIn = await login({ identifier: id.trim(), password: pw });
       if (shouldSave) {
@@ -45,7 +60,7 @@ export default function Login() {
       }
       navigate(from, { replace: true });
     } catch (err) {
-      setErrorInfo(errDetails(err, "We couldn't log you in. Check your details and try again."));
+      setError(errMsg(err, "We couldn't log you in. Check your details and try again."));
       shake();
     }
   };
@@ -53,22 +68,24 @@ export default function Login() {
   const submit = async (e) => {
     e.preventDefault();
     if (!identifier.trim() || !password) {
-      setErrorInfo({ message: "Enter both your username/mobile and password." });
+      setError("Enter both your username/mobile and password.");
       shake();
       return;
     }
     setLoading(true);
+    setSubmitStartedAt(Date.now());
     try {
       await performLogin({ id: identifier, pw: password, shouldSave: rememberAccount });
     } finally {
       setLoading(false);
+      setSubmitStartedAt(0);
     }
   };
 
   const pickSavedAccount = (acc) => {
     setIdentifier(acc.identifier);
     setPassword("");
-    setErrorInfo(null);
+    setError("");
     setTimeout(() => passwordRef.current?.focus(), 0);
   };
 
@@ -89,6 +106,14 @@ export default function Login() {
             <AuthHero
               title="Welcome back"
               subtitle="Log in to see today's classes, attendance targets, and CR updates."
+            />
+
+            <AuthServerStatus
+              status={warmup.status}
+              isWarming={warmup.isWarming}
+              showReadyBanner={warmup.showReadyBanner}
+              elapsedSec={warmup.elapsedSec}
+              onRetry={() => warmup.warmBackend({ force: true })}
             />
 
             {savedAccounts.length > 0 && (
@@ -148,31 +173,13 @@ export default function Login() {
 
             <form onSubmit={submit} className="space-y-4">
               {notice && <Alert type="success">{notice}</Alert>}
-
-              {errorInfo && (
-                <Alert type="error" className="space-y-2">
-                  <p className="font-medium">{errorInfo.message}</p>
-                  {errorInfo.status && (
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => setShowErrDetails((v) => !v)}
-                        className="inline-flex items-center gap-1 text-[12px] font-semibold underline opacity-85"
-                      >
-                        <span>Technical details</span>
-                        <ChevronDown className={cx("w-3.5 h-3.5 transition-transform", showErrDetails && "rotate-180")} />
-                      </button>
-                      {showErrDetails && (
-                        <div className="mt-2 rounded-lg bg-black/10 dark:bg-black/30 p-2.5 text-[11.5px] font-mono break-all space-y-0.5">
-                          <div>Status: {errorInfo.status}</div>
-                          <div>Request: {errorInfo.request}</div>
-                          <div>Raw: {errorInfo.raw}</div>
-                        </div>
-                      )}
-                    </div>
-                  )}
+              {!notice && sessionExpired && (
+                <Alert type="info">
+                  Your session expired after inactivity. Please log in again.
                 </Alert>
               )}
+
+              {error && <Alert type="error">{error}</Alert>}
 
               <AuthInput
                 id="identifier"
@@ -224,9 +231,22 @@ export default function Login() {
               </label>
 
               <Button type="submit" loading={loading} className="w-full">
-                {loading ? "Logging in..." : "Log in"}
+                {loading
+                  ? submitElapsed >= 8
+                    ? warmup.isWarm
+                      ? `Still logging in (${submitElapsed}s)...`
+                      : `Starting workspace (${submitElapsed}s)...`
+                    : submitElapsed >= 2 && !warmup.isWarm
+                      ? "Connecting..."
+                      : "Logging in..."
+                  : "Log in"}
                 {!loading && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
               </Button>
+              {loading && submitElapsed >= 3 && !warmup.isWarm && (
+                <p className="text-center text-[12px] text-[color:var(--muted)]">
+                  Hang tight — starting up your workspace. No need to refresh.
+                </p>
+              )}
             </form>
 
             <div className="mt-5 pt-4 border-t border-[color:var(--line-soft)] flex items-center justify-between text-[13px] text-[color:var(--muted)]">

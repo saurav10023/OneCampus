@@ -20,10 +20,35 @@ export const pick = (d, key) => d?.[key] ?? d;
 export const toDateInput = (d) => (d ? String(d).slice(0, 10) : "");
 
 export const errMsg = (e, fallback = "Something went wrong") => {
+  const status = e?.response?.status;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return "You appear to be offline. Check your internet connection and try again.";
+  }
+  if (status === 429) {
+    return "Too many attempts right now. Please wait a moment and try again.";
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return "BitAttend is still starting up. Please try again in a few seconds.";
+  }
+  if (e?.code === "ECONNABORTED" || /timeout/i.test(e?.message || "")) {
+    return "That took too long to respond. Please try again.";
+  }
+  if (e?.message === "Network Error" || !e?.response) {
+    return "Could not connect right now. Check your internet connection and try again.";
+  }
+
   const d = e?.response?.data;
-  if (!d) return e?.message || fallback;
+  if (!d || typeof d === "string") {
+    if (status >= 500) {
+      return "Something went wrong on our end. Please try again in a moment.";
+    }
+    return fallback;
+  }
+
   const extra = Array.isArray(d.errors) && d.errors.length ? ` (${d.errors.join(", ")})` : "";
-  return `${d.message || fallback}${extra}`;
+  if (d.message) return `${d.message}${extra}`;
+  if (status >= 500) return "Something went wrong on our end. Please try again in a moment.";
+  return fallback;
 };
 
 export const errDetails = (e, fallback = "Something went wrong") => {
@@ -137,11 +162,17 @@ export const resolveActiveSetup = async () =>
     }
 
     const list = await setupsApi.list();
-    const hasSetups = list.length > 0;
+    const setupsCount = list.length;
+    const archivedCount = list.filter((s) => s.status === "archived").length;
+    const activatableCount = setupsCount - archivedCount;
+    const hasSetups = setupsCount > 0;
     const result = {
       setup: null,
       noSetup: true,
       hasSetups,
+      setupsCount,
+      archivedCount,
+      activatableCount,
       redirectTo: hasSetups ? "/setups" : "/onboarding/setup",
     };
     setCached("activeSetup", result);

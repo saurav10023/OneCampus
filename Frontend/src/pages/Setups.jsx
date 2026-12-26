@@ -204,6 +204,24 @@ const Setups = () => {
               </FadeIn>
             )}
 
+            {!current && (
+              <Card className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-[16px] font-semibold text-[color:var(--ink)]">
+                    {counts.active === 0 && counts.archived > 0 ? "Previous semester archived" : "No current setup"}
+                  </h2>
+                  <p className="text-[13px] text-[color:var(--muted)] mt-0.5">
+                    {counts.active === 0 && counts.archived > 0
+                      ? "All your previous setups are archived read-only. Create a new setup to start tracking a new semester."
+                      : "Make one of your active setups current to open Today, Timetable, Attendance and Calendar."}
+                  </p>
+                </div>
+                <Link to={NEW_SETUP_PATH} className={cx(PRIMARY, "shrink-0")}>
+                  <Plus className="w-4 h-4" aria-hidden="true" />Create new setup
+                </Link>
+              </Card>
+            )}
+
             <Tabs
               size="sm"
               value={filter}
@@ -222,7 +240,9 @@ const Setups = () => {
                   ? "No archived setups yet. Old semesters appear here when you archive them."
                   : showHero
                     ? "That's your only active setup."
-                    : "Nothing here."}
+                    : counts.archived > 0
+                      ? "No active setups yet. Your previous semesters are archived — create a new setup whenever a new semester begins."
+                      : "Nothing here."}
               </p>
             ) : (
               <div className="grid md:grid-cols-2 gap-2.5">

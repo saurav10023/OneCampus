@@ -5,6 +5,7 @@ import ScrollToTop from "./ScrollToTop";
 import ProtectedRoute from "./components/ProtectedRoute";
 import ActiveSetupRoute from "./components/ActiveSetupRoute";
 import { useAuth } from "./context/AuthContext";
+import { warmBackend } from "./api/warmup";
 import {
   OnboardingPage,
   SetupDetailPage,
@@ -34,7 +35,12 @@ const App = () => {
   const { isAuthenticated } = useAuth();
 
   useEffect(() => {
-    if (!isAuthenticated) return undefined;
+    if (!isAuthenticated) {
+      const timer = setTimeout(() => {
+        warmBackend();
+      }, 150);
+      return () => clearTimeout(timer);
+    }
     return scheduleSecondaryPrefetch();
   }, [isAuthenticated]);
 
