@@ -12,6 +12,7 @@ import {
 import { warmBackend } from '@/api/warmup';
 import { hydrateActiveSetup, resolveActiveSetup } from '@/api/endpoints';
 import { hydrateCached } from '@/lib/appCache';
+import { hydrateOfflineQueue, flushOfflineQueue } from '@/lib/offlineQueue';
 
 export const AuthContext = createContext(null);
 
@@ -20,8 +21,8 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
   const [lastLoginRestored, setLastLoginRestored] = useState(false);
 
-  const clearUser = useCallback(() => {
-    clearSession();
+  const clearUser = useCallback((opts) => {
+    clearSession(opts);
     setUser(null);
   }, []);
 
@@ -51,6 +52,8 @@ export const AuthProvider = ({ children }) => {
         setUser(cached);
         hydrateActiveSetup().catch(() => {});
         hydrateCached('home:vm').catch(() => {});
+        hydrateCached('setups:list:all').catch(() => {});
+        hydrateOfflineQueue().catch(() => {});
         refreshUser();
         resolveActiveSetup().catch(() => {});
       } else {
@@ -70,6 +73,9 @@ export const AuthProvider = ({ children }) => {
     const { user: loggedIn, accountRestored } = await loginUser(credentials);
     setLastLoginRestored(accountRestored);
     setUser(loggedIn);
+    hydrateOfflineQueue()
+      .then(() => flushOfflineQueue())
+      .catch(() => {});
     resolveActiveSetup().catch(() => {});
     // Confirm the session token in the background without blocking navigation.
     fetchCurrentUser()
@@ -82,15 +88,18 @@ export const AuthProvider = ({ children }) => {
 
   const register = useCallback(async (payload) => registerUser(payload), []);
 
-  const logout = useCallback(async () => {
-    try {
-      await logoutUser();
-    } catch (error) {
-      console.error('Logout error:', error);
-    } finally {
-      clearUser();
-    }
-  }, [clearUser]);
+  const logout = useCallback(
+    async ({ preserveOfflineData = true } = {}) => {
+      try {
+        await logoutUser({ preserveOfflineData });
+      } catch (error) {
+        console.error('Logout error:', error);
+      } finally {
+        clearUser({ preserveOfflineData });
+      }
+    },
+    [clearUser]
+  );
 
   const value = useMemo(
     () => ({

@@ -162,12 +162,37 @@ const setSession = ({ user, accessToken } = {}) => {
   if (accessToken || user) touchSessionActivity(true);
 };
 
-const clearSession = () => {
+const sessionClearListeners = new Set();
+
+const clearSession = ({ preserveOfflineData = false, userId = null } = {}) => {
+  const prevUser = getStoredUser();
+  const uid = userId || prevUser?._id || prevUser?.id || '';
   storage.remove('user');
   storage.remove('accessToken');
   storage.remove(LAST_ACTIVE_KEY);
   lastTouchMs = 0;
-  clearAppCache();
+  clearAppCache({ preserveOfflineData });
+  for (const cb of sessionClearListeners) {
+    try {
+      cb({ preserveOfflineData, userId: uid });
+    } catch {
+      /* ignore */
+    }
+  }
+  if (!preserveOfflineData && typeof AsyncStorage.getAllKeys === 'function') {
+    AsyncStorage.getAllKeys()
+      .then((keys) => {
+        const prefixes = ['offlineQueue:v1:', 'offlineIdMap:v1:', 'offlineConflicts:v1:'];
+        const drop = keys.filter((k) =>
+          prefixes.some((p) => (uid ? k === `${p}${uid}` : k.startsWith(p)))
+        );
+        if (drop.length && typeof AsyncStorage.multiRemove === 'function') {
+          return AsyncStorage.multiRemove(drop);
+        }
+        return null;
+      })
+      .catch(() => {});
+  }
 };
 
 const getStoredUser = () => {
@@ -185,10 +210,31 @@ const getStoredUser = () => {
 // ---------------------------------------------------------------------------
 
 const expiredListeners = new Set();
+const netActivityListeners = new Set();
 
 export const onSessionExpired = (cb) => {
   expiredListeners.add(cb);
   return () => expiredListeners.delete(cb);
+};
+
+export const onNetworkActivity = (cb) => {
+  netActivityListeners.add(cb);
+  return () => netActivityListeners.delete(cb);
+};
+
+export const onSessionCleared = (cb) => {
+  sessionClearListeners.add(cb);
+  return () => sessionClearListeners.delete(cb);
+};
+
+const emitNetActivity = (online) => {
+  for (const cb of [...netActivityListeners]) {
+    try {
+      cb(online);
+    } catch {
+      /* ignore */
+    }
+  }
 };
 
 // ---------------------------------------------------------------------------
@@ -236,6 +282,7 @@ const AUTH_PATHS = ['/login', '/register', '/logout'];
 API.interceptors.response.use(
   (response) => {
     markBackendReady();
+    emitNetActivity(true);
     if (storage.get('user')) {
       const refreshedToken = response.headers?.['x-refreshed-token'];
       if (refreshedToken) {
@@ -248,6 +295,11 @@ API.interceptors.response.use(
   },
   (error) => {
     const status = error.response?.status;
+    if (!error.response && error.code !== 'ERR_CANCELED') {
+      emitNetActivity(false);
+    } else if (status) {
+      emitNetActivity(true);
+    }
     if (status && status !== 502 && status !== 503 && status !== 504) {
       markBackendReady();
     }
@@ -298,7 +350,7 @@ const postAuthWithWarmRetry = async (path, payload) => {
 export const loginUser = async (credentials) => {
   const res = await postAuthWithWarmRetry(`${AUTH_BASE}/login`, credentials);
   const { user, accessToken, accountRestored } = res.data.data;
-  clearSession();
+  clearSession({ preserveOfflineData: true });
   setSession({ user, accessToken });
   return { user, accountRestored: Boolean(accountRestored) };
 };
@@ -308,11 +360,13 @@ export const registerUser = async (payload) => {
   return res.data.data;
 };
 
-export const logoutUser = async () => {
+export const logoutUser = async ({ preserveOfflineData = true } = {}) => {
+  const prevUser = getStoredUser();
+  const uid = prevUser?._id || prevUser?.id || '';
   try {
     await API.post(`${AUTH_BASE}/logout`);
   } finally {
-    clearSession();
+    clearSession({ preserveOfflineData, userId: uid });
   }
 };
 

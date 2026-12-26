@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
 import { errMsg, occurrencesApi } from '@/api/endpoints';
-import { dedupeInflight, getFreshCached, setCached } from '@/lib/appCache';
+import { dedupeInflight, getCached, getFreshCached, hydratePersistedValue, setCached } from '@/lib/appCache';
+import { getBaseSnapshot, hydrateBaseSnapshot, projectSetupState } from '@/lib/offlineEngine';
+import { useNetworkOffline, useOfflineQueue } from '@/lib/offlineQueue';
 import { todayInZone } from '@/lib/dates';
 
 const DAY = 86400000;
@@ -84,15 +86,65 @@ export const useRemainingClasses = (setup, { subjects = null, enabled = true } =
     [setupId, startDate, endDate, timezone, today]
   );
 
+  const queue = useOfflineQueue(setupId);
+  const netOffline = useNetworkOffline();
+
+  const offlineProjected = useMemo(() => {
+    if (derived || !enabled || !info || (!queue.items.length && !netOffline)) return null;
+    const base = getBaseSnapshot(setupId);
+    if (!base) return null;
+    const proj = projectSetupState(setupId, base, queue.items, { from: info.from, to: info.end });
+    return proj?.remaining || null;
+  }, [derived, enabled, info, queue.items, netOffline, setupId]);
+
   const freshCached = useMemo(
-    () => (!derived && enabled && info ? getFreshCached(info.key, REMAINING_TTL_MS) : null),
-    [derived, enabled, info]
+    () => (!derived && !offlineProjected && enabled && info ? getFreshCached(info.key, REMAINING_TTL_MS) : null),
+    [derived, offlineProjected, enabled, info]
   );
+  const persistedFallback = useMemo(() => {
+    if (derived || offlineProjected || !enabled || !setupId) return null;
+    const snap = getCached(`setup:${setupId}:remaining`)?.value;
+    if (!snap || snap.date !== today) return null;
+    return snap;
+  }, [derived, offlineProjected, enabled, setupId, today]);
 
   const [state, setState] = useState(() => {
-    if (freshCached) return { status: 'ready', bySubject: freshCached.bySubject, total: freshCached.total, message: '' };
+    const initial = offlineProjected || freshCached || persistedFallback;
+    if (initial) return { status: 'ready', bySubject: initial.bySubject, total: initial.total, message: '' };
     return { status: 'loading', bySubject: {}, total: 0, message: '' };
   });
+
+  useEffect(() => {
+    if (!derived && !offlineProjected && enabled && info && (queue.items.length || netOffline)) {
+      let alive = true;
+      hydrateBaseSnapshot(setupId).then((base) => {
+        if (!alive || !base) return;
+        const proj = projectSetupState(setupId, base, queue.items, { from: info.from, to: info.end });
+        if (proj?.remaining) {
+          setState({ status: 'ready', bySubject: proj.remaining.bySubject, total: proj.remaining.total, message: '' });
+        }
+      });
+      return () => {
+        alive = false;
+      };
+    }
+    return undefined;
+  }, [derived, offlineProjected, enabled, info, queue.items, netOffline, setupId]);
+
+  useEffect(() => {
+    if (derived || !enabled || !setupId || freshCached || persistedFallback) return undefined;
+    let alive = true;
+    hydratePersistedValue(`setup:${setupId}:remaining`).then((snap) => {
+      if (alive && snap && snap.date === today) {
+        setState((prev) =>
+          prev.status === 'ready' ? prev : { status: 'ready', bySubject: snap.bySubject, total: snap.total, message: '' }
+        );
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [derived, enabled, setupId, freshCached, persistedFallback, today]);
 
   useEffect(() => {
     if (derived || !enabled) return undefined;
@@ -135,6 +187,7 @@ export const useRemainingClasses = (setup, { subjects = null, enabled = true } =
           }
           const value = { bySubject, total };
           setCached(info.key, value);
+          if (setupId) setCached(`setup:${setupId}:remaining`, { date: today, ...value }, { persist: true });
           return value;
         });
 
@@ -148,7 +201,7 @@ export const useRemainingClasses = (setup, { subjects = null, enabled = true } =
     return () => {
       dead = true;
     };
-  }, [derived, enabled, info, freshCached, setupId]);
+  }, [derived, enabled, info, freshCached, setupId, today]);
 
   return useMemo(() => {
     if (derived) return { status: 'ready', bySubject: derived.bySubject, total: derived.total, message: '' };

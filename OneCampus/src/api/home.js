@@ -29,26 +29,39 @@ export const initials = (s = '') => s.split(/\s+/).filter(Boolean).slice(0, 3).m
 
 /* ---------- normalizers: turn API shapes into what the UI needs ---------- */
 
-export const normOcc = (o) => ({
-  id: o.id ?? o._id,
-  date: o.date ? String(o.date).slice(0, 10) : null,
-  subjectId: o.subject?.id ?? o.subject?._id,
-  name: o.subject?.name || 'Class',
-  code: o.subject?.code || initials(o.subject?.name),
-  color: o.subject?.color || colorFor(o.subject?.id || o.subject?.name),
-  start: o.plannedStartTime,
-  end: o.plannedEndTime,
-  room: o.room || null,
-  professor: o.professor || null,
-  type: o.classType || 'lecture',
-  group: o.group || null,
-  attendanceUnits: o.attendanceUnits || 1,
-  oneOff: Boolean(o.oneOff),
-  status: o.status || 'pending',
-  lock: o.lock || null,
-  cancelledBy: o.cancelledBy || null,
-  reason: o.reason || null,
-});
+export const normOcc = (o) => {
+  const subj =
+    (o.subject && typeof o.subject === 'object' ? o.subject : null) ||
+    (o.subjectId && typeof o.subjectId === 'object' ? o.subjectId : null);
+  const subjectId =
+    subj?.id ??
+    subj?._id ??
+    (typeof o.subjectId === 'string' ? o.subjectId : null) ??
+    (typeof o.subject === 'string' ? o.subject : null);
+  const name = subj?.name || o.name || o.subjectName || 'Class';
+  const code = subj?.code || o.code || initials(name);
+  const color = subj?.color || o.color || colorFor(subjectId || name);
+  return {
+    id: o.id ?? o._id,
+    date: o.date ? String(o.date).slice(0, 10) : null,
+    subjectId,
+    name,
+    code,
+    color,
+    start: o.plannedStartTime,
+    end: o.plannedEndTime,
+    room: o.room || null,
+    professor: o.professor || null,
+    type: o.classType || 'lecture',
+    group: o.group || null,
+    attendanceUnits: o.attendanceUnits || 1,
+    oneOff: Boolean(o.oneOff),
+    status: o.status || 'pending',
+    lock: o.lock || null,
+    cancelledBy: o.cancelledBy || null,
+    reason: o.reason || null,
+  };
+};
 
 export const normEvent = (e) => ({
   id: e.id ?? e._id,

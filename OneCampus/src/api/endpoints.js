@@ -1,9 +1,98 @@
 import API from './axios';
-import { dedupeInflight, getCached, getFreshCached, hydrateCached, invalidateCachePrefix, setCached } from '@/lib/appCache';
+import { dedupeInflight, getCached, getFreshCached, hydrateCached, hydratePersistedValue, invalidateCachePrefix, setCached } from '@/lib/appCache';
+import {
+  enqueueOfflineMutation,
+  getOutboxItems,
+  isNetworkOfflineError,
+} from '@/lib/offlineQueue';
+import {
+  getBaseSnapshot,
+  hydrateBaseSnapshot,
+  projectSetupState,
+  recordOccurrencesInBase,
+  updateBaseSnapshot,
+} from '@/lib/offlineEngine';
+import { addDays, todayInZone } from '@/lib/dates';
 
 const V1 = '/api/v1';
 const S = (setupId) => `${V1}/setup/${setupId}`;
 const USER_BASE = `${V1}/users`;
+
+const makeTempId = (prefix) => `temp:${prefix}:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`;
+
+const projectFor = async (setupId, opts = {}) => {
+  const base = (await hydrateBaseSnapshot(setupId)) || getBaseSnapshot(setupId);
+  if (!base && !opts.allowEmpty) return null;
+  return projectSetupState(setupId, base, getOutboxItems(setupId), opts);
+};
+
+const occListFromRes = (res) => {
+  if (Array.isArray(res)) return res;
+  for (const x of [res, res?.data, res?.data?.data]) {
+    if (Array.isArray(x?.occurrences)) return x.occurrences;
+  }
+  return [];
+};
+
+const occDateIso = (o) => String(o?.date ?? o?.occurrenceDate ?? o?.day ?? '').slice(0, 10);
+
+const recordRangeInBase = (setupId, res, from, to) => {
+  const grouped = {};
+  if (from && to) {
+    let cur = from;
+    let guard = 0;
+    while (cur <= to && guard < 400) {
+      guard += 1;
+      grouped[cur] = [];
+      cur = addDays(cur, 1);
+    }
+  }
+  for (const o of occListFromRes(res)) {
+    const d = occDateIso(o);
+    if (!d) continue;
+    if (!grouped[d]) grouped[d] = [];
+    grouped[d].push(o);
+  }
+  recordOccurrencesInBase(setupId, grouped);
+};
+
+const prefetchedAt = new Map();
+export const prefetchSetupOfflinePack = async (setup) => {
+  if (process.env.JEST_WORKER_ID || !setup?._id || setup.status === 'archived') return;
+  const id = setup._id;
+  const last = prefetchedAt.get(id) || 0;
+  if (Date.now() - last < 5 * 60 * 1000) return;
+  prefetchedAt.set(id, Date.now());
+  try {
+    updateBaseSnapshot(id, { setup });
+    const today = todayInZone(setup.timezone);
+    const from = addDays(today, -7);
+    const to = addDays(today, 21);
+    await Promise.allSettled([
+      API.get(`${S(id)}/subjects`, { params: { limit: 100, sort: 'name' } }).then((r) => {
+        const list = asList(r?.data?.data, 'subjects');
+        if (list.length || r?.data?.data?.subjects) updateBaseSnapshot(id, { subjects: list });
+      }),
+      API.get(`${S(id)}/rules`).then((r) => {
+        const list = asList(r?.data?.data, 'rules');
+        updateBaseSnapshot(id, { rules: list });
+      }),
+      API.get(`${S(id)}/calendar-events`).then((r) => {
+        const list = asList(r?.data?.data, 'events');
+        updateBaseSnapshot(id, { events: list });
+      }),
+      API.get(`${S(id)}/extra-classes`).then((r) => {
+        const list = asList(r?.data?.data, 'adjustments', 'extraClasses');
+        updateBaseSnapshot(id, { extras: list });
+      }),
+      API.get(`${S(id)}/occurrences`, { params: { from, to } }).then((r) => {
+        recordRangeInBase(id, r?.data?.data, from, to);
+      }),
+    ]);
+  } catch {
+    /* background warm only */
+  }
+};
 
 const unwrap = (res) => res.data.data;
 
@@ -97,36 +186,133 @@ export const getCachedSetupOverview = (id, includeArchived = false, maxAgeMs = 1
     ? getFreshCached(`setup:${id}:overview:${Boolean(includeArchived)}`, maxAgeMs)
     : getCached(`setup:${id}:overview:${Boolean(includeArchived)}`, maxAgeMs)?.value) || null;
 
+const applySetupOutboxToList = (list) => {
+  const outbox = getOutboxItems();
+  if (!outbox.length || !Array.isArray(list)) return list;
+  const activatedId = [...outbox].reverse().find((i) => i.kind === 'setup_activate')?.setupId;
+  return list.map((s) => {
+    const sid = String(s._id);
+    const items = outbox.filter((i) => String(i.setupId) === sid);
+    if (!items.length && !activatedId) return s;
+    let next = { ...s };
+    for (const it of items) {
+      if (it.kind === 'setup_update') next = { ...next, ...(it.payload || {}) };
+      if (it.kind === 'setup_archive') next = { ...next, status: 'archived' };
+      if (it.kind === 'setup_activate') next = { ...next, status: 'active' };
+    }
+    if (activatedId && sid === String(activatedId) && next.status !== 'archived') {
+      next.isActive = true;
+    }
+    return next;
+  });
+};
+
 export const setupsApi = {
   list: async (status) => {
     const key = `setups:list:${status || 'all'}`;
     return dedupeInflight(`${key}:req`, async () => {
-      const list = asList(unwrap(await API.get(`${V1}/setup`, { params: status ? { status } : {} })), 'setups');
-      setCached(key, list);
-      return list;
+      try {
+        const list = asList(unwrap(await API.get(`${V1}/setup`, { params: status ? { status } : {} })), 'setups');
+        setCached(key, list, { persist: !status });
+        for (const s of list) {
+          if (s?._id && s.status !== 'archived') updateBaseSnapshot(s._id, { setup: s });
+        }
+        return list;
+      } catch (e) {
+        if (isNetworkOfflineError(e)) {
+          const cached = getCached(key)?.value || (await hydratePersistedValue(key)) || getCached('setups:list:all')?.value || (await hydratePersistedValue('setups:list:all'));
+          if (Array.isArray(cached)) {
+            const projected = applySetupOutboxToList(cached);
+            return status ? projected.filter((s) => s.status === status) : projected;
+          }
+        }
+        throw e;
+      }
     });
   },
-  active: async () => pick(unwrap(await API.get(`${V1}/setup/active`)), 'setup'),
-  get: async (id) => pick(unwrap(await API.get(S(id))), 'setup'),
+  active: async () => {
+    try {
+      const setup = pick(unwrap(await API.get(`${V1}/setup/active`)), 'setup');
+      if (setup?._id) updateBaseSnapshot(setup._id, { setup });
+      return setup;
+    } catch (e) {
+      if (isNetworkOfflineError(e)) {
+        const cached = getCachedActiveSetup() || (await hydrateActiveSetup());
+        if (cached?.setup?._id) {
+          const proj = await projectFor(cached.setup._id, { allowEmpty: true, fallbackSetup: cached.setup });
+          return proj?.setup || cached.setup;
+        }
+      }
+      throw e;
+    }
+  },
+  get: async (id) => {
+    try {
+      const setup = pick(unwrap(await API.get(S(id))), 'setup');
+      if (setup?._id && setup.status !== 'archived') updateBaseSnapshot(id, { setup });
+      return setup;
+    } catch (e) {
+      if (isNetworkOfflineError(e)) {
+        const proj = await projectFor(id);
+        if (proj?.setup) return proj.setup;
+        const list = getCached('setups:list:all')?.value || (await hydratePersistedValue('setups:list:all'));
+        const hit = Array.isArray(list) ? list.find((s) => String(s._id) === String(id)) : null;
+        if (hit) return applySetupOutboxToList([hit])[0];
+      }
+      throw e;
+    }
+  },
   create: async (body) => {
     const res = unwrap(await API.post(`${V1}/setup`, body));
     invalidateSetupCache(res?.archivedSetupId);
     return res;
   },
   update: async (id, body) => {
-    const res = unwrap(await API.patch(S(id), body));
-    invalidateSetupCache(id);
-    return res;
+    try {
+      const res = unwrap(await API.patch(S(id), body));
+      invalidateSetupCache(id);
+      if (res?.setup) updateBaseSnapshot(id, { setup: res.setup });
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'setup_update', setupId: id, payload: body });
+      const proj = await projectFor(id, { allowEmpty: true });
+      const cachedDetail = getCached(`setup:${id}:detail`)?.value;
+      const merged = { ...(proj?.setup || cachedDetail || { _id: id }), ...body, offlinePending: true };
+      setCached(`setup:${id}:detail`, merged, { persist: merged.status !== 'archived' });
+      const cachedActive = getCachedActiveSetup();
+      if (cachedActive?.setup?._id === id) {
+        setCached('activeSetup', { ...cachedActive, setup: merged }, { persist: true });
+      }
+      return { setup: merged, offlineQueued: true };
+    }
   },
   archive: async (id) => {
-    const res = unwrap(await API.patch(`${S(id)}/archive`));
-    invalidateSetupCache(id);
-    return res;
+    try {
+      const res = unwrap(await API.patch(`${S(id)}/archive`));
+      invalidateSetupCache(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'setup_archive', setupId: id, payload: {} });
+      const proj = await projectFor(id, { allowEmpty: true });
+      return { setup: { ...(proj?.setup || { _id: id }), status: 'archived' }, offlineQueued: true };
+    }
   },
   activate: async (id) => {
-    const res = unwrap(await API.patch(`${S(id)}/activate`));
-    invalidateSetupCache(id);
-    return res;
+    try {
+      const res = unwrap(await API.patch(`${S(id)}/activate`));
+      invalidateSetupCache(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'setup_activate', setupId: id, payload: {} });
+      const list = getCached('setups:list:all')?.value || (await hydratePersistedValue('setups:list:all')) || [];
+      const found = list.find((s) => String(s._id) === String(id)) || (await projectFor(id))?.setup || { _id: id };
+      const activated = { ...found, status: 'active' };
+      setCached('activeSetup', { setup: activated, noSetup: false, hasSetups: true, redirectTo: '' }, { persist: true });
+      return { setup: activated, offlineQueued: true };
+    }
   },
   deleteImpact: async (id) => pick(unwrap(await API.get(`${S(id)}/delete-impact`)), 'impact'),
   remove: async (id, confirmName, alsoUnpublish) => {
@@ -151,9 +337,20 @@ export const resolveActiveSetup = async () =>
       if (setup && setup._id) {
         const result = { setup, noSetup: false, hasSetups: true, redirectTo: '' };
         setCached('activeSetup', result, { persist: true });
+        prefetchSetupOfflinePack(setup);
         return result;
       }
     } catch (e) {
+      if (isNetworkOfflineError(e)) {
+        const cached = getCachedActiveSetup() || (await hydrateActiveSetup());
+        if (cached) {
+          if (cached.setup?._id) {
+            const proj = await projectFor(cached.setup._id, { allowEmpty: true, fallbackSetup: cached.setup });
+            return { ...cached, setup: proj?.setup || cached.setup };
+          }
+          return cached;
+        }
+      }
       if (e?.response?.status !== 404) throw e;
     }
 
@@ -243,33 +440,107 @@ export const officialApi = {
 // Subjects  (/setup/:id/subjects)
 // ---------------------------------------------------------------------------
 
+const mergeListByOfflineSubjects = async (id, query, liveSubjects) => {
+  if (!query?.isActive) {
+    updateBaseSnapshot(id, { subjects: liveSubjects });
+  } else {
+    const prev = getBaseSnapshot(id)?.subjects;
+    if (!Array.isArray(prev) || !prev.length) updateBaseSnapshot(id, { subjects: liveSubjects });
+  }
+  if (!getOutboxItems(id).length) return liveSubjects;
+  const proj = await projectFor(id);
+  return proj?.subjects || liveSubjects;
+};
+
 export const subjectsApi = {
-  list: async (id, query) => unwrap(await API.get(`${S(id)}/subjects`, { params: query })),
+  list: async (id, query) => {
+    try {
+      const res = unwrap(await API.get(`${S(id)}/subjects`, { params: query }));
+      const subjects = await mergeListByOfflineSubjects(id, query, res?.subjects || []);
+      return { ...(res || {}), subjects };
+    } catch (e) {
+      if (isNetworkOfflineError(e)) {
+        const proj = await projectFor(id);
+        if (proj) {
+          let list = proj.subjects || [];
+          if (query?.isActive === true) list = list.filter((s) => s.isActive !== false);
+          else if (query?.isActive === false) list = list.filter((s) => s.isActive === false);
+          if (query?.sort === 'name') list = [...list].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+          const hasAnySubjects = Boolean(proj.cached?.subjects || proj.subjects?.length);
+          return { subjects: list, offline: true, uncached: !hasAnySubjects };
+        }
+      }
+      throw e;
+    }
+  },
   create: async (id, body) => {
-    const res = unwrap(await API.post(`${S(id)}/subjects`, body));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.post(`${S(id)}/subjects`, body));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      const tempId = makeTempId('subj');
+      enqueueOfflineMutation({ kind: 'subject_create', setupId: id, payload: body, tempId });
+      const created = { _id: tempId, id: tempId, isActive: true, ...body, offlinePending: true };
+      return { subject: created, offlineQueued: true };
+    }
   },
   update: async (id, subjectId, body) => {
-    const res = unwrap(await API.patch(`${S(id)}/subjects/${subjectId}`, body));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.patch(`${S(id)}/subjects/${subjectId}`, body));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'subject_update', setupId: id, payload: { subjectId, body } });
+      return { subject: { _id: subjectId, id: subjectId, ...body, offlinePending: true }, offlineQueued: true };
+    }
   },
   archive: async (id, subjectId) => {
-    const res = unwrap(await API.patch(`${S(id)}/subjects/${subjectId}/archive`));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.patch(`${S(id)}/subjects/${subjectId}/archive`));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'subject_archive', setupId: id, payload: { subjectId } });
+      return { ok: true, offlineQueued: true };
+    }
   },
   restore: async (id, subjectId) => {
-    const res = unwrap(await API.patch(`${S(id)}/subjects/${subjectId}/restore`));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.patch(`${S(id)}/subjects/${subjectId}/restore`));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'subject_restore', setupId: id, payload: { subjectId } });
+      return { ok: true, offlineQueued: true };
+    }
   },
-  deleteImpact: async (id, subjectId) => pick(unwrap(await API.get(`${S(id)}/subjects/${subjectId}/delete-impact`)), 'impact'),
+  deleteImpact: async (id, subjectId) => {
+    try {
+      return pick(unwrap(await API.get(`${S(id)}/subjects/${subjectId}/delete-impact`)), 'impact');
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      const proj = await projectFor(id);
+      const classes = proj
+        ? Object.values(proj.daysByDate || {}).flat().filter((c) => String(c.subjectId?._id ?? c.subjectId) === String(subjectId)).length
+        : 0;
+      return { classes };
+    }
+  },
   remove: async (id, subjectId, confirmName) => {
-    const res = unwrap(await API.delete(`${S(id)}/subjects/${subjectId}`, { data: { confirmName } }));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.delete(`${S(id)}/subjects/${subjectId}`, { data: { confirmName } }));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'subject_delete', setupId: id, payload: { subjectId, confirmName } });
+      return { ok: true, offlineQueued: true };
+    }
   },
 };
 
@@ -278,22 +549,73 @@ export const subjectsApi = {
 // ---------------------------------------------------------------------------
 
 export const rulesApi = {
-  list: async (id, query) => asList(unwrap(await API.get(`${S(id)}/rules`, { params: query })), 'rules'),
+  list: async (id, query) => {
+    try {
+      const list = asList(unwrap(await API.get(`${S(id)}/rules`, { params: query })), 'rules');
+      updateBaseSnapshot(id, { rules: list });
+      if (!getOutboxItems(id).length) return list;
+      const proj = await projectFor(id);
+      return proj?.rules || list;
+    } catch (e) {
+      if (isNetworkOfflineError(e)) {
+        const proj = await projectFor(id);
+        if (proj) {
+          const list = proj.rules || [];
+          if (!proj.cached?.rules && !list.length) {
+            return Object.assign([], { _offline: true, _offlineUncached: true });
+          }
+          return list;
+        }
+      }
+      throw e;
+    }
+  },
   create: async (id, body) => {
-    const res = unwrap(await API.post(`${S(id)}/rules`, body));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.post(`${S(id)}/rules`, body));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      const tempId = makeTempId('rule');
+      enqueueOfflineMutation({ kind: 'rule_create', setupId: id, payload: body, tempId });
+      return { rule: { _id: tempId, id: tempId, isActive: true, ...body, offlinePending: true }, offlineQueued: true };
+    }
   },
   update: async (id, ruleId, body) => {
-    const res = unwrap(await API.patch(`${S(id)}/rules/${ruleId}`, body));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.patch(`${S(id)}/rules/${ruleId}`, body));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'rule_update', setupId: id, payload: { ruleId, body } });
+      return { rule: { _id: ruleId, id: ruleId, ...body, offlinePending: true }, offlineQueued: true };
+    }
   },
-  deleteImpact: async (id, ruleId) => pick(unwrap(await API.get(`${S(id)}/rules/${ruleId}/delete-impact`)), 'impact'),
+  deleteImpact: async (id, ruleId) => {
+    try {
+      return pick(unwrap(await API.get(`${S(id)}/rules/${ruleId}/delete-impact`)), 'impact');
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      const proj = await projectFor(id);
+      const matching = proj
+        ? Object.values(proj.daysByDate || {}).flat().filter((c) => String(c.recurringRuleId || c.ruleId) === String(ruleId))
+        : [];
+      const recordedClasses = matching.filter((c) => c.status && c.status !== 'pending' && c.status !== 'cancelled').length;
+      return { classes: matching.length, recordedClasses };
+    }
+  },
   remove: async (id, ruleId, confirm = false) => {
-    const res = unwrap(await API.delete(`${S(id)}/rules/${ruleId}`, { data: { confirm } }));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.delete(`${S(id)}/rules/${ruleId}`, { data: { confirm } }));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'rule_delete', setupId: id, payload: { ruleId, confirm } });
+      return { ok: true, offlineQueued: true };
+    }
   },
 };
 
@@ -301,11 +623,131 @@ export const rulesApi = {
 // Occurrences + attendance marking  (/setup/:id/occurrences)
 // ---------------------------------------------------------------------------
 
+const weekBounds = (dateIso, weekStart = 1) => {
+  const base = new Date(`${dateIso}T00:00:00Z`);
+  const diff = (base.getUTCDay() - weekStart + 7) % 7;
+  const wStart = addDays(dateIso, -diff);
+  const wEnd = addDays(wStart, 6);
+  return { wStart, wEnd };
+};
+
 export const occurrencesApi = {
-  today: async (id, date) => unwrap(await API.get(`${S(id)}/occurrences/today`, { params: date ? { date } : {} })),
-  week: async (id, date, weekStart = 1) =>
-    unwrap(await API.get(`${S(id)}/occurrences/week`, { params: { ...(date ? { date } : {}), weekStart } })),
-  range: async (id, params) => unwrap(await API.get(`${S(id)}/occurrences`, { params })),
+  today: async (id, date) => {
+    try {
+      const res = unwrap(await API.get(`${S(id)}/occurrences/today`, { params: date ? { date } : {} }));
+      if (res?.date) recordOccurrencesInBase(id, [res]);
+      if (!getOutboxItems(id).length) return res;
+      const targetDate = res?.date || date || todayInZone();
+      const proj = await projectFor(id, { from: targetDate, to: targetDate });
+      return proj ? { ...res, classes: proj.daysByDate[targetDate] || res?.classes || [] } : res;
+    } catch (e) {
+      if (isNetworkOfflineError(e)) {
+        const proj = await projectFor(id);
+        if (proj) {
+          const hasSchedule = Boolean(
+            proj.cached?.rules ||
+              proj.cached?.days ||
+              proj.rules?.length ||
+              Object.values(proj.daysByDate || {}).some((l) => l?.length)
+          );
+          if (!hasSchedule) throw e;
+          const tz = proj.setup?.timezone;
+          const today = todayInZone(tz);
+          const targetDate = date || today;
+          const ranged = await projectFor(id, { from: targetDate, to: targetDate });
+          return {
+            date: targetDate,
+            isToday: targetDate === today,
+            classes: ranged?.daysByDate?.[targetDate] || [],
+            offline: true,
+          };
+        }
+      }
+      throw e;
+    }
+  },
+  week: async (id, date, weekStart = 1) => {
+    try {
+      const res = unwrap(await API.get(`${S(id)}/occurrences/week`, { params: { ...(date ? { date } : {}), weekStart } }));
+      if (Array.isArray(res?.days)) recordOccurrencesInBase(id, res.days);
+      if (!getOutboxItems(id).length || !res?.weekStart || !res?.weekEnd) return res;
+      const proj = await projectFor(id, { from: res.weekStart, to: res.weekEnd });
+      if (!proj) return res;
+      return {
+        ...res,
+        days: (res.days || []).map((d) => ({ ...d, classes: proj.daysByDate[d.date] || d.classes || [] })),
+      };
+    } catch (e) {
+      if (isNetworkOfflineError(e)) {
+        const baseProj = await projectFor(id);
+        if (baseProj) {
+          const hasSchedule = Boolean(
+            baseProj.cached?.rules ||
+              baseProj.cached?.days ||
+              baseProj.rules?.length ||
+              Object.values(baseProj.daysByDate || {}).some((l) => l?.length)
+          );
+          if (!hasSchedule) throw e;
+          const tz = baseProj.setup?.timezone;
+          const today = todayInZone(tz);
+          const anchor = date || today;
+          const { wStart, wEnd } = weekBounds(anchor, weekStart);
+          const ranged = await projectFor(id, { from: wStart, to: wEnd });
+          const days = Array.from({ length: 7 }, (_, i) => {
+            const d = addDays(wStart, i);
+            return {
+              date: d,
+              isToday: d === today,
+              classes: ranged?.daysByDate?.[d] || [],
+            };
+          });
+          return { weekStart: wStart, weekEnd: wEnd, days, offline: true };
+        }
+      }
+      throw e;
+    }
+  },
+  range: async (id, params) => {
+    try {
+      const res = unwrap(await API.get(`${S(id)}/occurrences`, { params }));
+      recordRangeInBase(id, res, params?.from, params?.to);
+      if (!getOutboxItems(id).length || !params?.from || !params?.to) return res;
+      const proj = await projectFor(id, { from: params.from, to: params.to });
+      if (!proj) return res;
+      const occurrences = Object.entries(proj.daysByDate || {}).flatMap(([d, list]) =>
+        list.map((c) => ({
+          ...c,
+          _id: c.id || c._id,
+          date: d,
+          subject: (c.subject && typeof c.subject === 'object') ? c.subject : c.subjectId,
+        }))
+      );
+      return { occurrences };
+    } catch (e) {
+      if (isNetworkOfflineError(e)) {
+        const proj = await projectFor(id, { from: params?.from, to: params?.to });
+        if (proj) {
+          const hasSchedule = Boolean(
+            proj.cached?.rules ||
+              proj.cached?.days ||
+              proj.rules?.length ||
+              Object.values(proj.daysByDate || {}).some((l) => l?.length)
+          );
+          if (!hasSchedule) throw e;
+          const occurrences = Object.entries(proj.daysByDate || {}).flatMap(([d, list]) =>
+            list.map((c) => ({
+              ...c,
+              _id: c.id || c._id,
+              date: d,
+              subject: (c.subject && typeof c.subject === 'object') ? c.subject : c.subjectId,
+            }))
+          );
+          return { occurrences, offline: true };
+        }
+      }
+      throw e;
+    }
+  },
   mark: async (id, occurrenceId, status, overrideCancellation = false) => {
     const res = unwrap(await API.patch(`${S(id)}/occurrences/${occurrenceId}/status`, { status, overrideCancellation }));
     invalidateSetupData(id);
@@ -331,9 +773,29 @@ export const attendanceApi = {
   overview: async (id, includeArchived = false) => {
     const key = `setup:${id}:overview:${Boolean(includeArchived)}`;
     return dedupeInflight(`${key}:req`, async () => {
-      const res = unwrap(await API.get(`${S(id)}/attendance`, { params: { includeArchived } }));
-      setCached(key, res);
-      return res;
+      try {
+        const res = unwrap(await API.get(`${S(id)}/attendance`, { params: { includeArchived } }));
+        if (!includeArchived) updateBaseSnapshot(id, { overview: res });
+        setCached(key, res, { persist: !includeArchived });
+        if (!includeArchived && getOutboxItems(id).length) {
+          const proj = await projectFor(id);
+          if (proj?.overview) return proj.overview;
+        }
+        return res;
+      } catch (e) {
+        if (isNetworkOfflineError(e)) {
+          const proj = await projectFor(id);
+          const hasOverview = Boolean(proj?.cached?.overview || proj?.cached?.days || proj?.overview?.subjects?.length);
+          if (proj?.overview && hasOverview) {
+            if (includeArchived) return proj.overview;
+            return {
+              ...proj.overview,
+              subjects: (proj.overview.subjects || []).filter((r) => r.subject?.isActive !== false),
+            };
+          }
+        }
+        throw e;
+      }
     });
   },
   bunk: async (id, query) => unwrap(await API.get(`${S(id)}/attendance/bunk`, { params: query })),
@@ -341,21 +803,64 @@ export const attendanceApi = {
 
 export const extraApi = {
   matchCollege: async (id, subjectId, body) => {
-    const res = unwrap(await API.post(`${S(id)}/extra-classes/${subjectId}/match`, body));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.post(`${S(id)}/extra-classes/${subjectId}/match`, body));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      const base = (await hydrateBaseSnapshot(id)) || getBaseSnapshot(id);
+      const ovRow = (base?.overview?.subjects || []).find((row) => String(row?.subject?.id ?? row?.subject?._id ?? '') === String(subjectId));
+      const ttAttended = Number(ovRow?.timetable?.attendedUnits ?? 0);
+      const ttHeld = Number(ovRow?.timetable?.heldUnits ?? 0);
+      enqueueOfflineMutation({
+        kind: 'extra_match',
+        setupId: id,
+        payload: { subjectId, body, ttAttended, ttHeld },
+      });
+      const proj = await projectFor(id);
+      const adj = proj?.extras?.find((x) => String(x.subjectId?._id ?? x.subjectId) === String(subjectId)) || null;
+      return { adjustment: adj, offlineQueued: true };
+    }
   },
   set: async (id, subjectId, body) => {
-    const res = unwrap(await API.put(`${S(id)}/extra-classes/${subjectId}`, body));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.put(`${S(id)}/extra-classes/${subjectId}`, body));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'extra_set', setupId: id, payload: { subjectId, body } });
+      return { adjustment: { subjectId, ...body, offlinePending: true }, offlineQueued: true };
+    }
   },
   remove: async (id, subjectId) => {
-    const res = unwrap(await API.delete(`${S(id)}/extra-classes/${subjectId}`));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.delete(`${S(id)}/extra-classes/${subjectId}`));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'extra_delete', setupId: id, payload: { subjectId } });
+      return { ok: true, offlineQueued: true };
+    }
   },
-  list: async (id) => unwrap(await API.get(`${S(id)}/extra-classes`)),
+  list: async (id) => {
+    try {
+      const res = unwrap(await API.get(`${S(id)}/extra-classes`));
+      const list = asList(res, 'adjustments', 'extraClasses');
+      updateBaseSnapshot(id, { extras: list });
+      if (!getOutboxItems(id).length) return res;
+      const proj = await projectFor(id);
+      return { ...(res || {}), adjustments: proj?.extras || list };
+    } catch (e) {
+      if (isNetworkOfflineError(e)) {
+        const proj = await projectFor(id);
+        if (proj) return { adjustments: proj.extras || [], offline: true };
+      }
+      throw e;
+    }
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -363,26 +868,82 @@ export const extraApi = {
 // ---------------------------------------------------------------------------
 
 export const eventsApi = {
-  list: async (id, params) => asList(unwrap(await API.get(`${S(id)}/calendar-events`, { params })), 'events'),
+  list: async (id, params) => {
+    try {
+      const list = asList(unwrap(await API.get(`${S(id)}/calendar-events`, { params })), 'events');
+      if (!params) updateBaseSnapshot(id, { events: list });
+      if (!getOutboxItems(id).length) return list;
+      const proj = await projectFor(id);
+      return proj?.events || list;
+    } catch (e) {
+      if (isNetworkOfflineError(e)) {
+        const proj = await projectFor(id);
+        if (proj) {
+          const list = proj.events || [];
+          if (!proj.cached?.events && !list.length) {
+            return Object.assign([], { _offline: true, _offlineUncached: true });
+          }
+          return list;
+        }
+      }
+      throw e;
+    }
+  },
   create: async (id, body) => {
-    const res = unwrap(await API.post(`${S(id)}/calendar-events`, body));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.post(`${S(id)}/calendar-events`, body));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      const tempId = makeTempId('event');
+      enqueueOfflineMutation({ kind: 'event_create', setupId: id, payload: body, tempId });
+      return {
+        event: {
+          _id: tempId,
+          id: tempId,
+          ...body,
+          source: 'manual',
+          confirmed: true,
+          confirmedAt: new Date().toISOString(),
+          offlinePending: true,
+        },
+        offlineQueued: true,
+      };
+    }
   },
   update: async (id, eventId, body) => {
-    const res = unwrap(await API.patch(`${S(id)}/calendar-events/${eventId}`, body));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.patch(`${S(id)}/calendar-events/${eventId}`, body));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'event_update', setupId: id, payload: { eventId, body } });
+      return { event: { _id: eventId, id: eventId, ...body, offlinePending: true }, offlineQueued: true };
+    }
   },
   confirm: async (id, eventId) => {
-    const res = unwrap(await API.post(`${S(id)}/calendar-events/${eventId}/confirm`));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.post(`${S(id)}/calendar-events/${eventId}/confirm`));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'event_confirm', setupId: id, payload: { eventId } });
+      return { ok: true, offlineQueued: true };
+    }
   },
   remove: async (id, eventId) => {
-    const res = unwrap(await API.delete(`${S(id)}/calendar-events/${eventId}`));
-    invalidateSetupData(id);
-    return res;
+    try {
+      const res = unwrap(await API.delete(`${S(id)}/calendar-events/${eventId}`));
+      invalidateSetupData(id);
+      return res;
+    } catch (e) {
+      if (!isNetworkOfflineError(e)) throw e;
+      enqueueOfflineMutation({ kind: 'event_delete', setupId: id, payload: { eventId } });
+      return { ok: true, offlineQueued: true };
+    }
   },
 };
 
