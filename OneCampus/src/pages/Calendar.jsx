@@ -33,10 +33,21 @@ import { normOcc } from '@/api/home';
 import { useLocation, useOutletContext, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { overallOf, readRow, rowsOf } from '@/lib/attendance';
-import { scheduleIdle } from '@/lib/appCache';
+import { scheduleIdle, getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
+import {
+  enqueueOfflineMark,
+  flushOfflineQueue,
+  getNetworkOffline,
+  isNetworkOfflineError,
+  overlayQueuedMarksOnDays,
+  useNetworkOffline,
+  useOfflineQueue,
+  useOnReconnect,
+} from '@/lib/offlineQueue';
 import { isVisibleClass, nowMinutesInZone, todayInZone } from '@/lib/dates';
 import { MarkButtons, projectAttendance } from '@/components/AttendanceClassRow';
 import SetupEndedPrompt from '@/components/SetupEndedPrompt';
+import SyncStatusPill from '@/components/SyncStatusPill';
 import { Modal, PageHeader, PageSpinner } from '@/components/Ui';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { toneFor } from '@/styles/tones';
@@ -1091,10 +1102,43 @@ export default function Calendar() {
   }));
   const [selected, setSelected] = useState(today);
   const [open, setOpen] = useState(false);
-  const [months, setMonths] = useState({});
-  const [events, setEvents] = useState([]);
+  const [rawMonths, setMonths] = useState({});
+  const [events, setEvents] = useState(() => {
+    const c = setupId ? getCached(`setup:${setupId}:events`)?.value : null;
+    return Array.isArray(c) ? c : [];
+  });
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
   const [evError, setEvError] = useState(false);
-  const [attOverview, setAttOverview] = useState(null);
+  const [attOverview, setAttOverview] = useState(() =>
+    (setupId ? getCached(`setup:${setupId}:overview:false`)?.value : null) || null
+  );
+  const [monthSyncing, setMonthSyncing] = useState(false);
+  const [evSyncing, setEvSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const netOffline = useNetworkOffline();
+  const refreshAfterChangeRef = useRef(null);
+  const { count: queuedCount, flushing, items: queuedItems, lastFlushedAt } = useOfflineQueue(setupId);
+  useEffect(() => {
+    if (lastFlushedAt) refreshAfterChangeRef.current?.();
+  }, [lastFlushedAt]);
+  useEffect(() => {
+    if (!netOffline && offline) {
+      asked.current.clear();
+      refreshAfterChangeRef.current?.();
+    }
+  }, [netOffline, offline]);
+  useOnReconnect(() => {
+    asked.current.clear();
+    refreshAfterChangeRef.current?.();
+  });
+  const months = useMemo(() => {
+    const out = {};
+    for (const [k, m] of Object.entries(rawMonths)) {
+      out[k] = m?.days ? { ...m, days: overlayQueuedMarksOnDays(setupId, m.days, queuedItems) } : m;
+    }
+    return out;
+  }, [rawMonths, setupId, queuedItems]);
   const [busyOccId, setBusyOccId] = useState(null);
   const [pendingMark, setPendingMark] = useState(null);
   const [mode, setMode] = useState('day'); // 'day' | 'add'
@@ -1170,11 +1214,42 @@ export default function Calendar() {
   const grid = useMemo(() => gridFor(cursor.y, cursor.m), [cursor]);
   const cur = months[cacheKey];
 
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
   const loadMonth = useCallback(
-    async (ck, g) => {
+    async (ck, g, { persistMonth = true } = {}) => {
       if (!setupId || asked.current.has(ck)) return;
       asked.current.add(ck);
-      setMonths((s) => ({ ...s, [ck]: { status: 'loading', days: s[ck]?.days || {} } }));
+      const mkPart = ck.split('|')[1];
+      const diskKey = `setup:${setupId}:calendar:${mkPart}`;
+      const mem = getCached(diskKey)?.value;
+      if (mem?.days) {
+        setMonths((s) => ({
+          ...s,
+          [ck]: {
+            status: 'ready',
+            days: isSameSnapshot(s[ck]?.days, mem.days) ? s[ck].days : mem.days,
+          },
+        }));
+      } else {
+        setMonths((s) => ({ ...s, [ck]: { status: 'loading', days: s[ck]?.days || {} } }));
+        if (persistMonth) {
+          hydratePersistedValue(diskKey).then((persisted) => {
+            if (!alive.current || !persisted?.days) return;
+            setMonths((s) => {
+              if (s[ck]?.status === 'ready') return s;
+              return { ...s, [ck]: { status: 'ready', days: persisted.days } };
+            });
+          });
+        }
+      }
+      if (persistMonth) setMonthSyncing(true);
       try {
         const res = await occurrencesApi.range(setupId, { from: g[0], to: g[g.length - 1] });
         const days = Object.fromEntries(g.map((d) => [d, []]));
@@ -1185,24 +1260,56 @@ export default function Calendar() {
           if (isVisibleClass(norm, setup, d)) days[d].push(norm);
         }
         Object.values(days).forEach((a) => a.sort(byStart));
-        setMonths((s) => ({ ...s, [ck]: { status: 'ready', days } }));
-      } catch (e) {
-        asked.current.delete(ck);
+        if (!alive.current) return;
+        const isOfflineResult = Boolean(res?.offline);
+        setOffline(isOfflineResult);
+        if (isOfflineResult) asked.current.delete(ck);
         setMonths((s) => ({
           ...s,
-          [ck]: {
-            status: 'error',
-            days: s[ck]?.days || {},
-            message: errMsg(e, 'Could not load this month'),
-          },
+          [ck]: { status: 'ready', days: isSameSnapshot(s[ck]?.days, days) ? s[ck].days : days },
         }));
+        if (!isOfflineResult && persistMonth) {
+          setCached(
+            diskKey,
+            { days },
+            { persist: true, maxPrefixKeys: 4, prefixGroup: `setup:${setupId}:calendar:` }
+          );
+        } else if (!isOfflineResult) {
+          setCached(diskKey, { days });
+        }
+      } catch (e) {
+        asked.current.delete(ck);
+        const netOff = isNetworkOfflineError(e);
+        if (netOff && alive.current) setOffline(true);
+        let fallbackDays = mem?.days;
+        if (!fallbackDays && persistMonth) {
+          const persisted = await hydratePersistedValue(diskKey);
+          if (persisted?.days) fallbackDays = persisted.days;
+        }
+        if (!alive.current) return;
+        setMonths((s) => {
+          const existing = Object.keys(s[ck]?.days || {}).length ? s[ck].days : fallbackDays;
+          if (existing && Object.keys(existing).length) {
+            return { ...s, [ck]: { status: 'ready', days: existing } };
+          }
+          return {
+            ...s,
+            [ck]: {
+              status: 'error',
+              days: s[ck]?.days || {},
+              message: errMsg(e, 'Could not load this month'),
+            },
+          };
+        });
+      } finally {
+        if (persistMonth && alive.current) setMonthSyncing(false);
       }
     },
     [setupId, setup]
   );
 
   useEffect(() => {
-    loadMonth(cacheKey, grid);
+    loadMonth(cacheKey, grid, { persistMonth: true });
   }, [cacheKey, grid, loadMonth]);
 
   // Once this month is in, defer fetching its neighbours until animations settle so swiping stays smooth.
@@ -1211,30 +1318,50 @@ export default function Calendar() {
     return scheduleIdle(() => {
       [-1, 1].forEach((n) => {
         const x = shiftMonth(cursor.y, cursor.m, n);
-        loadMonth(`${setupId}|${monthKey(x.y, x.m)}`, gridFor(x.y, x.m));
+        loadMonth(`${setupId}|${monthKey(x.y, x.m)}`, gridFor(x.y, x.m), { persistMonth: false });
       });
     });
   }, [cur?.status, cursor, setupId, loadMonth]);
 
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-
   const loadEvents = useCallback(async () => {
+    if (!setupId) return;
+    const evKey = `setup:${setupId}:events`;
+    const mem = getCached(evKey)?.value;
+    if (Array.isArray(mem)) {
+      setEvents((prev) => (isSameSnapshot(prev, mem) ? prev : mem));
+    } else {
+      hydratePersistedValue(evKey).then((persisted) => {
+        if (alive.current && Array.isArray(persisted) && !eventsRef.current?.length) {
+          setEvents(persisted);
+        }
+      });
+    }
     setEvError(false);
+    setEvSyncing(true);
     try {
       const l = await eventsApi.list(setupId);
-      if (alive.current) setEvents(l.map(normEv).filter((e) => e.start));
-    } catch {
-      if (alive.current) setEvError(true);
+      const normalized = l.map(normEv).filter((e) => e.start);
+      if (alive.current) {
+        setOffline(false);
+        setEvents((prev) => (isSameSnapshot(prev, normalized) ? prev : normalized));
+        setCached(evKey, normalized, { persist: true });
+      }
+    } catch (e) {
+      if (isNetworkOfflineError(e) && alive.current) setOffline(true);
+      const hasCached = !!(mem?.length || eventsRef.current?.length || (await hydratePersistedValue(evKey))?.length);
+      if (alive.current && !hasCached) setEvError(true);
+    } finally {
+      if (alive.current) setEvSyncing(false);
     }
   }, [setupId]);
 
   const loadAttOverview = useCallback(async () => {
+    if (!setupId) return;
+    hydratePersistedValue(`setup:${setupId}:overview:false`).then((persisted) => {
+      if (alive.current && persisted) {
+        setAttOverview((prev) => prev || persisted);
+      }
+    });
     try {
       const ov = await attendanceApi.overview(setupId, true);
       if (alive.current) setAttOverview(ov);
@@ -1257,8 +1384,10 @@ export default function Calendar() {
   // Events like holidays can cancel classes, so refresh all three after a change.
   const refreshAfterChange = useCallback(async () => {
     asked.current.clear();
-    await Promise.all([loadEvents(), loadMonth(cacheKey, grid), loadAttOverview()]);
+    await flushOfflineQueue().catch(() => {});
+    await Promise.all([loadEvents(), loadMonth(cacheKey, grid, { persistMonth: true }), loadAttOverview()]);
   }, [loadEvents, loadMonth, loadAttOverview, cacheKey, grid]);
+  refreshAfterChangeRef.current = refreshAfterChange;
 
   usePullToRefresh(refreshAfterChange);
 
@@ -1291,24 +1420,84 @@ export default function Calendar() {
     [subjectAttMap]
   );
 
+  const markSeqRef = useRef({});
+
+  const patchMonthOccStatus = useCallback((dateIso, occId, nextStatus) => {
+    const ck = `${setupId}|${monthKey(Number(dateIso.slice(0, 4)), Number(dateIso.slice(5, 7)) - 1)}`;
+    setMonths((prev) => {
+      const m = prev[ck];
+      if (!m?.days?.[dateIso]) return prev;
+      const nextDay = m.days[dateIso].map((item) =>
+        item.id === occId ? { ...item, status: nextStatus } : item
+      );
+      return {
+        ...prev,
+        [ck]: {
+          ...m,
+          days: { ...m.days, [dateIso]: nextDay },
+        },
+      };
+    });
+  }, [setupId]);
+
   const executeClassMark = useCallback(
     async (c, date, nextStatus, override = false) => {
       if (!c?.id) return;
-      setBusyOccId(c.id);
+      const prevStatus = c.status || 'pending';
+      const mySeq = (markSeqRef.current[c.id] || 0) + 1;
+      markSeqRef.current[c.id] = mySeq;
+
+      patchMonthOccStatus(date, c.id, nextStatus);
+
+      const queueMark = () =>
+        enqueueOfflineMark({
+          setupId,
+          occurrenceId: c.id,
+          status: nextStatus,
+          override,
+          date,
+          subjectId: c.subjectId || '',
+          ruleId: c.recurringRuleId || c.ruleId || '',
+          startTime: c.start || '',
+          className: c.name || c.code || '',
+          attendanceUnits: c.attendanceUnits || 1,
+          prevStatus,
+        });
+
+      const isLocalOcc = String(c.id).startsWith('pred:') || String(c.id).startsWith('temp:');
+      if (getNetworkOffline() || isLocalOcc) {
+        queueMark();
+        if (!getNetworkOffline()) flushOfflineQueue().catch(() => {});
+        const label = nextStatus === 'pending' ? 'Cleared mark' : `Marked ${STATUS[nextStatus]?.label || nextStatus}`;
+        setToast({ text: getNetworkOffline() ? `Saved offline · ${label} · ${c.code || c.name}` : `${label} · ${c.code || c.name}` });
+        return;
+      }
+
       try {
         if (nextStatus === 'pending') await occurrencesApi.clear(setupId, c.id);
         else await occurrencesApi.mark(setupId, c.id, nextStatus, override);
+        if (markSeqRef.current[c.id] !== mySeq) return;
+        setOffline(false);
         asked.current.clear();
-        await Promise.all([loadMonth(`${setupId}|${monthKey(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1)}`, gridFor(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1)), loadAttOverview()]);
+        Promise.all([
+          loadMonth(`${setupId}|${monthKey(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1)}`, gridFor(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1)),
+          loadAttOverview(),
+        ]).catch(() => {});
         const label = nextStatus === 'pending' ? 'Cleared mark' : `Marked ${STATUS[nextStatus]?.label || nextStatus}`;
         setToast({ text: `${label} · ${c.code || c.name}` });
       } catch (e) {
-        setToast({ text: errMsg(e, "Couldn't update attendance. Please try again."), bad: true });
-      } finally {
-        setBusyOccId(null);
+        if (isNetworkOfflineError(e)) {
+          setOffline(true);
+          queueMark();
+          const label = nextStatus === 'pending' ? 'Cleared mark' : `Marked ${STATUS[nextStatus]?.label || nextStatus}`;
+          setToast({ text: `Saved offline · ${label} · ${c.code || c.name}` });
+        } else if (markSeqRef.current[c.id] === mySeq) {
+          patchMonthOccStatus(date, c.id, prevStatus);
+          setToast({ text: errMsg(e, "Couldn't update attendance. Please try again."), bad: true });
+        }
       }
     },
-    [setupId, loadMonth, loadAttOverview]
+    [setupId, loadMonth, loadAttOverview, patchMonthOccStatus]
   );
 
   const handleClassMark = useCallback(
@@ -1349,7 +1538,13 @@ export default function Calendar() {
     await executeClassMark(p.c, p.date, p.status, p.kind === 'override');
   };
 
-  const shownEvents = useMemo(() => events.filter((e) => !hidden[EV[e.type] ? e.type : 'other']), [events, hidden]);
+  const shownEvents = useMemo(
+    () =>
+      (Array.isArray(events) ? events : []).filter(
+        (e) => e && !(hidden || {})[EV[e.type] ? e.type : 'other']
+      ),
+    [events, hidden]
+  );
   const allClassesOn = (d) => cur?.days?.[d] || [];
   const classesOn = (d) => (hidden.classes ? [] : allClassesOn(d));
   const eventsOn = (d) => shownEvents.filter((e) => e.start <= d && e.end >= d);
@@ -1659,8 +1854,19 @@ export default function Calendar() {
     <View style={styles.page}>
       <PageHeader
         title="Calendar"
-        subtitle={setup.name}
-        action={<PrimaryBtn icon={Plus} label="Add event" onPress={() => startAdd(selected)} />}
+        subtitle={setup?.name}
+        action={
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
+            <SyncStatusPill
+              syncing={monthSyncing || evSyncing}
+              offline={offline}
+              queuedCount={queuedCount}
+              flushing={flushing}
+              onRetry={refreshAfterChange}
+            />
+            <PrimaryBtn icon={Plus} label="Add event" onPress={() => startAdd(selected)} />
+          </View>
+        }
       />
 
       <SetupEndedPrompt

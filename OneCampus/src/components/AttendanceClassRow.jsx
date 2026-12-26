@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   Ban, CalendarOff, Check, ChevronRight, ClipboardList,
   GraduationCap, Lock, PartyPopper, ShieldCheck, Sparkles, Sun, X,
@@ -108,6 +108,21 @@ export const projectAttendance = (advice, c) => {
 export const MarkButtons = React.memo(function MarkButtons({ c, future = false, busy = false, onMark, colors, subjectName, preview }) {
   const { dark } = useThemeTokens();
   const [tapped, setTapped] = useState(null);
+  const pulseRef = useRef({});
+  const getPulse = (key) => {
+    if (!pulseRef.current[key]) pulseRef.current[key] = new Animated.Value(1);
+    return pulseRef.current[key];
+  };
+  const triggerPop = (key) => {
+    const val = getPulse(key);
+    val.setValue(0.94);
+    Animated.spring(val, {
+      toValue: 1,
+      speed: 28,
+      bounciness: 6,
+      useNativeDriver: true,
+    }).start();
+  };
 
   return (
     <View style={[styles.segment, { backgroundColor: colors.inset }]}>
@@ -122,51 +137,54 @@ export const MarkButtons = React.memo(function MarkButtons({ c, future = false, 
         const activeBg =
           s.key === 'present' ? colors.okBtn : s.key === 'absent' ? colors.badBtn : colors.ink;
         const activeFg = s.key === 'excused' ? colors.page : '#FFFFFF';
-        const idleBg = pressed => (pressed ? colors.hover : dark ? 'rgba(255,255,255,0.04)' : colors.surface);
+        const idleBg = (pressed) => (pressed ? colors.hover : dark ? 'rgba(255,255,255,0.04)' : colors.surface);
         const fg = active ? activeFg : s.key === 'excused' ? colors.muted : colors.body;
         const iconFg = active ? activeFg : s.key === 'excused' ? colors.muted : solid;
+        const scale = getPulse(s.key);
 
         return (
-          <Pressable
-            key={s.key}
-            disabled={disabled}
-            hitSlop={{ top: 6, bottom: 6 }}
-            onPress={() => {
-              setTapped(s.key);
-              onMark(c, s.key);
-            }}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active, disabled, busy: saving }}
-            accessibilityLabel={`Mark ${subjectName ? `${subjectName} ` : ''}${s.label}${pct ? `, attendance ${pct}` : ''}`}
-            accessibilityHint={active && !c.lock ? 'Tap again to clear' : undefined}
-            style={({ pressed }) => [
-              styles.segBtn,
-              active
-                ? { backgroundColor: activeBg, borderColor: activeBg }
-                : {
-                    backgroundColor: idleBg(pressed),
-                    borderColor: colors.line,
-                  },
-              pressed && { transform: [{ scale: 0.97 }] },
-              locked && { opacity: 0.45 },
-            ]}
-          >
-            <View style={styles.markLabelRow}>
-              {saving ? (
-                <ActivityIndicator size="small" color={fg} style={styles.spinner} />
-              ) : (
-                <Icon size={12} color={iconFg} strokeWidth={2.6} />
-              )}
-              <Text numberOfLines={1} style={[styles.markText, { color: fg }]}>
-                {s.key === 'excused' ? 'Exclude' : s.label}
-              </Text>
-            </View>
-            {pct ? (
-              <Text numberOfLines={1} style={[styles.markPct, { color: fg, opacity: active ? 0.9 : 0.8 }]}>
-                {pct}
-              </Text>
-            ) : null}
-          </Pressable>
+          <Animated.View key={s.key} style={{ flex: 1, transform: [{ scale }] }}>
+            <Pressable
+              disabled={disabled}
+              hitSlop={{ top: 6, bottom: 6 }}
+              onPress={() => {
+                setTapped(s.key);
+                triggerPop(s.key);
+                onMark(c, s.key);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active, disabled, busy: saving }}
+              accessibilityLabel={`Mark ${subjectName ? `${subjectName} ` : ''}${s.label}${pct ? `, attendance ${pct}` : ''}`}
+              accessibilityHint={active && !c.lock ? 'Tap again to clear' : undefined}
+              style={({ pressed }) => [
+                styles.segBtn,
+                active
+                  ? { backgroundColor: activeBg, borderColor: activeBg }
+                  : {
+                      backgroundColor: idleBg(pressed),
+                      borderColor: colors.line,
+                    },
+                pressed && { opacity: 0.9 },
+                locked && { opacity: 0.45 },
+              ]}
+            >
+              <View style={styles.markLabelRow}>
+                {saving ? (
+                  <ActivityIndicator size="small" color={fg} style={styles.spinner} />
+                ) : (
+                  <Icon size={12} color={iconFg} strokeWidth={2.6} />
+                )}
+                <Text numberOfLines={1} style={[styles.markText, { color: fg }]}>
+                  {s.key === 'excused' ? 'Exclude' : s.label}
+                </Text>
+              </View>
+              {pct ? (
+                <Text numberOfLines={1} style={[styles.markPct, { color: fg, opacity: active ? 0.9 : 0.8 }]}>
+                  {pct}
+                </Text>
+              ) : null}
+            </Pressable>
+          </Animated.View>
         );
       })}
     </View>

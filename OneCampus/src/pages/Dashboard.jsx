@@ -15,7 +15,17 @@ import {
   X,
 } from 'lucide-react-native';
 import { asList, attendanceApi, errMsg, getCachedSetupOverview, occurrencesApi } from '@/api/endpoints';
-import { getCached, scheduleIdle, setCached } from '@/lib/appCache';
+import { getCached, hydratePersistedValue, isSameSnapshot, scheduleIdle, setCached } from '@/lib/appCache';
+import {
+  enqueueOfflineMark,
+  flushOfflineQueue,
+  getNetworkOffline,
+  isNetworkOfflineError,
+  overlayQueuedMarksOnAttendance,
+  overlayQueuedMarksOnClasses,
+  useOfflineQueue,
+  useOnReconnect,
+} from '@/lib/offlineQueue';
 import { Link, useNavigate, useOutletContext, useSearchParams } from '@/lib/router';
 import { usePullToRefresh, useScroll } from '@/ScrollToTop';
 import { isVisibleClass, todayInZone } from '@/lib/dates';
@@ -37,6 +47,7 @@ import { SkeletonCards } from '@/components/Ux';
 import AttendanceClassRow, { AdviceLine, EVENT_KIND, KINDS, MarkButtons } from '@/components/AttendanceClassRow';
 import OfficialConnectPrompt from '@/components/OfficialConnectPrompt';
 import SetupEndedPrompt from '@/components/SetupEndedPrompt';
+import SyncStatusPill from '@/components/SyncStatusPill';
 import { FadeIn } from '@/components/AuthKit';
 import Ring from '@/components/Ring';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -219,48 +230,104 @@ const buildInfo = (occ) => {
 };
 
 const useDay = (setupId, date, enabled = true, setup = null) => {
-  const cacheKey = !date ? `setup:${setupId}:today` : null;
-  const freshTodayCache = () => {
+  const isTodaySlot = !date;
+  const cacheKey = isTodaySlot ? `setup:${setupId}:today` : date ? `setup:${setupId}:day:${date}` : null;
+  const filterDay = useCallback(
+    (v) => {
+      if (!v) return null;
+      if (isTodaySlot && setup?.timezone && v.date && v.date !== todayInZone(setup.timezone)) return null;
+      return {
+        ...v,
+        classes: (v.classes || []).filter((c) => isVisibleClass(c, setup, v.date)),
+      };
+    },
+    [isTodaySlot, setup]
+  );
+  const readCachedDay = () => {
     if (!cacheKey || !enabled) return null;
-    const v = getCached(cacheKey, 120000)?.value || null;
-    if (!v || (setup?.timezone && v.date && v.date !== todayInZone(setup.timezone))) return null;
-    return {
-      ...v,
-      classes: (v.classes || []).filter((c) => isVisibleClass(c, setup, v.date)),
-    };
+    const v = getCached(cacheKey)?.value || null;
+    return filterDay(v);
   };
-  const [day, setDay] = useState(freshTodayCache);
-  const [loading, setLoading] = useState(() => (cacheKey && enabled ? !freshTodayCache() : enabled));
+  const [day, setDay] = useState(readCachedDay);
+  const [loading, setLoading] = useState(() => (cacheKey && enabled ? !readCachedDay() : enabled));
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
+  const dayRef = useRef(day);
+  dayRef.current = day;
   const seq = useRef(0);
+
+  useEffect(() => {
+    if (!cacheKey || !enabled || dayRef.current) return undefined;
+    let alive = true;
+    hydratePersistedValue(cacheKey).then((val) => {
+      if (!alive || dayRef.current) return;
+      const usable = filterDay(val);
+      if (usable) {
+        setDay(usable);
+        setLoading(false);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [cacheKey, enabled, filterDay]);
 
   const load = useCallback(async () => {
     if (!enabled) return;
     const mine = ++seq.current;
+    setSyncing(true);
     try {
+      if (isTodaySlot) await flushOfflineQueue().catch(() => {});
       const d = await occurrencesApi.today(setupId, date || undefined);
       if (mine !== seq.current) return;
       const filtered = d
         ? { ...d, classes: (d.classes || []).filter((c) => isVisibleClass(c, setup, d.date)) }
         : d;
-      if (cacheKey && d) setCached(cacheKey, d);
-      setDay(filtered);
+      if (cacheKey && d) {
+        setCached(
+          cacheKey,
+          d,
+          isTodaySlot
+            ? { persist: true }
+            : { persist: true, maxPrefixKeys: 3, prefixGroup: `setup:${setupId}:day:` }
+        );
+      }
+      setDay((prev) => (isSameSnapshot(prev, filtered) ? prev : filtered));
+      setOffline(false);
       setError('');
     } catch (e) {
       if (mine === seq.current) {
-        setError(errMsg(e, "We couldn't load your classes. Check your connection and try again."));
+        const offlineHit = isNetworkOfflineError(e);
+        setOffline(offlineHit);
+        if (!dayRef.current || !offlineHit) {
+          setError(errMsg(e, "We couldn't load your classes. Check your connection and try again."));
+        }
       }
     } finally {
-      if (mine === seq.current) setLoading(false);
+      if (mine === seq.current) {
+        setLoading(false);
+        setSyncing(false);
+      }
     }
-  }, [setupId, date, enabled, cacheKey, setup]);
+  }, [setupId, date, enabled, cacheKey, isTodaySlot, setup]);
 
   useEffect(() => {
     if (!enabled) return;
-    setLoading((prev) => (cacheKey && freshTodayCache() ? false : prev || true));
+    const cached = readCachedDay();
+    if (cached) {
+      setDay((prev) => (isSameSnapshot(prev, cached) ? prev : cached));
+      setLoading(false);
+    } else {
+      setLoading((prev) => prev || true);
+    }
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, enabled, cacheKey]);
+
+  useOnReconnect(() => {
+    if (enabled) load();
+  });
 
   const patchStatus = useCallback((occId, status) => {
     setDay((prev) =>
@@ -273,7 +340,7 @@ const useDay = (setupId, date, enabled = true, setup = null) => {
     );
   }, []);
 
-  return { day, loading, error, reload: load, patchStatus };
+  return { day, loading, syncing, offline, error, reload: load, patchStatus };
 };
 
 const useStrip = (setupId, start, setup = null) => {
@@ -793,9 +860,8 @@ const Dashboard = () => {
   const setupId = setup?._id;
   const target = setup?.targetPercentage ?? 75;
 
-  const cachedOv = getCachedSetupOverview(setupId, false, 180000, { freshOnly: true });
-  const [overall, setOverall] = useState(() => (cachedOv ? overallOf(cachedOv) : null));
-  const [subjectRows, setSubjectRows] = useState(() => (cachedOv ? rowsOf(cachedOv).map(readRow) : []));
+  const cachedOv = getCachedSetupOverview(setupId, false);
+  const [rawOv, setRawOv] = useState(() => cachedOv || null);
   const [busyId, setBusyId] = useState(null);
   const [bulkBusy, setBulkBusy] = useState(null);
   const [backlogDays, setBacklogDays] = useState([]);
@@ -806,8 +872,55 @@ const Dashboard = () => {
   const [winStart, setWinStart] = useState(null);
   const [selected, setSelected] = useState(null);
   const [tomorrowOpen, setTomorrowOpen] = useState(false);
+  const queue = useOfflineQueue(setupId);
 
-  const today = useDay(setupId, null, true, setup);
+  useEffect(() => {
+    if (!setupId || rawOv) return undefined;
+    let alive = true;
+    hydratePersistedValue(`setup:${setupId}:overview:false`).then((val) => {
+      if (alive && val) setRawOv((prev) => prev || val);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [setupId, rawOv]);
+
+  const [overallOverride, setOverallOverride] = useState(null);
+  const [subjectRowsOverride, setSubjectRowsOverride] = useState(null);
+
+  const effectiveOv = useMemo(
+    () => overlayQueuedMarksOnAttendance(setupId, rawOv, queue.items),
+    [setupId, rawOv, queue.items]
+  );
+  const overall = overallOverride || (effectiveOv ? overallOf(effectiveOv) : null);
+  const subjectRows = useMemo(
+    () => subjectRowsOverride || (effectiveOv ? rowsOf(effectiveOv).map(readRow) : []),
+    [subjectRowsOverride, effectiveOv]
+  );
+  const setOverall = useCallback((fn) => {
+    setOverallOverride((prev) => {
+      const base = prev || (effectiveOv ? overallOf(effectiveOv) : null);
+      return typeof fn === 'function' ? fn(base) : fn;
+    });
+  }, [effectiveOv]);
+  const setSubjectRows = useCallback((fn) => {
+    setSubjectRowsOverride((prev) => {
+      const base = prev || (effectiveOv ? rowsOf(effectiveOv).map(readRow) : []);
+      return typeof fn === 'function' ? fn(base) : fn;
+    });
+  }, [effectiveOv]);
+
+  const rawToday = useDay(setupId, null, true, setup);
+  const today = useMemo(() => {
+    if (!rawToday.day || !queue.items.length) return rawToday;
+    return {
+      ...rawToday,
+      day: {
+        ...rawToday.day,
+        classes: overlayQueuedMarksOnClasses(setupId, rawToday.day.classes, queue.items),
+      },
+    };
+  }, [rawToday, setupId, queue.items]);
   const todayStr = today.day?.isToday && today.day.date ? ymd(today.day.date) : null;
   const tomorrowStr = todayStr ? shift(todayStr, 1) : null;
   const tomorrow = useDay(setupId, tomorrowStr, Boolean(tomorrowStr), setup);
@@ -840,9 +953,11 @@ const Dashboard = () => {
 
   const loadOverall = useCallback(async () => {
     try {
+      await flushOfflineQueue().catch(() => {});
       const ov = await attendanceApi.overview(setupId);
-      setOverall(overallOf(ov));
-      setSubjectRows(rowsOf(ov).map(readRow));
+      setRawOv((prev) => (isSameSnapshot(prev, ov) ? prev : ov));
+      setOverallOverride(null);
+      setSubjectRowsOverride(null);
     } catch {
       /* keep previous */
     }
@@ -851,10 +966,12 @@ const Dashboard = () => {
   const loadBacklog = useCallback(async ({ force = false } = {}) => {
     if (!todayStr) return;
     const bKey = `setup:${setupId}:backlog:${todayStr}`;
-    const cached = !force ? getCached(bKey, 60000)?.value : null;
+    const cached = !force ? getCached(bKey)?.value || (await hydratePersistedValue(bKey)) : null;
     if (cached) {
       setBacklogDays(cached);
-      return;
+      if (!force) {
+        // Still refresh live in background when online
+      }
     }
     try {
       const res = await occurrencesApi.range(setupId, {
@@ -874,8 +991,8 @@ const Dashboard = () => {
       const next = Object.keys(byDate)
         .sort((a, b) => b.localeCompare(a))
         .map((date) => ({ date, classes: byDate[date] }));
-      setCached(bKey, next);
-      setBacklogDays(next);
+      setCached(bKey, next, { persist: true });
+      setBacklogDays((prev) => (isSameSnapshot(prev, next) ? prev : next));
     } catch {
       /* keep previous */
     }
@@ -884,6 +1001,11 @@ const Dashboard = () => {
   useEffect(() => {
     loadOverall();
   }, [loadOverall]);
+
+  useOnReconnect(() => {
+    loadOverall();
+    loadBacklog({ force: true });
+  });
 
   useEffect(() => {
     const syncMidnight = () => {
@@ -999,7 +1121,7 @@ const Dashboard = () => {
         return match ? shiftCounts(r, dAtt, dHeld, dLeft) : r;
       })
     );
-  }, []);
+  }, [setOverall, setSubjectRows]);
 
   const refreshAfterMark = useCallback(
     async ({ occDate = '', includeOverride = false } = {}) => {
@@ -1014,6 +1136,8 @@ const Dashboard = () => {
     [loadOverall, loadBacklog, today, tomorrow, detail, strip, todayStr, tomorrowStr, selected]
   );
 
+  const markSeqRef = useRef({});
+
   const applyMark = async (c, status, override = false) => {
     const occId = occIdOf(c);
     if (!occId) return;
@@ -1022,8 +1146,9 @@ const Dashboard = () => {
     const { dAtt, dHeld, dLeft: rawDLeft } = statusDelta(prevStatus, nextStatus, c.attendanceUnits || 1);
     const occDate = ymd(c.date);
     const dLeft = !todayStr || !occDate || occDate >= todayStr ? rawDLeft : 0;
+    const mySeq = (markSeqRef.current[occId] || 0) + 1;
+    markSeqRef.current[occId] = mySeq;
 
-    setBusyId(occId);
     setMarkError('');
     today.patchStatus(occId, nextStatus);
     tomorrow.patchStatus(occId, nextStatus);
@@ -1031,34 +1156,106 @@ const Dashboard = () => {
     patchCounts(c, dAtt, dHeld, dLeft);
     setInspect((cur) => (cur && occIdOf(cur.c) === occId ? { ...cur, c: { ...cur.c, status: nextStatus } } : cur));
 
+    const queueMark = () =>
+      enqueueOfflineMark({
+        setupId,
+        occurrenceId: occId,
+        status: nextStatus,
+        override,
+        date: occDate || todayStr || '',
+        subjectId: classKey(c),
+        ruleId: c.recurringRuleId || c.ruleId || '',
+        startTime: c.plannedStartTime || c.startTime || '',
+        className: c.subject?.name || c.name || '',
+        attendanceUnits: c.attendanceUnits || 1,
+        prevStatus,
+      });
+
+    const isLocalOcc = String(occId).startsWith('pred:') || String(occId).startsWith('temp:');
+    if (getNetworkOffline() || isLocalOcc) {
+      queueMark();
+      if (!getNetworkOffline()) flushOfflineQueue().catch(() => {});
+      return;
+    }
+
     try {
       if (nextStatus === 'pending') await occurrencesApi.clear(setupId, occId);
       else await occurrencesApi.mark(setupId, occId, nextStatus, override);
-      await refreshAfterMark({ occDate, includeOverride: override });
+      if (markSeqRef.current[occId] === mySeq) {
+        refreshAfterMark({ occDate, includeOverride: override }).catch(() => {});
+      }
     } catch (e) {
-      today.patchStatus(occId, prevStatus);
-      tomorrow.patchStatus(occId, prevStatus);
-      detail.patchStatus(occId, prevStatus);
-      patchCounts(c, -dAtt, -dHeld, -dLeft);
-      setInspect((cur) => (cur && occIdOf(cur.c) === occId ? { ...cur, c: { ...cur.c, status: prevStatus } } : cur));
-      setMarkError(errMsg(e, "We couldn't save your attendance. Please try again."));
-    } finally {
-      setBusyId(null);
+      if (isNetworkOfflineError(e)) {
+        queueMark();
+        return;
+      }
+      if (markSeqRef.current[occId] === mySeq) {
+        today.patchStatus(occId, prevStatus);
+        tomorrow.patchStatus(occId, prevStatus);
+        detail.patchStatus(occId, prevStatus);
+        patchCounts(c, -dAtt, -dHeld, -dLeft);
+        setInspect((cur) => (cur && occIdOf(cur.c) === occId ? { ...cur, c: { ...cur.c, status: prevStatus } } : cur));
+        setMarkError(errMsg(e, "We couldn't save your attendance. Please try again."));
+      }
     }
   };
 
   const markAllTodayPending = async (status) => {
-    const pendingIds = (today.day?.classes || [])
-      .filter((c) => !c.lock && (!c.status || c.status === 'pending'))
-      .map(occIdOf)
-      .filter(Boolean);
+    const pendingClasses = (today.day?.classes || []).filter((c) => !c.lock && (!c.status || c.status === 'pending'));
+    const pendingIds = pendingClasses.map(occIdOf).filter(Boolean);
     if (!pendingIds.length || bulkBusy) return;
     setBulkBusy(status);
     setMarkError('');
+
+    const applied = [];
+    for (const item of pendingClasses) {
+      const id = occIdOf(item);
+      if (!id) continue;
+      const { dAtt, dHeld, dLeft: rawDLeft } = statusDelta(item.status || 'pending', status, item.attendanceUnits || 1);
+      const itemDate = ymd(item.date);
+      const dLeft = !todayStr || !itemDate || itemDate >= todayStr ? rawDLeft : 0;
+      today.patchStatus(id, status);
+      patchCounts(item, dAtt, dHeld, dLeft);
+      applied.push({ item, id, dAtt, dHeld, dLeft, prevStatus: item.status || 'pending', itemDate });
+    }
+
+    const queueBulkOffline = () => {
+      for (const a of applied) {
+        enqueueOfflineMark({
+          setupId,
+          occurrenceId: a.id,
+          status,
+          date: a.itemDate || todayStr || '',
+          subjectId: classKey(a.item),
+          ruleId: a.item.recurringRuleId || a.item.ruleId || '',
+          startTime: a.item.plannedStartTime || a.item.startTime || '',
+          className: a.item.subject?.name || a.item.name || '',
+          attendanceUnits: a.item.attendanceUnits || 1,
+          prevStatus: a.prevStatus,
+        });
+      }
+    };
+
+    const hasLocalOnly = pendingIds.some((id) => String(id).startsWith('pred:') || String(id).startsWith('temp:'));
+    if (getNetworkOffline() || hasLocalOnly) {
+      queueBulkOffline();
+      setBulkBusy(null);
+      if (!getNetworkOffline()) flushOfflineQueue().catch(() => {});
+      return;
+    }
+
     try {
       await occurrencesApi.bulkMark(setupId, { occurrenceIds: pendingIds, status });
-      await refreshAfterMark({ occDate: todayStr || '' });
+      refreshAfterMark({ occDate: todayStr || '' }).catch(() => {});
     } catch (e) {
+      if (isNetworkOfflineError(e)) {
+        queueBulkOffline();
+        return;
+      }
+      for (const a of applied) {
+        today.patchStatus(a.id, a.prevStatus);
+        patchCounts(a.item, -a.dAtt, -a.dHeld, -a.dLeft);
+      }
       setMarkError(errMsg(e, "We couldn't update today's classes. Please try again."));
     } finally {
       setBulkBusy(null);
@@ -1134,15 +1331,24 @@ const Dashboard = () => {
         title="Dashboard"
         subtitle={[setup.name, [setup.branch, setup.section].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}
         action={
-          <Pressable
-            onPress={() => setHelpOpen(true)}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel="How attendance marking works"
-            style={({ pressed }) => [styles.iconBtn, surface(colors, dark, pressed)]}
-          >
-            <HelpCircle size={16} color={colors.body} />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <SyncStatusPill
+              syncing={today.syncing}
+              offline={today.offline}
+              queuedCount={queue.count}
+              flushing={queue.flushing}
+              onRetry={today.reload}
+            />
+            <Pressable
+              onPress={() => setHelpOpen(true)}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="How attendance marking works"
+              style={({ pressed }) => [styles.iconBtn, surface(colors, dark, pressed)]}
+            >
+              <HelpCircle size={16} color={colors.body} />
+            </Pressable>
+          </View>
         }
       />
 
@@ -1581,6 +1787,7 @@ const styles = StyleSheet.create({
   },
   flex1: { flex: 1, minWidth: 0 },
   noShrink: { flexShrink: 0 },
+  headerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 6 },
   edge: { position: 'absolute', left: 0, top: 12, bottom: 12, width: 3.5, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
   stack: { gap: 14 },
   panel: { borderRadius: 22, overflow: 'hidden' },

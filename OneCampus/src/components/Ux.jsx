@@ -7,34 +7,36 @@ import { useThemeTokens } from '@/styles/darkTheme';
 
 const HAIR = StyleSheet.hairlineWidth;
 
-// Short ease-out entrance (240 ms). Skipped when the OS asks for reduced motion.
+let cachedReduceMotion = false;
+if (!process.env.JEST_WORKER_ID && AccessibilityInfo?.isReduceMotionEnabled) {
+  AccessibilityInfo.isReduceMotionEnabled()
+    .then((v) => {
+      cachedReduceMotion = Boolean(v);
+    })
+    .catch(() => {});
+  AccessibilityInfo.addEventListener?.('reduceMotionChanged', (v) => {
+    cachedReduceMotion = Boolean(v);
+  });
+}
+
+// Short ease-out entrance (190 ms). Skipped when the OS asks for reduced motion.
 export const FadeIn = ({ delay = 0, style, children }) => {
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(6)).current;
+  const opacity = useRef(new Animated.Value(cachedReduceMotion ? 1 : 0)).current;
+  const translateY = useRef(new Animated.Value(cachedReduceMotion ? 0 : 4)).current;
 
   useEffect(() => {
-    let anim;
-    let alive = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .catch(() => false)
-      .then((reduce) => {
-        if (!alive) return;
-        if (reduce) {
-          opacity.setValue(1);
-          translateY.setValue(0);
-          return;
-        }
-        const cfg = { duration: 240, delay, easing: Easing.out(Easing.cubic), useNativeDriver: true };
-        anim = Animated.parallel([
-          Animated.timing(opacity, { toValue: 1, ...cfg }),
-          Animated.timing(translateY, { toValue: 0, ...cfg }),
-        ]);
-        anim.start();
-      });
-    return () => {
-      alive = false;
-      anim?.stop();
-    };
+    if (cachedReduceMotion) {
+      opacity.setValue(1);
+      translateY.setValue(0);
+      return undefined;
+    }
+    const cfg = { duration: 190, delay, easing: Easing.out(Easing.cubic), useNativeDriver: true };
+    const anim = Animated.parallel([
+      Animated.timing(opacity, { toValue: 1, ...cfg }),
+      Animated.timing(translateY, { toValue: 0, ...cfg }),
+    ]);
+    anim.start();
+    return () => anim.stop();
   }, [delay, opacity, translateY]);
 
   return <Animated.View style={[{ opacity, transform: [{ translateY }] }, style]}>{children}</Animated.View>;

@@ -158,7 +158,7 @@ const BulkSubjects = ({ open, onClose, existing = [], createOne, onDone, withCre
               {rows.length} to add
               {skipped > 0 ? <Text style={{ color: colors.badFg }}> ({skipped} need a fix)</Text> : null}
             </Text>
-            <ScrollView style={{ maxHeight: 280 }} nestedScrollEnabled contentContainerStyle={{ gap: 6 }}>
+            <ScrollView style={{ maxHeight: 280 }} nestedScrollEnabled keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6 }}>
               {rows.map((r, i) => {
                 const msg = issues[r.id] || r.serverError;
                 return (

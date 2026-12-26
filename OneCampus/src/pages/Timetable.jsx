@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, Easing, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import {
   CalendarDays,
   CalendarPlus,
@@ -15,13 +15,27 @@ import {
   Settings2,
   User,
 } from 'lucide-react-native';
-import { occurrencesApi, errMsg } from '@/api/endpoints';
+import { occurrencesApi, rulesApi, subjectsApi, errMsg } from '@/api/endpoints';
+import { getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
+import {
+  enqueueOfflineMark,
+  flushOfflineQueue,
+  getNetworkOffline,
+  isNetworkOfflineError,
+  overlayQueuedMarksOnDays,
+  useNetworkOffline,
+  useOfflineQueue,
+  useOnReconnect,
+} from '@/lib/offlineQueue';
+import { MarkButtons } from '@/components/AttendanceClassRow';
+import OfflineEmptyCard from '@/components/OfflineEmptyCard';
 import { useOutletContext, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { addDays, dayLabel, isVisibleClass, nowMinutesInZone, todayInZone } from '@/lib/dates';
 import { dayNum } from '@/lib/dateui';
 import { Alert, Modal, PageHeader, PageSpinner } from '@/components/Ui';
 import { FadeIn, Skeleton } from '@/components/Ux';
+import SyncStatusPill from '@/components/SyncStatusPill';
 import OfficialConnectPrompt from '@/components/OfficialConnectPrompt';
 import SetupEndedPrompt from '@/components/SetupEndedPrompt';
 import RulesPanel from './timetable/RulesPanel';
@@ -122,6 +136,83 @@ const fmtMins = (m) => {
 };
 const duration = (a, b) => fmtMins(toMin(b) - toMin(a));
 const sortClasses = (list = []) => [...list].sort((a, b) => toMin(a.plannedStartTime) - toMin(b.plannedStartTime));
+
+export const buildWeeklyFromRules = (rules = [], subjects = [], setup = null) => {
+  const activeRules = (rules || []).filter((r) => r && r.isActive !== false);
+  if (!activeRules.length) return [];
+
+  const todayIso = todayInZone(setup?.timezone);
+  const setupStart = setup?.startDate ? String(setup.startDate).slice(0, 10) : '';
+  const ruleStarts = activeRules
+    .map((r) => (r.effectiveStartDate ? String(r.effectiveStartDate).slice(0, 10) : ''))
+    .filter(Boolean)
+    .sort();
+  const candidates = [setupStart, ruleStarts[0]].filter((d) => d && d > todayIso).sort();
+  const anchorIso = candidates[0] || setupStart || todayIso;
+  const mondayIso = addDays(anchorIso, -((weekdayIndex(anchorIso) + 6) % 7));
+
+  const subjMap = new Map();
+  for (const s of subjects || []) {
+    const sid = s?._id || s?.id;
+    if (sid) subjMap.set(String(sid), s);
+  }
+
+  return [1, 2, 3, 4, 5, 6, 0]
+    .map((wd) => {
+      const dayIso = addDays(mondayIso, (wd + 6) % 7);
+      const classes = sortClasses(
+        activeRules
+          .filter((r) => Number(r.weekday ?? r.dayOfWeek) === wd)
+          .map((r) => {
+            const rawSubj =
+              (r.subject && typeof r.subject === 'object' ? r.subject : null) ||
+              (r.subjectId && typeof r.subjectId === 'object' ? r.subjectId : null);
+            const sid =
+              rawSubj?._id ||
+              rawSubj?.id ||
+              (typeof r.subjectId === 'string' ? r.subjectId : typeof r.subject === 'string' ? r.subject : '');
+            const subj = subjMap.get(String(sid)) || rawSubj || {};
+            const subjObj = {
+              _id: subj._id || subj.id || sid,
+              id: subj.id || subj._id || sid,
+              name: subj.name || r.subjectName || r.name || 'Class',
+              code: subj.code || r.subjectCode || '',
+              color: subj.color || r.color || '',
+            };
+            const start = r.startTime || r.plannedStartTime || '09:00';
+            const end = r.endTime || r.plannedEndTime || '10:00';
+            const rid = r._id || r.id || `${wd}-${start}-${sid}`;
+            const effStart = r.effectiveStartDate ? String(r.effectiveStartDate).slice(0, 10) : '';
+            const jumpDate =
+              effStart && effStart > dayIso
+                ? addDays(effStart, (wd - weekdayIndex(effStart) + 7) % 7)
+                : dayIso;
+            return {
+              id: `rule:${rid}`,
+              _id: `rule:${rid}`,
+              recurringRuleId: rid,
+              ruleId: rid,
+              date: dayIso,
+              jumpDate,
+              subject: subjObj,
+              subjectId: subjObj,
+              plannedStartTime: start,
+              plannedEndTime: end,
+              startTime: start,
+              endTime: end,
+              room: r.room || null,
+              professor: r.professor || null,
+              classType: r.classType || 'lecture',
+              group: r.group || null,
+              attendanceUnits: r.attendanceUnits || 1,
+              status: 'pending',
+            };
+          })
+      );
+      return { date: dayIso, isToday: dayIso === todayIso, classes };
+    })
+    .filter((d) => d.classes.length > 0);
+};
 /* A subject's own colour, or a stable palette colour when it has none (or only the default indigo) */
 const colorOf = (c) => {
   const own = c.subject?.color;
@@ -656,12 +747,13 @@ const WeeklyGrid = ({ days, now, onPick }) => {
                     .filter((c) => c.plannedStartTime === slot)
                     .map((c) => {
                       const live = d.isToday && !isCancelled(c) && toMin(c.plannedStartTime) <= now && now < toMin(c.plannedEndTime);
+                      const typeLabel = c.classType === 'lab' ? 'Lab' : c.classType === 'tutorial' ? 'Tut' : !c.room ? 'Lecture' : '';
                       return (
                         <Pressable
                           key={c.id}
                           onPress={() => onPick(c, d)}
                           accessibilityRole="button"
-                          accessibilityLabel={`${subjectKey(c)}, ${weekdayShort(d.date)} ${c.plannedStartTime} to ${c.plannedEndTime}`}
+                          accessibilityLabel={`${subjectKey(c)}${c.room ? `, room ${c.room}` : ''}, ${weekdayShort(d.date)} ${c.plannedStartTime} to ${c.plannedEndTime}`}
                           style={({ pressed }) => [
                             styles.gridCell,
                             vivid(colorOf(c), dark, pressed),
@@ -671,10 +763,23 @@ const WeeklyGrid = ({ days, now, onPick }) => {
                           ]}
                         >
                           <Text numberOfLines={1} style={[styles.gridName, { color: colors.ink }]}>{shortName(c)}</Text>
-                          {c.room ? <Text numberOfLines={1} style={[styles.gridMeta, { color: colors.body }]}>{c.room}</Text> : null}
-                          <Text numberOfLines={1} style={[styles.gridMeta, { color: colors.muted }]}>
-                            {duration(c.plannedStartTime, c.plannedEndTime)}
-                          </Text>
+                          {c.room ? (
+                            <View
+                              style={[
+                                styles.gridRoomPill,
+                                { backgroundColor: dark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.06)' },
+                              ]}
+                            >
+                              <Text numberOfLines={1} style={[styles.gridRoomText, { color: colors.ink }]}>
+                                {c.room}
+                              </Text>
+                            </View>
+                          ) : null}
+                          {typeLabel ? (
+                            <Text numberOfLines={1} style={[styles.gridMeta, { color: colors.muted }]}>
+                              {typeLabel}
+                            </Text>
+                          ) : null}
                         </Pressable>
                       );
                     })}
@@ -705,7 +810,7 @@ const WeeklyGrid = ({ days, now, onPick }) => {
 };
 
 /* ═════════ Class details sheet ═════════ */
-const ClassSheet = ({ pick, onClose, onOpenDay, onManage }) => {
+const ClassSheet = ({ pick, onClose, onOpenDay, onManage, onMark, busy }) => {
   const { colors, dark } = useThemeTokens();
   if (!pick) return null;
   const { c, day, weekly } = pick;
@@ -721,6 +826,11 @@ const ClassSheet = ({ pick, onClose, onOpenDay, onManage }) => {
     ['Units', c.attendanceUnits > 1 ? String(c.attendanceUnits) : null],
     ['Note', LOCKS[c.lock]],
   ].filter(([, v]) => v);
+  const lockedHard =
+    c.lock === 'official_cancellation' ||
+    c.lock === 'outside_range' ||
+    c.status === 'not_counted' ||
+    c.lock === 'not_counted';
 
   return (
     <Modal open onClose={onClose} title={subjectKey(c)}>
@@ -735,6 +845,13 @@ const ClassSheet = ({ pick, onClose, onOpenDay, onManage }) => {
           </View>
           {!weekly ? <Pill label={st.label} color={stTone.solid} textColor={stTone.tx} dot /> : null}
         </View>
+        {!weekly && !lockedHard && onMark ? (
+          <MarkButtons
+            c={{ ...c, id: c._id || c.id }}
+            busy={busy}
+            onMark={(_, nextStatus) => onMark(c, day, nextStatus)}
+          />
+        ) : null}
         <View style={[styles.factBox, surface(colors, dark)]}>
           {facts.map(([k, v], i) => {
             const Icon = icons[k];
@@ -747,7 +864,7 @@ const ClassSheet = ({ pick, onClose, onOpenDay, onManage }) => {
             );
           })}
         </View>
-        <ActionRow icon={ListTodo} label="Open this day" sub={`All classes on ${dayLabel(day.date)}`} onPress={() => onOpenDay(day.date)} />
+        <ActionRow icon={ListTodo} label="Open this day" sub={`All classes on ${dayLabel(c.jumpDate || day.date)}`} onPress={() => onOpenDay(c.jumpDate || day.date)} />
         <ActionRow icon={Settings2} label="Edit or remove" sub="Opens your class list" onPress={onManage} />
       </View>
     </Modal>
@@ -766,14 +883,35 @@ const Timetable = () => {
   const setView = (key) => setParams({ view: key }, { replace: true });
 
   const [date, setDate] = useState(null);
-  const [week, setWeek] = useState(null);
+  const dateRef = useRef(date);
+  dateRef.current = date;
+  const currentWeekKey = `setup:${setup?._id}:timetable:current`;
+  const baseWeekKey = `setup:${setup?._id}:timetable:base`;
+  const initWeek = (() => {
+    const c = (setup?._id ? getCached(currentWeekKey)?.value : null) || null;
+    return c?.date === todayInZone(setup?.timezone) && c?.week ? c.week : null;
+  })();
+  const initBase = (setup?._id ? getCached(baseWeekKey)?.value : null) || null;
+  const [rawWeek, setWeek] = useState(initWeek);
+  const queue = useOfflineQueue(setup?._id);
+  const week = useMemo(() => {
+    if (!rawWeek?.days || !setup?._id || !queue.items.length) return rawWeek;
+    return { ...rawWeek, days: overlayQueuedMarksOnDays(setup._id, rawWeek.days, queue.items) };
+  }, [rawWeek, setup?._id, queue.items]);
   const weekRef = useRef(week);
   weekRef.current = week;
   const [selected, setSelected] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initWeek);
   const [busy, setBusy] = useState(false);
+  const [markBusy, setMarkBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const netOffline = useNetworkOffline();
+  const [offline, setOffline] = useState(false);
+  const isOffline = offline || netOffline;
   const [error, setError] = useState('');
-  const [base, setBase] = useState(null); // current week, drives the weekly grid
+  const [base, setBase] = useState(initBase); // current week, drives the weekly grid
+  const baseRef = useRef(base);
+  baseRef.current = base;
   const [baseError, setBaseError] = useState('');
   const [version, setVersion] = useState(0); // bumps after classes change
   const [manage, setManage] = useState(false);
@@ -782,45 +920,41 @@ const Timetable = () => {
   const wantToday = useRef(false);
   const requestId = useRef(0); // drops slow, out-of-date responses
 
-  const load = useCallback(async () => {
-    if (!setup?._id) return;
-    const id = ++requestId.current;
-    setError('');
-    setBusy(true);
-    try {
-      const data = await occurrencesApi.week(setup._id, date);
-      if (id === requestId.current) {
-        const filtered = data
-          ? {
-              ...data,
-              days: (data.days || []).map((d) => ({
-                ...d,
-                classes: (d.classes || []).filter((c) => isVisibleClass(c, setup, d.date)),
-              })),
-            }
-          : data;
-        setWeek(filtered);
-      }
-    } catch (e) {
-      if (id === requestId.current) setError(errMsg(e, 'Could not load the week'));
-    } finally {
-      if (id === requestId.current) {
-        setLoading(false);
-        setBusy(false);
-      }
-    }
-  }, [setup, date]);
-
   useEffect(() => {
-    if (view !== 'rules') load();
-  }, [load, view, version]);
+    if (!setup?._id) return undefined;
+    let cancelled = false;
+    const today = todayInZone(setup?.timezone);
+    const memCurrent = getCached(currentWeekKey)?.value;
+    if (memCurrent?.date === today && memCurrent?.week) {
+      setWeek((prev) => (isSameSnapshot(prev, memCurrent.week) ? prev : memCurrent.week));
+      setLoading(false);
+    } else {
+      hydratePersistedValue(currentWeekKey).then((persisted) => {
+        if (cancelled || dateRef.current) return;
+        if (persisted?.date === todayInZone(setup?.timezone) && persisted?.week) {
+          setWeek((prev) => (prev || isSameSnapshot(prev, persisted.week) ? prev : persisted.week));
+          setLoading(false);
+        }
+      });
+    }
+    const memBase = getCached(baseWeekKey)?.value;
+    if (memBase) {
+      setBase((prev) => (isSameSnapshot(prev, memBase) ? prev : memBase));
+    } else {
+      hydratePersistedValue(baseWeekKey).then((persisted) => {
+        if (!cancelled && persisted) {
+          setBase((prev) => (prev || isSameSnapshot(prev, persisted) ? prev : persisted));
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [setup?._id, setup?.timezone, currentWeekKey, baseWeekKey]);
 
-  const loadBase = useCallback(async () => {
-    if (!setup?._id) return;
-    setBaseError('');
-    try {
-      const data = await occurrencesApi.week(setup._id, null);
-      const filtered = data
+  const filterWeek = useCallback(
+    (data) =>
+      data
         ? {
             ...data,
             days: (data.days || []).map((d) => ({
@@ -828,12 +962,212 @@ const Timetable = () => {
               classes: (d.classes || []).filter((c) => isVisibleClass(c, setup, d.date)),
             })),
           }
-        : data;
-      setBase(filtered);
-    } catch (e) {
-      setBaseError(errMsg(e, 'Could not load your weekly schedule'));
+        : data,
+    [setup]
+  );
+
+  const load = useCallback(async () => {
+    if (!setup?._id) return;
+    const id = ++requestId.current;
+    const isCurrent = !date;
+    const key = isCurrent ? currentWeekKey : `setup:${setup._id}:timetable:${date}`;
+    const today = todayInZone(setup?.timezone);
+    const rawMem = getCached(key)?.value;
+    const cachedWeek = isCurrent ? (rawMem?.date === today ? rawMem.week : null) : rawMem;
+    if (cachedWeek) {
+      setWeek((prev) => (isSameSnapshot(prev, cachedWeek) ? prev : cachedWeek));
+      setLoading(false);
     }
-  }, [setup]);
+    setError('');
+    setBusy(true);
+    setSyncing(true);
+    try {
+      const data = await occurrencesApi.week(setup._id, date);
+      if (id === requestId.current) {
+        const isOff = Boolean(data?.offline);
+        const filtered = filterWeek(data);
+        setWeek((prev) => (isSameSnapshot(prev, filtered) ? prev : filtered));
+        setOffline(isOff);
+        if (!isOff && isCurrent) {
+          setCached(key, { week: filtered, date: todayInZone(setup?.timezone) }, { persist: true });
+        } else if (!isOff) {
+          setCached(key, filtered);
+        }
+      }
+    } catch (e) {
+      if (id === requestId.current) {
+        const netOff = isNetworkOfflineError(e);
+        if (netOff) setOffline(true);
+        let fallback = cachedWeek;
+        if (!fallback && isCurrent) {
+          const persisted = await hydratePersistedValue(key);
+          if (id === requestId.current && persisted?.date === todayInZone(setup?.timezone) && persisted?.week) {
+            fallback = persisted.week;
+            setWeek((prev) => (isSameSnapshot(prev, fallback) ? prev : fallback));
+          }
+        }
+        if (!fallback) setError(errMsg(e, 'Could not load the week'));
+      }
+    } finally {
+      if (id === requestId.current) {
+        setLoading(false);
+        setBusy(false);
+        setSyncing(false);
+      }
+    }
+  }, [setup?._id, setup?.timezone, date, currentWeekKey, filterWeek]);
+
+  useEffect(() => {
+    if (view !== 'rules') load();
+  }, [load, view, version]);
+
+  const loadBase = useCallback(async () => {
+    if (!setup?._id) return;
+    const cached = getCached(baseWeekKey)?.value;
+    if (cached) {
+      setBase((prev) => (isSameSnapshot(prev, cached) ? prev : cached));
+    }
+    setBaseError('');
+    setSyncing(true);
+    try {
+      const [wkRes, rulesRes, subjRes] = await Promise.allSettled([
+        occurrencesApi.week(setup._id, null),
+        rulesApi.list(setup._id),
+        subjectsApi.list(setup._id, { limit: 100, sort: 'name' }),
+      ]);
+      const wkData = wkRes.status === 'fulfilled' ? wkRes.value : null;
+      const rulesList = rulesRes.status === 'fulfilled' && Array.isArray(rulesRes.value) && !rulesRes.value._offlineUncached
+        ? rulesRes.value
+        : null;
+      const subjList = subjRes.status === 'fulfilled' && Array.isArray(subjRes.value?.subjects) && !subjRes.value?.uncached
+        ? subjRes.value.subjects
+        : null;
+
+      const allFailed = !wkData && !rulesList;
+      if (allFailed) {
+        const firstErr =
+          (wkRes.status === 'rejected' && wkRes.reason) ||
+          (rulesRes.status === 'rejected' && rulesRes.reason) ||
+          new Error('Could not load your weekly schedule');
+        throw firstErr;
+      }
+
+      const isOff = Boolean(wkData?.offline || (wkRes.status === 'rejected' && isNetworkOfflineError(wkRes.reason)));
+      const filtered = wkData ? filterWeek(wkData) : {};
+      const nextBase = {
+        ...filtered,
+        ...(rulesList ? { rules: rulesList } : cached?.rules ? { rules: cached.rules } : {}),
+        ...(subjList ? { subjects: subjList } : cached?.subjects ? { subjects: cached.subjects } : {}),
+      };
+      setBase((prev) => (isSameSnapshot(prev, nextBase) ? prev : nextBase));
+      setOffline(isOff);
+      if (!isOff) setCached(baseWeekKey, nextBase, { persist: true });
+    } catch (e) {
+      const netOff = isNetworkOfflineError(e);
+      if (netOff) setOffline(true);
+      let fallback = cached || baseRef.current;
+      if (!fallback) {
+        const persisted = await hydratePersistedValue(baseWeekKey);
+        if (persisted) {
+          fallback = persisted;
+          setBase((prev) => (isSameSnapshot(prev, fallback) ? prev : fallback));
+        }
+      }
+      if (!fallback) setBaseError(errMsg(e, 'Could not load your weekly schedule'));
+    } finally {
+      setSyncing(false);
+    }
+  }, [setup?._id, baseWeekKey, filterWeek]);
+
+  useEffect(() => {
+    if (queue.lastFlushedAt) {
+      load();
+      if (view === 'rules') loadBase();
+    }
+  }, [queue.lastFlushedAt, load, loadBase, view]);
+
+  const markSeqRef = useRef({});
+
+  const patchWeekStatus = useCallback((cid, dateIso, status) => {
+    setWeek((prev) =>
+      prev?.days
+        ? {
+            ...prev,
+            days: prev.days.map((d) =>
+              !dateIso || d.date === dateIso
+                ? {
+                    ...d,
+                    classes: (d.classes || []).map((item) =>
+                      (item._id || item.id) === cid ? { ...item, status } : item
+                    ),
+                  }
+                : d
+            ),
+          }
+        : prev
+    );
+  }, []);
+
+  const handleMark = useCallback(
+    async (c, dayObj, status) => {
+      if (!setup?._id || !c) return;
+      const cid = c._id || c.id;
+      if (!cid) return;
+      const prevStatus = c.status || 'pending';
+      const nextStatus = !c.lock && prevStatus === status ? 'pending' : status;
+      const override = c.lock === 'cancelled_by_cause';
+      const dateIso = dayObj?.date || c.date || '';
+      const mySeq = (markSeqRef.current[cid] || 0) + 1;
+      markSeqRef.current[cid] = mySeq;
+
+      setSheet((prev) => (prev ? { ...prev, c: { ...prev.c, status: nextStatus } } : null));
+      patchWeekStatus(cid, dateIso, nextStatus);
+
+      const queueMark = () => {
+        const sid = typeof c.subjectId === 'object' ? c.subjectId._id || c.subjectId.id : c.subjectId;
+        enqueueOfflineMark({
+          setupId: setup._id,
+          occurrenceId: cid,
+          status: nextStatus,
+          override,
+          date: dateIso,
+          subjectId: sid ? String(sid) : '',
+          ruleId: c.recurringRuleId || c.ruleId || '',
+          startTime: c.plannedStartTime || c.startTime || '',
+          className: subjectKey(c),
+          attendanceUnits: c.attendanceUnits || 1,
+          prevStatus,
+        });
+      };
+
+      const isLocalOcc = String(cid).startsWith('pred:') || String(cid).startsWith('temp:');
+      if (getNetworkOffline() || isLocalOcc) {
+        queueMark();
+        setSheet((prev) => (prev ? { ...prev, c: { ...prev.c, status: nextStatus, queuedOffline: true } } : null));
+        if (!getNetworkOffline()) flushOfflineQueue().catch(() => {});
+        return;
+      }
+
+      try {
+        if (nextStatus === 'pending') await occurrencesApi.clear(setup._id, cid);
+        else await occurrencesApi.mark(setup._id, cid, nextStatus, override);
+        if (markSeqRef.current[cid] !== mySeq) return;
+        setOffline(false);
+        load().catch(() => {});
+      } catch (e) {
+        if (isNetworkOfflineError(e)) {
+          setOffline(true);
+          queueMark();
+          setSheet((prev) => (prev ? { ...prev, c: { ...prev.c, status: nextStatus, queuedOffline: true } } : null));
+        } else if (markSeqRef.current[cid] === mySeq) {
+          setSheet((prev) => (prev ? { ...prev, c: { ...prev.c, status: prevStatus } } : null));
+          patchWeekStatus(cid, dateIso, prevStatus);
+          setError(errMsg(e, 'Could not save your attendance mark'));
+        }
+      }
+    },
+    [setup?._id, load, patchWeekStatus]
+  );
 
   useEffect(() => {
     const checkDay = () => {
@@ -859,15 +1193,19 @@ const Timetable = () => {
   }, [loadBase, view, version]);
 
   usePullToRefresh(() => (view === 'rules' ? loadBase() : load()));
+  useOnReconnect(() => {
+    if (view === 'rules') loadBase();
+    else load();
+  });
 
-  // Recurring classes only: one-off classes are not part of the weekly pattern.
-  const weekly = useMemo(
-    () =>
-      (base?.days || [])
-        .map((d) => ({ ...d, classes: sortClasses((d.classes || []).filter((c) => !c.oneOff)) }))
-        .filter((d) => d.classes.length),
-    [base]
-  );
+  // Recurring classes only: fall back to weekly rules when current week has none (e.g. future semester start or break).
+  const weekly = useMemo(() => {
+    const fromWeek = (base?.days || [])
+      .map((d) => ({ ...d, classes: sortClasses((d.classes || []).filter((c) => !c.oneOff)) }))
+      .filter((d) => d.classes.length);
+    if (fromWeek.length) return fromWeek;
+    return buildWeeklyFromRules(base?.rules, base?.subjects, setup);
+  }, [base, setup]);
 
   useEffect(() => {
     if (!week?.days?.length) return;
@@ -971,7 +1309,19 @@ const Timetable = () => {
 
   return (
     <View style={styles.page}>
-      <PageHeader title="Timetable" subtitle={setup.name} />
+      <PageHeader
+        title="Timetable"
+        subtitle={setup?.name}
+        action={
+          <SyncStatusPill
+            syncing={syncing}
+            offline={isOffline}
+            queuedCount={queue.count}
+            flushing={queue.flushing}
+            onRetry={() => (view === 'rules' ? loadBase() : load())}
+          />
+        }
+      />
       <OfficialConnectPrompt
         setup={setup}
         onConnected={async () => {
@@ -987,10 +1337,18 @@ const Timetable = () => {
       {view === 'rules' ? (
         <FadeIn style={{ gap: 8 }}>
           {baseError ? (
-            <View style={{ gap: 8 }}>
-              <Alert type="error">{baseError}</Alert>
-              <SmallBtn label="Try again" onPress={loadBase} accent />
-            </View>
+            isOffline && !weekly.length ? (
+              <OfflineEmptyCard
+                title="Weekly schedule isn't saved offline yet"
+                text="Connect to the internet once to load your timetable grid."
+                onRetry={loadBase}
+              />
+            ) : (
+              <View style={{ gap: 8 }}>
+                <Alert type="error">{baseError}</Alert>
+                <SmallBtn label="Try again" onPress={loadBase} accent />
+              </View>
+            )
           ) : null}
           {!base && !baseError ? (
             <PageSpinner compact label="Loading weekly schedule" sub="Preparing your timetable grid…">
@@ -1013,7 +1371,7 @@ const Timetable = () => {
           ) : null}
 
           {/* With nothing scheduled yet, the editor is shown straight away */}
-          {manage || (!weekly.length && (base || baseError)) ? (
+          {manage || (!weekly.length && (base || (baseError && !isOffline))) ? (
             <RulesPanel
               setup={setup}
               onChanged={() => {
@@ -1041,10 +1399,18 @@ const Timetable = () => {
           </View>
 
           {error ? (
-            <View style={{ gap: 8 }}>
-              <Alert type="error">{error}</Alert>
-              <SmallBtn label="Try again" onPress={load} accent />
-            </View>
+            isOffline && !week ? (
+              <OfflineEmptyCard
+                title="Timetable isn't saved offline yet"
+                text="Connect to the internet once to load this week's classes."
+                onRetry={load}
+              />
+            ) : (
+              <View style={{ gap: 8 }}>
+                <Alert type="error">{error}</Alert>
+                <SmallBtn label="Try again" onPress={load} accent />
+              </View>
+            )
           ) : null}
 
           {loading && !week ? (
@@ -1122,6 +1488,8 @@ const Timetable = () => {
 
       <ClassSheet
         pick={sheet}
+        busy={markBusy}
+        onMark={handleMark}
         onClose={() => setSheet(null)}
         onOpenDay={(iso) => {
           setSheet(null);
@@ -1244,9 +1612,11 @@ const styles = StyleSheet.create({
   gridHead: { flex: 1, alignItems: 'center', borderRadius: 8, paddingVertical: 4, marginBottom: 4 },
   gridHeadText: { fontSize: 11, fontWeight: '800' },
   gridCol: { flex: 1, minWidth: 0, gap: 3, borderRadius: 8 },
-  gridCell: { flexGrow: 1, minHeight: 52, borderRadius: 8, paddingHorizontal: 3, paddingVertical: 4, alignItems: 'center', justifyContent: 'center' },
-  gridName: { fontSize: 11.5, fontWeight: '800' },
-  gridMeta: { fontSize: 10.5 },
+  gridCell: { flexGrow: 1, minHeight: 50, borderRadius: 8, paddingHorizontal: 4, paddingVertical: 5, gap: 2.5, alignItems: 'center', justifyContent: 'center' },
+  gridName: { fontSize: 11.5, fontWeight: '800', letterSpacing: -0.1 },
+  gridRoomPill: { maxWidth: '100%', borderRadius: 5, paddingHorizontal: 5, paddingVertical: 1.5 },
+  gridRoomText: { fontSize: 10, fontWeight: '700', letterSpacing: 0.1 },
+  gridMeta: { fontSize: 9.5, fontWeight: '600' },
   keyLabel: { marginTop: 10, marginBottom: 6, paddingHorizontal: 4 },
   keyRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   keyChip: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 9, minHeight: 28 },

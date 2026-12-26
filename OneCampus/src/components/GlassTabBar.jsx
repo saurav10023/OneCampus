@@ -1,52 +1,87 @@
 import React from 'react';
-import { Keyboard, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, Keyboard, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeTokens } from '@/styles/darkTheme';
 
 /* Shorter text shown in the bar only; screen readers still hear the full name */
 const SHORT_LABELS = { Attendance: 'Stats' };
 
+const NATIVE = Platform.OS !== 'web';
+const spring = (value, toValue) =>
+  Animated.spring(value, { toValue, useNativeDriver: NATIVE, speed: 18, bounciness: 6 });
+
 /* Layout that adapts to phone size, landscape and tablets */
 const useTabLayout = () => {
   const { width, height } = useWindowDimensions();
-  const inline = width >= 640; // icon beside label (landscape and tablets)
+  const inline = width >= 640; // icon beside label
   const narrow = width < 380;
   return {
     inline,
     narrow,
-    iconSize: narrow ? 21 : 23,
-    tabHeight: inline ? (height < 500 ? 44 : 52) : 56,
+    iconSize: narrow ? 20 : 22,
+    tabHeight: inline ? (height < 500 ? 40 : 48) : 50,
   };
 };
 
-const TabButton = ({ label, accessibilityLabel, focused, onPress, onLongPress, badge, icon, layout, colors, dark }) => {
-  const activeColor = dark ? '#F4F6FA' : colors.accent;
-  const color = focused ? activeColor : colors.muted;
+/* Flat line that glides to the selected tab */
+const Indicator = ({ index, width, color }) => {
+  const x = React.useRef(new Animated.Value(index * width)).current;
+  const lastWidth = React.useRef(width);
+
+  React.useEffect(() => {
+    if (lastWidth.current !== width) {
+      // Resize or rotation: jump without animating
+      lastWidth.current = width;
+      x.setValue(index * width);
+      return undefined;
+    }
+    const anim = spring(x, index * width);
+    anim.start();
+    return () => anim.stop();
+  }, [index, width, x]);
+
+  return (
+    <Animated.View pointerEvents="none" style={[styles.indicator, { width, transform: [{ translateX: x }] }]}>
+      <View style={[styles.indicatorLine, { backgroundColor: color }]} />
+    </Animated.View>
+  );
+};
+
+const TabButton = React.memo(function TabButton({ label, accessibilityLabel, focused, onPress, onLongPress, badge, icon, layout, colors, dark }) {
+  const color = focused ? (dark ? '#F4F6FA' : colors.accent) : colors.muted;
   const { inline, narrow, iconSize, tabHeight } = layout;
-  const pill = focused
-    ? { backgroundColor: dark ? 'rgba(255,255,255,0.14)' : colors.accentTint }
-    : null;
+  const focus = React.useRef(new Animated.Value(focused ? 1 : 0)).current;
+  const press = React.useRef(new Animated.Value(1)).current;
+
+  React.useEffect(() => {
+    spring(focus, focused ? 1 : 0).start();
+  }, [focused, focus]);
+
+  const iconScale = focus.interpolate({ inputRange: [0, 1], outputRange: [1, 1.1] });
 
   return (
     <Pressable
       onPress={onPress}
       onLongPress={onLongPress}
+      onPressIn={() => spring(press, 0.92).start()}
+      onPressOut={() => spring(press, 1).start()}
       accessibilityRole="tab"
       accessibilityState={{ selected: focused }}
       accessibilityLabel={accessibilityLabel ?? label}
-      style={({ pressed }) => [styles.tab, { height: tabHeight }, pressed && styles.pressed]}
+      style={[styles.tab, { height: tabHeight }]}
     >
-      <View style={[styles.content, inline ? [styles.contentInline, pill] : styles.contentStacked]}>
-        {/* Stacked layout highlights only the icon; inline highlights icon and label */}
-        <View style={[!inline && styles.iconWrap, !inline && narrow && styles.iconWrapNarrow, !inline && pill]}>
+      <Animated.View style={[styles.content, inline && styles.contentInline, { transform: [{ scale: press }] }]}>
+        <Animated.View style={{ transform: [{ scale: iconScale }] }}>
           {typeof icon === 'function' ? icon({ focused, color, size: iconSize }) : null}
 
           {badge != null ? (
-            <View style={[styles.badge, { backgroundColor: colors.badSolid }]}>
+            <View
+              style={[styles.badge, { backgroundColor: colors.badSolid, borderColor: colors.bg || (dark ? '#05070B' : '#FFFFFF') }]}
+            >
               <Text allowFontScaling={false} style={styles.badgeText}>{String(badge)}</Text>
             </View>
           ) : null}
-        </View>
+        </Animated.View>
 
         <Text
           numberOfLines={1}
@@ -55,28 +90,30 @@ const TabButton = ({ label, accessibilityLabel, focused, onPress, onLongPress, b
           maxFontSizeMultiplier={1.1}
           style={[
             styles.label,
-            { color, fontWeight: focused ? '700' : '600' },
+            { color, fontWeight: focused ? '700' : '500' },
             narrow && styles.labelNarrow,
-            inline ? styles.labelInline : styles.labelStacked,
+            inline && styles.labelInline,
           ]}
         >
           {SHORT_LABELS[label] ?? label}
         </Text>
-      </View>
+      </Animated.View>
     </Pressable>
   );
-};
+});
 
 const GlassTabBar = ({ state, descriptors, navigation }) => {
   const { colors, dark } = useThemeTokens();
   const insets = useSafeAreaInsets();
   const layout = useTabLayout();
-
+  const [rowWidth, setRowWidth] = React.useState(0);
   const [keyboardOpen, setKeyboardOpen] = React.useState(false);
 
   React.useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
-    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    const showEv = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEv = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const show = Keyboard.addListener(showEv, () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener(hideEv, () => setKeyboardOpen(false));
     return () => {
       show.remove();
       hide.remove();
@@ -91,32 +128,36 @@ const GlassTabBar = ({ state, descriptors, navigation }) => {
   if (focusedOptions.tabBarStyle?.display === 'none') return null;
   if (focusedOptions.tabBarHideOnKeyboard && keyboardOpen) return null;
 
+  const routes = state.routes.filter((route) => {
+    const options = descriptors[route.key]?.options;
+    return options && options.tabBarItemStyle?.display !== 'none';
+  });
+  const activeIndex = routes.findIndex((route) => route.key === focusedRoute?.key);
+  const tabWidth = routes.length ? rowWidth / routes.length : 0;
+
   return (
     <View
       style={[
         styles.bar,
         {
-          paddingBottom: Math.max(insets.bottom, 6),
-          paddingLeft: Math.max(insets.left, 4),
-          paddingRight: Math.max(insets.right, 4),
-          backgroundColor: dark ? '#0D1017' : '#FFFFFF',
-          borderTopColor: dark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.10)',
-          shadowOpacity: dark ? 0.4 : 0.07,
+          paddingBottom: Math.max(insets.bottom, 4),
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+          backgroundColor: colors.bg || (dark ? '#05070B' : '#FFFFFF'),
+          borderTopColor: dark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.09)',
         },
       ]}
     >
-      <View style={styles.row} accessibilityRole="tablist">
-        {state.routes.map((route, index) => {
-          const descriptor = descriptors[route.key];
-          if (!descriptor) return null;
-          const { options } = descriptor;
-          if (options.tabBarItemStyle?.display === 'none') return null;
+      <View style={styles.row} accessibilityRole="tablist" onLayout={(e) => setRowWidth(e.nativeEvent.layout.width)}>
+        {tabWidth > 0 && activeIndex >= 0 ? (
+          <Indicator index={activeIndex} width={tabWidth} color={dark ? '#F4F6FA' : colors.accent} />
+        ) : null}
 
-          const focused = state.index === index;
+        {routes.map((route) => {
+          const { options } = descriptors[route.key];
+          const focused = route.key === focusedRoute?.key;
           const label =
-            typeof options.tabBarLabel === 'string'
-              ? options.tabBarLabel
-              : options.title ?? route.name;
+            typeof options.tabBarLabel === 'string' ? options.tabBarLabel : options.title ?? route.name;
 
           return (
             <TabButton
@@ -149,37 +190,28 @@ const GlassTabBar = ({ state, descriptors, navigation }) => {
 const center = { alignItems: 'center', justifyContent: 'center' };
 
 const styles = StyleSheet.create({
-  bar: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 6,
-    shadowColor: '#000000',
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: -4 },
-    elevation: 8,
-  },
-  row: { flexDirection: 'row', width: '100%', maxWidth: 760, alignSelf: 'center' },
+  bar: { borderTopWidth: StyleSheet.hairlineWidth },
+  row: { flexDirection: 'row', width: '100%', maxWidth: 760, alignSelf: 'center', paddingTop: 7 },
+  indicator: { position: 'absolute', top: 0, left: 0, alignItems: 'center' },
+  indicatorLine: { width: 32, height: 2.5 },
   tab: { flex: 1, minWidth: 0, ...center },
-  pressed: { opacity: 0.65, transform: [{ scale: 0.95 }] },
-  content: { ...center },
-  contentStacked: { alignSelf: 'stretch', gap: 4 },
-  contentInline: { flexDirection: 'row', maxWidth: '96%', gap: 7, height: 40, paddingHorizontal: 12, borderRadius: 20 },
-  iconWrap: { width: 52, height: 30, borderRadius: 15, ...center },
-  iconWrapNarrow: { width: 44 },
-  label: { fontSize: 11.5, includeFontPadding: false },
-  labelNarrow: { fontSize: 10.5, letterSpacing: -0.1 },
-  labelStacked: { alignSelf: 'stretch', textAlign: 'center', paddingHorizontal: 3 },
+  content: { alignSelf: 'stretch', gap: 3, paddingHorizontal: 3, ...center },
+  contentInline: { flexDirection: 'row', gap: 8 },
+  label: { maxWidth: '100%', fontSize: 11, textAlign: 'center', includeFontPadding: false },
+  labelNarrow: { fontSize: 10, letterSpacing: -0.1 },
   labelInline: { flexShrink: 1, fontSize: 13 },
   badge: {
     position: 'absolute',
-    top: -3,
-    right: 4,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    paddingHorizontal: 4,
+    top: -5,
+    right: -10,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    borderWidth: 1.5,
+    paddingHorizontal: 3,
     ...center,
   },
-  badgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
+  badgeText: { color: '#FFFFFF', fontSize: 9.5, fontWeight: '800' },
 });
 
 export default GlassTabBar;

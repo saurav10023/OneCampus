@@ -427,7 +427,7 @@ const AttendancePlanner = ({ rows, overall, target, selectedId, onSelect, remain
   const leftBox = palette.box.neutral;
 
   const pickerList = (
-    <ScrollView nestedScrollEnabled style={styles.pickerList} showsVerticalScrollIndicator={false}>
+    <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={styles.pickerList} showsVerticalScrollIndicator={false}>
       {options.map((o) => {
         const on = String(o.id) === String(cur.id);
         const tone = STATUS_META[statusOf(o.pct, Number(o.target ?? target ?? 75))].tone;

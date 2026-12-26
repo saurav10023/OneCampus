@@ -168,9 +168,10 @@ export function RouterSync({ children }) {
     const routes = rootState?.routes || [];
     const topRouteName = routes[rootState?.index ?? routes.length - 1]?.name;
 
-    // Never replace MainTabs with itself when redirecting between tabs (e.g. ActiveSetupRoute -> /setups),
-    // which would needlessly unmount and reset the entire bottom-tab navigator.
-    if (options.replace && !(target.name === 'MainTabs' && topRouteName === 'MainTabs')) {
+    // Returning to MainTabs from an overlay screen (e.g. Login/Register) pops cleanly back to the
+    // existing MainTabs navigator instead of stacking or remounting a duplicate MainTabs instance.
+    const hasMainTabs = target.name === 'MainTabs' && routes.some((r) => r.name === 'MainTabs');
+    if (options.replace && !hasMainTabs) {
       navigationRef.dispatch(StackActions.replace(target.name, params));
     } else {
       navigationRef.navigate(target.name, params);

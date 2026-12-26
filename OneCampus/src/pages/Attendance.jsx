@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from'react-native';
 import {
   AlertTriangle,
   ArrowDown,
@@ -16,9 +16,13 @@ import {
   Undo2,
 } from 'lucide-react-native';
 import { attendanceApi, extraApi, errMsg, getCachedSetupOverview } from '@/api/endpoints';
+import { hydratePersistedValue, isSameSnapshot } from '@/lib/appCache';
+import { isNetworkOfflineError, overlayQueuedMarksOnAttendance, useNetworkOffline, useOfflineQueue, useOnReconnect } from '@/lib/offlineQueue';
 import { useNavigate, useOutletContext, useSearchParams } from '@/lib/router';
 import { usePullToRefresh, useScroll } from '@/ScrollToTop';
+import OfflineEmptyCard from '@/components/OfflineEmptyCard';
 import SetupEndedPrompt from '@/components/SetupEndedPrompt';
+import SyncStatusPill from '@/components/SyncStatusPill';
 import {
   STATUS_META,
   getTonePalette,
@@ -332,11 +336,16 @@ const Attendance = () => {
   const undoingRef = useRef(false);
   const setupId = setup?._id;
   const target = setup?.targetPercentage ?? 75;
-
+  const wide = useWindowDimensions().width >= 540;
   const [showArchived, setShowArchived] = useState(() => searchParams.get('archived') === '1');
-  const [data, setData] = useState(() => getCachedSetupOverview(setupId, false, 180000, { freshOnly: true }));
-  const [loading, setLoading] = useState(() => !getCachedSetupOverview(setupId, false, 180000, { freshOnly: true }));
+  const [data, setData] = useState(() => (showArchived ? null : getCachedSetupOverview(setupId, false)));
+  const [loading, setLoading] = useState(() => (showArchived ? true : !getCachedSetupOverview(setupId, false)));
+  const [syncing, setSyncing] = useState(false);
+  const netOffline = useNetworkOffline();
+  const [offline, setOffline] = useState(false);
+  const isOffline = offline || netOffline;
   const [error, setError] = useState('');
+  const queue = useOfflineQueue(setupId);
   const [filter, setFilter] = useState(() => (searchParams.get('filter') === 'critical' ? 'critical' : 'all'));
   const [openIds, setOpenIds] = useState(() => new Set());
   const [showCritical, setShowCritical] = useState(false);
@@ -350,16 +359,20 @@ const Attendance = () => {
 
   const [plannerSubject, setPlannerSubject] = useState('');
 
-  const parsedRows = useMemo(() => (data ? rowsOf(data).map(readRow) : []), [data]);
-  const remaining = useRemainingClasses(setup, { subjects: parsedRows, enabled: Boolean(data) });
+  const effectiveData = useMemo(
+    () => (showArchived ? data : overlayQueuedMarksOnAttendance(setupId, data, queue.items)),
+    [data, setupId, showArchived, queue.items]
+  );
+  const parsedRows = useMemo(() => (effectiveData ? rowsOf(effectiveData).map(readRow) : []), [effectiveData]);
+  const remaining = useRemainingClasses(setup, { subjects: parsedRows, enabled: Boolean(effectiveData) });
   const remainingReady = remaining.status === 'ready';
 
   const erpMatchedSubjects = useMemo(
     () =>
-      (data?.subjects || []).filter(
+      (effectiveData?.subjects || []).filter(
         (s) => s.extra && ((s.extra.attendedCount || 0) > 0 || (s.extra.missedCount || 0) > 0 || (s.extra.totalCount || 0) > 0)
       ),
-    [data]
+    [effectiveData]
   );
 
   const load = useCallback(async () => {
@@ -367,18 +380,35 @@ const Attendance = () => {
     // Ignore responses from older requests (e.g. toggling "Archived" quickly)
     const requestId = ++requestRef.current;
     setError('');
-    const fresh = getCachedSetupOverview(setupId, showArchived, 180000, { freshOnly: true });
-    if (fresh) {
-      setData(fresh);
+    let cached = showArchived ? null : getCachedSetupOverview(setupId, false);
+    if (!cached && !showArchived) {
+      cached = await hydratePersistedValue(`setup:${setupId}:overview:false`);
+      if (requestId !== requestRef.current) return;
+    }
+    if (cached) {
+      setData((prev) => (isSameSnapshot(prev, cached) ? prev : cached));
       setLoading(false);
     }
+    setSyncing(true);
     try {
       const res = await attendanceApi.overview(setupId, showArchived);
-      if (requestId === requestRef.current) setData(res);
+      if (requestId === requestRef.current) {
+        setData((prev) => (isSameSnapshot(prev, res) ? prev : res));
+        setOffline(false);
+      }
     } catch (e) {
-      if (requestId === requestRef.current) setError(errMsg(e, 'Could not load attendance'));
+      if (requestId === requestRef.current) {
+        const offlineHit = isNetworkOfflineError(e);
+        setOffline(offlineHit);
+        if (!cached || !offlineHit) {
+          setError(errMsg(e, 'Could not load attendance'));
+        }
+      }
     } finally {
-      if (requestId === requestRef.current) setLoading(false);
+      if (requestId === requestRef.current) {
+        setLoading(false);
+        setSyncing(false);
+      }
     }
   }, [setupId, showArchived]);
 
@@ -406,6 +436,7 @@ const Attendance = () => {
   }, [loading, searchParams, setSearchParams, scrollToY]);
 
   usePullToRefresh(load);
+  useOnReconnect(load);
 
   const rows = useMemo(
     () =>
@@ -414,11 +445,11 @@ const Attendance = () => {
   );
 
   const overall = useMemo(() => {
-    if (!data) return null;
-    const o = overallOf(data);
+    if (!effectiveData) return null;
+    const o = overallOf(effectiveData);
     const left = remainingReady ? rows.reduce((s, r) => s + (r.left || 0), 0) : null;
     return { ...o, left };
-  }, [data, rows, remainingReady]);
+  }, [effectiveData, rows, remainingReady]);
 
   const overallStatus = statusOf(overall?.pct, target);
   const overallTone = STATUS_META[overallStatus].tone;
@@ -534,49 +565,63 @@ const Attendance = () => {
 
   return (
     <View style={styles.page}>
+      
       {/* ---------- compact header ---------- */}
       <View style={styles.header}>
-        <View style={styles.headerTop}>
-          <View style={styles.flex1}>
+        <View style={styles.headerRow}>
+          <View style={styles.titleRow}>
             <Text style={[styles.headerTitle, { color: colors.ink }]} numberOfLines={1}>
               Attendance
             </Text>
-            <Text style={[styles.headerSub, { color: colors.muted }]} numberOfLines={1}>
-              Target {target}% · {setup.name}
-            </Text>
+            <SyncStatusPill
+              syncing={syncing}
+              offline={isOffline}
+              queuedCount={queue.count}
+              flushing={queue.flushing}
+              onRetry={load}
+            />
           </View>
-          <Checkbox checked={showArchived} onChange={setShowArchived} label="Archived" />
+          <Checkbox compact checked={showArchived} onChange={setShowArchived} label="Archived" />
         </View>
 
-        <Pressable
-          onPress={scrollToPlanner}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="Open Attendance Planner"
-          style={({ pressed }) => [
-            styles.plannerBtn,
-            dark
-              ? tinted(colors.accent, true, pressed)
-              : { backgroundColor: colors.accent, borderColor: colors.accent, opacity: pressed ? 0.88 : 1 },
-          ]}
-        >
-          <View
-            style={[styles.plannerIconBadge, { backgroundColor: dark ? alpha(colors.accent, 0.28, DARK.press) : '#FFFFFF' }]}
+        <View style={styles.headerRow}>
+          <Text style={[styles.headerSub, { color: colors.muted }]} numberOfLines={1}>
+            Target {target}% · {setup.name}
+          </Text>
+          <Pressable
+            onPress={scrollToPlanner}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Open Attendance Planner"
+            style={({ pressed }) => [
+              styles.plannerBtn,
+              dark
+                ? tinted(colors.accent, true, pressed)
+                : { backgroundColor: colors.accent, borderColor: colors.accent, opacity: pressed ? 0.88 : 1 },
+            ]}
           >
-            <Calculator size={12} color={dark ? colors.ink : colors.accent} />
-          </View>
-          <Text style={[styles.plannerBtnText, dark && { color: colors.ink }]}>Attendance Planner</Text>
-          <View style={styles.plannerTag}>
-            <Sparkles size={10} color="#FDE68A" />
-            <Text style={[styles.plannerTagText, dark && { color: colors.ink }]}>Skip guide</Text>
-          </View>
-          <View style={styles.plannerArrow}>
-            <ArrowDown size={12} color={dark ? colors.ink : '#FFFFFF'} />
-          </View>
-        </Pressable>
+            <View
+              style={[styles.plannerIconBadge, { backgroundColor: dark ? alpha(colors.accent, 0.28, DARK.press) : '#FFFFFF' }]}
+            >
+              <Calculator size={11.5} color={dark ? colors.ink : colors.accent} />
+            </View>
+            <Text style={[styles.plannerBtnText, dark && { color: colors.ink }]}>
+              {wide ? 'Attendance Planner' : 'Planner'}
+            </Text>
+            {wide ? (
+              <View style={styles.plannerTag}>
+                <Sparkles size={10} color="#FDE68A" />
+                <Text style={[styles.plannerTagText, dark && { color: colors.ink }]}>Skip guide</Text>
+              </View>
+            ) : null}
+            <View style={styles.plannerArrow}>
+              <ArrowDown size={11.5} color={dark ? colors.ink : '#FFFFFF'} />
+            </View>
+          </Pressable>
+        </View>
       </View>
 
-      {error ? <Alert type="error" style={styles.gapB}>{error}</Alert> : null}
+      {error && !(!effectiveData && isOffline) ? <Alert type="error" style={styles.gapB}>{error}</Alert> : null}
 
       <SetupEndedPrompt
         setup={setup}
@@ -786,20 +831,28 @@ const Attendance = () => {
 
       {/* ---------- subjects ---------- */}
       {rows.length === 0 ? (
-        <View style={[styles.emptyBox, well(colors, dark)]}>
-          <View style={[styles.iconTile, { backgroundColor: alpha(colors.accent, dark ? 0.22 : 0.12, colors.brandBg) }]}>
-            <Calculator size={16} color={colors.accent} />
+        !effectiveData && isOffline ? (
+          <OfflineEmptyCard
+            title="Attendance isn't saved offline yet"
+            text="Connect to the internet once to load your subject breakdown."
+            onRetry={load}
+          />
+        ) : (
+          <View style={[styles.emptyBox, well(colors, dark)]}>
+            <View style={[styles.iconTile, { backgroundColor: alpha(colors.accent, dark ? 0.22 : 0.12, colors.brandBg) }]}>
+              <Calculator size={16} color={colors.accent} />
+            </View>
+            <Text style={[styles.emptyTitle, { color: colors.ink }]}>
+              {data ? 'Nothing to show yet' : "Couldn't load attendance"}
+            </Text>
+            <Text style={[styles.emptySub, { color: colors.muted }]}>
+              {data
+                ? 'Add subjects and weekly classes, then mark attendance from your dashboard.'
+                : 'Check your connection and try again.'}
+            </Text>
+            {!data ? <SmallBtn icon={RefreshCw} label="Retry" onPress={load} /> : null}
           </View>
-          <Text style={[styles.emptyTitle, { color: colors.ink }]}>
-            {data ? 'Nothing to show yet' : "Couldn't load attendance"}
-          </Text>
-          <Text style={[styles.emptySub, { color: colors.muted }]}>
-            {data
-              ? 'Add subjects and weekly classes, then mark attendance from your dashboard.'
-              : 'Check your connection and try again.'}
-          </Text>
-          {!data ? <SmallBtn icon={RefreshCw} label="Retry" onPress={load} /> : null}
-        </View>
+        )
       ) : (
         <View style={styles.listGap}>
           <View style={styles.filterRow}>
@@ -939,9 +992,10 @@ const Attendance = () => {
 const styles = StyleSheet.create({
   page: { width: '100%', maxWidth: 960, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 6, paddingBottom: 12 },
   header: { gap: 6, marginBottom: 8 },
-  headerTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  headerTitle: { fontSize: 20, lineHeight: 24, fontWeight: '800' },
-  headerSub: { fontSize: 12, lineHeight: 15 },
+  headerRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, rowGap: 6 },
+  titleRow: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7 },
+  headerTitle: { fontSize: 20, lineHeight: 24, fontWeight: '800', flexShrink: 0 },
+  headerSub: { flex: 1, minWidth: 140, fontSize: 12, lineHeight: 16 },
 
   blockWrap: { marginBottom: 10 },
   calPromptCard: { padding: 0 },
@@ -1033,19 +1087,19 @@ const styles = StyleSheet.create({
   subjActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 
   plannerBtn: {
-    alignSelf: 'flex-start',
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    minHeight: 32,
+    gap: 5,
+    minHeight: 28,
     borderRadius: 999,
     borderWidth: HAIR,
     paddingLeft: 4,
     paddingRight: 5,
     paddingVertical: 3,
   },
-  plannerIconBadge: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  plannerBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700', letterSpacing: -0.1 },
+  plannerIconBadge: { width: 21, height: 21, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  plannerBtnText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '700', letterSpacing: -0.1 },
   plannerTag: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1068,5 +1122,4 @@ const styles = StyleSheet.create({
   erpDesc: { fontSize: 13, lineHeight: 18 },
   erpRow: { flexDirection: 'row', gap: 10 },
 });
-
 export default Attendance;

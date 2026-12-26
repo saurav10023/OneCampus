@@ -15,6 +15,7 @@ import HomeLoader from '@/components/home/HomeLoader';
 import Landing from '@/components/home/Landing';
 import NoSetupNavigator from '@/components/NoSetupNavigator';
 import SetupEndedPrompt from '@/components/SetupEndedPrompt';
+import SyncStatusPill from '@/components/SyncStatusPill';
 
 /* Smoked obsidian card in dark mode, clean clay card in light mode */
 const cardSurface = (colors, dark) => ({
@@ -235,9 +236,16 @@ const LiveHome = ({ user }) => {
           <View style={s.flex}>
             <View style={s.dateRow}>
               <DayIcon />
-              <Text style={[s.date, { color: colors.muted }]} numberOfLines={1}>
+              <Text style={[s.date, { color: colors.muted, flexShrink: 1 }]} numberOfLines={1}>
                 {fmtLong(vm?.today?.date || toIso(new Date()))}
               </Text>
+              <SyncStatusPill
+                syncing={live.syncing}
+                offline={live.offline}
+                queuedCount={live.queuedCount}
+                flushing={live.flushing}
+                onRetry={forceReload}
+              />
             </View>
             <Marquee text={`${greeting()}, ${first}`} style={[s.greet, { color: colors.ink }]} />
           </View>
@@ -346,7 +354,7 @@ const s = StyleSheet.create({
   identity: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   avatar: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontSize: 17, fontWeight: '800' },
-  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  dateRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5 },
   date: { fontSize: 11.5, fontWeight: '500' },
   greet: { fontSize: 19, fontWeight: '800', letterSpacing: -0.3, marginTop: 1 },
   iconBtn: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },

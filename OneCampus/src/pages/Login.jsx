@@ -11,7 +11,7 @@ import {
   Zap,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
-import { Link, Navigate, useLocation } from '@/lib/router';
+import { Link, Navigate, useLocation, useNavigate } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { Alert, Checkbox } from '@/components/Ui';
 import { AuthHero, AuthInput, AuthServerStatus, AuthTabs, FadeIn, useShake, useSubmitElapsed } from '@/components/AuthKit';
@@ -142,6 +142,7 @@ const initialsOf = (acc) => {
 const Login = () => {
   const { user, login } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const { colors, dark } = useThemeTokens();
   const aliveRef = useRef(true);
   const passwordRef = useRef(null);
@@ -157,6 +158,7 @@ const Login = () => {
   const [error, setError] = useState('');
   const [errorDetail, setErrorDetail] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [navigatingHome, setNavigatingHome] = useState(false);
   const [submitStartedAt, setSubmitStartedAt] = useState(0);
   const [showDetails, setShowDetails] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(null);
@@ -193,11 +195,9 @@ const Login = () => {
     if (error) shake();
   }, [error, shake]);
 
-  const fromLoc = location.state?.from;
-  const from = fromLoc?.pathname ? `${fromLoc.pathname}${fromLoc.search || ''}` : '/';
   const notice = location.state?.registered ? 'Your account is ready. Log in to get started.' : '';
 
-  if (user) return <Navigate to={from} replace />;
+  if (user && !loading && !oneTapId && !navigatingHome) return <Navigate to="/" replace />;
 
   const runLogin = async ({ id, pw, shouldSave, fromOneTap }) => {
     setError('');
@@ -205,19 +205,26 @@ const Login = () => {
     setSubmitStartedAt(Date.now());
     if (fromOneTap) setOneTapId(id);
     else setLoading(true);
+    let succeeded = false;
 
     try {
       const loggedUser = await login({ identifier: id, password: pw });
+      succeeded = true;
+      if (aliveRef.current) setNavigatingHome(true);
       if (shouldSave) {
         await saveLoginAccount({ identifier: id, password: pw, user: loggedUser });
       }
+      if (aliveRef.current) {
+        navigate('/', { replace: true });
+      }
     } catch (err) {
       if (!aliveRef.current) return;
+      setNavigatingHome(false);
       const details = errDetails(err, "We couldn't log you in. Check your details and try again.");
       setError(details.message);
       setErrorDetail(details);
     } finally {
-      if (aliveRef.current) {
+      if (aliveRef.current && !succeeded) {
         setLoading(false);
         setOneTapId(null);
         setSubmitStartedAt(0);
@@ -253,7 +260,7 @@ const Login = () => {
     if (aliveRef.current) setSavedAccounts(next);
   };
 
-  const busy = loading || Boolean(oneTapId);
+  const busy = loading || Boolean(oneTapId) || navigatingHome;
   const lineColor = dark ? DARK.line : colors.line;
 
   return (

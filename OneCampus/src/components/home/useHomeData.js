@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { homeApi, normOcc, normEvent, normAttendance, msg } from '@/api/home';
 import { occurrencesApi, resolveActiveSetup } from '@/api/endpoints';
-import { getCached, hydrateCached, setCached, subscribeCacheInvalidation } from '@/lib/appCache';
+import { getCached, hydrateCached, isSameSnapshot, setCached, subscribeCacheInvalidation } from '@/lib/appCache';
+import { getBaseSnapshot, hydrateBaseSnapshot, projectSetupState, recordOccurrencesInBase, updateBaseSnapshot } from '@/lib/offlineEngine';
+import {
+  enqueueOfflineMark,
+  flushOfflineQueue,
+  getNetworkOffline,
+  getOutboxItems,
+  isNetworkOfflineError,
+  overlayQueuedMarksOnClasses,
+  overlayQueuedMarksOnDays,
+  useOfflineQueue,
+  useOnReconnect,
+} from '@/lib/offlineQueue';
 import { shiftCounts, statusDelta } from '@/lib/attendance';
 import { isVisibleClass, todayInZone } from '@/lib/dates';
 import { toIso, addDays, pad } from './Shared';
@@ -201,12 +213,17 @@ export const useDemo = () => {
 
 const HOME_VM_KEY = 'home:vm';
 const HOME_FOCUS_FRESH_MS = 20000;
-const HOME_STALE_MS = 300000;
+
+const isCurrentDayVm = (vm) =>
+  Boolean(vm?.today?.date && vm.today.date === todayInZone(vm?.setup?.timezone));
 
 export const useLive = (enabled) => {
-  const initialVm = enabled ? getCached(HOME_VM_KEY, HOME_STALE_MS)?.value || null : null;
+  const rawInitial = enabled ? getCached(HOME_VM_KEY)?.value || null : null;
+  const initialVm = isCurrentDayVm(rawInitial) ? rawInitial : null;
   const [st, setSt] = useState({
     loading: Boolean(enabled && !initialVm),
+    syncing: false,
+    offline: false,
     vm: initialVm,
     noSetup: false,
     hasSetups: Boolean(initialVm),
@@ -220,17 +237,21 @@ export const useLive = (enabled) => {
   const vmRef = useRef(null);
   const noSetupRef = useRef(false);
   const staleInvalidatedRef = useRef(false);
+  const fetchedInRuntimeRef = useRef(false);
+  const lastFetchedAtRef = useRef(0);
   const aliveRef = useRef(true);
   const seqRef = useRef(0);
   vmRef.current = st.vm;
   noSetupRef.current = st.noSetup;
+  const queue = useOfflineQueue(st.vm?.setup?._id);
 
   useEffect(() => {
     aliveRef.current = true;
     if (enabled && !vmRef.current && !noSetupRef.current && !staleInvalidatedRef.current) {
       hydrateCached(HOME_VM_KEY).then((entry) => {
-        if (aliveRef.current && entry?.value && !vmRef.current && !noSetupRef.current && !staleInvalidatedRef.current) {
-          setSt({
+        if (aliveRef.current && isCurrentDayVm(entry?.value) && !vmRef.current && !noSetupRef.current && !staleInvalidatedRef.current) {
+          setSt((p) => ({
+            ...p,
             loading: false,
             vm: entry.value,
             noSetup: false,
@@ -240,7 +261,7 @@ export const useLive = (enabled) => {
             activatableCount: 1,
             redirectTo: '',
             error: '',
-          });
+          }));
         }
       });
     }
@@ -250,12 +271,19 @@ export const useLive = (enabled) => {
   }, [enabled]);
 
   const load = useCallback(async ({ force = false } = {}) => {
-    if (!force && vmRef.current && getCached(HOME_VM_KEY, HOME_FOCUS_FRESH_MS)) {
+    if (
+      !force &&
+      fetchedInRuntimeRef.current &&
+      Date.now() - lastFetchedAtRef.current < HOME_FOCUS_FRESH_MS &&
+      vmRef.current &&
+      isCurrentDayVm(vmRef.current)
+    ) {
       return;
     }
     const mine = ++seqRef.current;
-    setSt((p) => ({ ...p, loading: !p.vm, error: '' }));
+    setSt((p) => ({ ...p, loading: !p.vm, syncing: true, error: '' }));
     try {
+      await flushOfflineQueue().catch(() => {});
       const resolved = await resolveActiveSetup();
       if (!aliveRef.current || mine !== seqRef.current) return;
       staleInvalidatedRef.current = false;
@@ -333,8 +361,8 @@ export const useLive = (enabled) => {
         if (!aliveRef.current || mine !== seqRef.current) return;
       }
 
-      if (t) setCached(`setup:${id}:today`, t);
-      if (attRes) setCached(`setup:${id}:overview:false`, attRes);
+      if (t) setCached(`setup:${id}:today`, t, { persist: true });
+      if (attRes) setCached(`setup:${id}:overview:false`, attRes, { persist: true });
 
       const target = setup.targetPercentage ?? 75;
       const updates = joined ? extra : [];
@@ -375,32 +403,83 @@ export const useLive = (enabled) => {
         },
         cr: (rolesList || []).some((x) => x.status === 'active'),
       };
+      updateBaseSnapshot(id, {
+        setup,
+        events: evList || [],
+        ...(attRes ? { overview: attRes } : {}),
+      });
+      if (t?.classes) {
+        recordOccurrencesInBase(id, [{ date: liveTodayIso, classes: t.classes }]);
+      }
+      if (Array.isArray(weekRes?.days)) {
+        recordOccurrencesInBase(id, weekRes.days);
+      }
       setCached(HOME_VM_KEY, nextVm, { persist: true });
-      setSt({
+      fetchedInRuntimeRef.current = true;
+      lastFetchedAtRef.current = Date.now();
+      setSt((p) => ({
         loading: false,
+        syncing: false,
+        offline: false,
         noSetup: false,
         hasSetups: true,
         redirectTo: '',
         error: '',
-        vm: nextVm,
-      });
+        vm: isSameSnapshot(p.vm, nextVm) ? p.vm : nextVm,
+      }));
     } catch (e) {
       if (!aliveRef.current || mine !== seqRef.current) return;
-      setSt((p) => {
-        const usable = Boolean(p.vm) && !staleInvalidatedRef.current;
-        return {
-          ...p,
-          vm: usable ? p.vm : null,
-          loading: false,
-          error: usable ? '' : msg(e, 'Could not load your home page'),
-        };
-      });
+      const offlineHit = isNetworkOfflineError(e);
+      let fallbackVm = vmRef.current && !staleInvalidatedRef.current ? vmRef.current : null;
+      if (offlineHit && !fallbackVm) {
+        const cachedSetup = getCached('activeSetup')?.value?.setup || (await hydrateCached('activeSetup'))?.value?.setup;
+        const base = cachedSetup?._id ? await hydrateBaseSnapshot(cachedSetup._id) : null;
+        if (base?.setup || cachedSetup) {
+          const sid = (base?.setup || cachedSetup)._id;
+          const proj = projectSetupState(sid, base || { setup: cachedSetup }, getOutboxItems(sid));
+          const setupObj = proj.setup || cachedSetup;
+          const todayIso = todayInZone(setupObj?.timezone);
+          const weekDates = Object.keys(proj.daysByDate || {}).sort().slice(0, 7);
+          const weekArr = weekDates.map((d) => ({
+            date: d,
+            isToday: d === todayIso,
+            classes: (proj.daysByDate[d] || []).map(normOcc),
+          }));
+          const todayClasses = (proj.daysByDate[todayIso] || []).map(normOcc);
+          fallbackVm = {
+            demo: false,
+            target: setupObj?.targetPercentage ?? 75,
+            setup: setupObj,
+            today: { date: todayIso, isToday: true, classes: todayClasses, nextClass: null },
+            week: weekArr,
+            days: weekArr,
+            att: proj.overview && normAttendance(proj.overview, setupObj?.targetPercentage ?? 75),
+            events: (proj.events || []).map(normEvent),
+            backlog: [],
+            official: { joined: Boolean(setupObj?.officialScheduleId), joinable: null, updates: [], unread: 0 },
+            cr: false,
+          };
+        }
+      }
+      if (!aliveRef.current || mine !== seqRef.current) return;
+      setSt((p) => ({
+        ...p,
+        vm: fallbackVm,
+        loading: false,
+        syncing: false,
+        offline: offlineHit,
+        error: fallbackVm ? '' : msg(e, 'Could not load your home page'),
+      }));
     }
   }, []);
 
   useEffect(() => {
     if (enabled) load();
   }, [enabled, load]);
+
+  useOnReconnect(() => {
+    if (enabled) load();
+  });
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -456,6 +535,8 @@ export const useLive = (enabled) => {
       };
     });
 
+  const markSeqRef = useRef({});
+
   const mark = async (c, status, override = false) => {
     const curVm = vmRef.current;
     const sid = curVm?.setup?._id;
@@ -469,13 +550,59 @@ export const useLive = (enabled) => {
     const dAtt = rawDelta.dAtt;
     const dHeld = rawDelta.dHeld;
     const dLeft = classDate >= todayIso ? rawDelta.dLeft : 0;
+    const mySeq = (markSeqRef.current[c.id] || 0) + 1;
+    markSeqRef.current[c.id] = mySeq;
+
+    const persistPatchedVm = (nextStatusVal, isOff = true) => {
+      setSt((p) => {
+        if (!p.vm) return p;
+        const nextBacklog =
+          nextStatusVal !== 'pending'
+            ? (p.vm.backlog || [])
+                .map((grp) => ({ ...grp, classes: (grp.classes || []).filter((x) => x.id !== c.id) }))
+                .filter((grp) => grp.classes.length > 0)
+            : p.vm.backlog;
+        const nextVm = { ...p.vm, backlog: nextBacklog };
+        setCached(HOME_VM_KEY, nextVm, { persist: true });
+        return { ...p, offline: isOff ? true : p.offline, vm: nextVm };
+      });
+    };
+
+    const queueMarkNow = (isOff) => {
+      enqueueOfflineMark({
+        setupId: sid,
+        occurrenceId: c.id,
+        status: nextStatus,
+        override,
+        date: classDate,
+        subjectId: c.subjectId,
+        ruleId: c.recurringRuleId || c.ruleId || '',
+        startTime: c.start || '',
+        className: c.name || c.code || '',
+        attendanceUnits: c.attendanceUnits || 1,
+        prevStatus,
+      });
+      persistPatchedVm(nextStatus, isOff);
+    };
 
     setNote('');
     const prevBacklog = curVm.backlog;
     patch(c.id, nextStatus, c, dAtt, dHeld, dLeft);
+
+    const isLocalOcc = String(c.id).startsWith('pred:') || String(c.id).startsWith('temp:');
+    if (getNetworkOffline() || isLocalOcc) {
+      queueMarkNow(getNetworkOffline());
+      if (!getNetworkOffline()) {
+        flushOfflineQueue().catch(() => {});
+      }
+      return;
+    }
+
     try {
       await (clearing ? homeApi.clear(sid, c.id) : homeApi.mark(sid, c.id, status, override));
+      if (markSeqRef.current[c.id] !== mySeq) return;
       const [a, w] = await Promise.all([homeApi.attendance(sid), homeApi.week(sid).catch(() => null)]);
+      if (markSeqRef.current[c.id] !== mySeq) return;
       setSt((p) => {
         if (!p.vm) return p;
         const wDays = w ? normDays(w, p.vm.setup) : null;
@@ -495,12 +622,18 @@ export const useLive = (enabled) => {
           backlog: nextBacklog,
         };
         setCached(HOME_VM_KEY, nextVm, { persist: true });
-        return { ...p, vm: nextVm };
+        return { ...p, offline: false, vm: nextVm };
       });
     } catch (e) {
-      patch(c.id, prevStatus, c, -dAtt, -dHeld, -dLeft);
-      setSt((p) => (p.vm ? { ...p, vm: { ...p.vm, backlog: prevBacklog } } : p));
-      setNote(msg(e));
+      if (isNetworkOfflineError(e)) {
+        queueMarkNow(true);
+        return;
+      }
+      if (markSeqRef.current[c.id] === mySeq) {
+        patch(c.id, prevStatus, c, -dAtt, -dHeld, -dLeft);
+        setSt((p) => (p.vm ? { ...p, vm: { ...p.vm, backlog: prevBacklog } } : p));
+        setNote(msg(e));
+      }
     }
   };
 
@@ -508,9 +641,49 @@ export const useLive = (enabled) => {
     const cur = vmRef.current;
     const sid = cur?.setup?._id;
     if (!sid || !cur?.today?.classes) return;
-    const pendingIds = cur.today.classes.filter((c) => (!c.status || c.status === 'pending') && !c.lock).map((c) => c.id);
+    const pendingClasses = cur.today.classes.filter((c) => (!c.status || c.status === 'pending') && !c.lock);
+    const pendingIds = pendingClasses.map((c) => c.id);
     if (!pendingIds.length) return;
+    const todayIso = cur?.today?.date || todayInZone(cur?.setup?.timezone);
+
     setNote('');
+    const applied = [];
+    for (const item of pendingClasses) {
+      const rawDelta = statusDelta(item.status || 'pending', status, item.attendanceUnits || 1);
+      const dLeft = (item.date || todayIso) >= todayIso ? rawDelta.dLeft : 0;
+      patch(item.id, status, item, rawDelta.dAtt, rawDelta.dHeld, dLeft);
+      applied.push({ item, dAtt: rawDelta.dAtt, dHeld: rawDelta.dHeld, dLeft });
+    }
+
+    const queueAllOffline = () => {
+      for (const { item } of applied) {
+        enqueueOfflineMark({
+          setupId: sid,
+          occurrenceId: item.id,
+          status,
+          date: item.date || todayIso,
+          subjectId: item.subjectId,
+          ruleId: item.recurringRuleId || item.ruleId || '',
+          startTime: item.start || '',
+          className: item.name || item.code || '',
+          attendanceUnits: item.attendanceUnits || 1,
+          prevStatus: item.status || 'pending',
+        });
+      }
+      setSt((p) => {
+        if (!p.vm) return p;
+        setCached(HOME_VM_KEY, p.vm, { persist: true });
+        return { ...p, offline: getNetworkOffline() ? true : p.offline };
+      });
+    };
+
+    const hasLocalOnly = pendingIds.some((id) => String(id).startsWith('pred:') || String(id).startsWith('temp:'));
+    if (getNetworkOffline() || hasLocalOnly) {
+      queueAllOffline();
+      if (!getNetworkOffline()) flushOfflineQueue().catch(() => {});
+      return;
+    }
+
     try {
       await homeApi.bulkMark(sid, { occurrenceIds: pendingIds, status });
       const [t, a, w] = await Promise.all([
@@ -534,12 +707,25 @@ export const useLive = (enabled) => {
           days: w ? mergeDays(p.vm.days, normDays(w, p.vm.setup)) : p.vm.days,
         };
         setCached(HOME_VM_KEY, nextVm, { persist: true });
-        return { ...p, vm: nextVm };
+        return { ...p, offline: false, vm: nextVm };
       });
     } catch (e) {
+      if (isNetworkOfflineError(e)) {
+        queueAllOffline();
+        return;
+      }
+      for (const { item, dAtt, dHeld, dLeft } of applied) {
+        patch(item.id, item.status || 'pending', item, -dAtt, -dHeld, -dLeft);
+      }
       setNote(msg(e));
     }
   }, []);
+
+  useEffect(() => {
+    if (queue.lastFlushedAt && enabled) {
+      load({ force: true });
+    }
+  }, [queue.lastFlushedAt, enabled, load]);
 
   const readAll = async () => {
     try {
@@ -562,5 +748,63 @@ export const useLive = (enabled) => {
     }
   };
 
-  return { ...st, note, mark, bulkMarkToday, readAll, loadDay, reload: load };
+  const vmWithQueue = useMemo(() => {
+    if (!st.vm || !queue.items.length) return st.vm;
+    const sid = st.vm.setup?._id;
+    const hasStructural = queue.items.some((q) => q.kind && q.kind !== 'mark');
+    if (hasStructural && sid) {
+      const base = getBaseSnapshot(sid);
+      if (base) {
+        const proj = projectSetupState(sid, base, queue.items);
+        const setupObj = proj.setup || st.vm.setup;
+        const target = setupObj?.targetPercentage ?? st.vm.target;
+        const todayIso = st.vm.today?.date || todayInZone(setupObj?.timezone);
+        const mapDaysFromProj = (arr = []) =>
+          arr.map((d) => ({
+            ...d,
+            classes: proj.daysByDate?.[d.date]
+              ? proj.daysByDate[d.date].map(normOcc)
+              : overlayQueuedMarksOnClasses(sid, d.classes, queue.items),
+          }));
+        return {
+          ...st.vm,
+          target,
+          setup: setupObj,
+          today: st.vm.today
+            ? {
+                ...st.vm.today,
+                classes: proj.daysByDate?.[todayIso]
+                  ? proj.daysByDate[todayIso].map(normOcc)
+                  : overlayQueuedMarksOnClasses(sid, st.vm.today.classes, queue.items),
+              }
+            : st.vm.today,
+          days: mapDaysFromProj(st.vm.days),
+          week: mapDaysFromProj(st.vm.week),
+          att: proj.overview ? normAttendance(proj.overview, target) : st.vm.att,
+          events: (proj.events || []).map(normEvent),
+        };
+      }
+    }
+    return {
+      ...st.vm,
+      today: st.vm.today
+        ? { ...st.vm.today, classes: overlayQueuedMarksOnClasses(sid, st.vm.today.classes, queue.items) }
+        : st.vm.today,
+      days: overlayQueuedMarksOnDays(sid, st.vm.days, queue.items),
+      week: overlayQueuedMarksOnDays(sid, st.vm.week, queue.items),
+    };
+  }, [st.vm, queue.items]);
+
+  return {
+    ...st,
+    vm: vmWithQueue,
+    queuedCount: queue.count,
+    flushing: queue.flushing,
+    note,
+    mark,
+    bulkMarkToday,
+    readAll,
+    loadDay,
+    reload: load,
+  };
 };
