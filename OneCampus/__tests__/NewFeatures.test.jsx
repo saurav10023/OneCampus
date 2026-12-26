@@ -18,9 +18,14 @@ import DeleteSetupModal from '../src/components/DeleteSetupModal';
 import SetupEndedPrompt from '../src/components/SetupEndedPrompt';
 import OfficialScheduleEndedPrompt from '../src/components/OfficialScheduleEndedPrompt';
 import Home from '../src/pages/Home';
+import Official from '../src/pages/Official';
 import GlassTabBar from '../src/components/GlassTabBar';
+import NoSetupNavigator from '../src/components/NoSetupNavigator';
+import * as endpointsMod from '../src/api/endpoints';
 import * as homeData from '../src/components/home/useHomeData';
 import * as scrollMod from '../src/ScrollToTop';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { invalidateCachePrefix, setCacheScope, setCached, subscribeCacheInvalidation } from '../src/lib/appCache';
 
 const renderTree = async (
   node,
@@ -326,7 +331,7 @@ describe('Home Start Screen & Mark Class Two-Step Flow', () => {
         ? markBtn.props.style({ pressed })
         : markBtn.props.style;
     expect(JSON.stringify(resolveStyle(false))).toContain('"transform":[{"scale":1}]');
-    expect(JSON.stringify(resolveStyle(true))).toContain('"transform":[{"scale":0.985}]');
+    expect(JSON.stringify(resolveStyle(true))).toContain('"transform":[{"scale":0.98}]');
     await act(async () => {
       markBtn.props.onPress();
     });
@@ -358,6 +363,69 @@ describe('Home Start Screen & Mark Class Two-Step Flow', () => {
     const homeTab = tree.root.find((n) => n.props?.accessibilityLabel === 'Home');
     expect(homeTab).toBeTruthy();
 
+    await act(async () => {
+      tree.unmount();
+    });
+  });
+
+  test('NoSetupNavigator renders clear recovery guidance across empty, archived, and paused states', async () => {
+    const emptyTree = await renderTree(<NoSetupNavigator setupsCount={0} archivedCount={0} activatableCount={0} />);
+    const emptyJson = JSON.stringify(emptyTree.toJSON());
+    expect(emptyJson).toContain('No active semester setup');
+    expect(emptyJson).toContain('Create new setup');
+    await act(async () => { emptyTree.unmount(); });
+
+    const archTree = await renderTree(
+      <NoSetupNavigator hasSetups setupsCount={2} archivedCount={2} activatableCount={0} showHomeLink />
+    );
+    const archJson = JSON.stringify(archTree.toJSON());
+    expect(archJson).toContain('Previous semester archived');
+    expect(archJson).toContain('View archived setups');
+    expect(archJson).toContain('Home');
+    await act(async () => { archTree.unmount(); });
+
+    const pausedTree = await renderTree(
+      <NoSetupNavigator hasSetups setupsCount={1} archivedCount={0} activatableCount={1} contextLabel="Today" />
+    );
+    const pausedJson = JSON.stringify(pausedTree.toJSON());
+    expect(pausedJson).toContain('Today needs a current setup');
+    expect(pausedJson).toContain('Choose current setup');
+    await act(async () => { pausedTree.unmount(); });
+  });
+
+  test('invalidateCachePrefix clears persisted AsyncStorage activeSetup and home:vm keys and notifies subscribers', async () => {
+    const events = [];
+    const unsub = subscribeCacheInvalidation((prefix) => events.push(prefix));
+    setCacheScope('user-42');
+    setCached('activeSetup', { setup: { _id: 's1' } }, { persist: true });
+    setCached('home:vm', { setup: { _id: 's1' } }, { persist: true });
+    expect(await AsyncStorage.getItem('appCache:v1:user-42:activeSetup')).toBeTruthy();
+
+    invalidateCachePrefix('activeSetup');
+    invalidateCachePrefix('home:');
+    unsub();
+    expect(events).toEqual(['activeSetup', 'home:']);
+    expect(await AsyncStorage.getItem('appCache:v1:user-42:activeSetup')).toBeNull();
+    expect(await AsyncStorage.getItem('appCache:v1:user-42:home:vm')).toBeNull();
+  });
+
+  test('Official renders NoSetupNavigator recovery view when no active setup exists', async () => {
+    const spy = jest.spyOn(endpointsMod, 'resolveActiveSetup').mockResolvedValueOnce({
+      setup: null,
+      noSetup: true,
+      hasSetups: true,
+      setupsCount: 1,
+      archivedCount: 1,
+      activatableCount: 0,
+      redirectTo: '/setups',
+    });
+
+    const tree = await renderTree(<Official />);
+    const json = JSON.stringify(tree.toJSON());
+    expect(json).toContain('Official schedule paused');
+    expect(json).toContain('Create new setup');
+
+    spy.mockRestore();
     await act(async () => {
       tree.unmount();
     });

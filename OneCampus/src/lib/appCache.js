@@ -3,7 +3,24 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const STORAGE_PREFIX = 'appCache:v1:';
 const memory = new Map();
 const inflight = new Map();
+const invalidationListeners = new Set();
 let activeScope = 'anon';
+
+export const subscribeCacheInvalidation = (listener) => {
+  if (typeof listener !== 'function') return () => {};
+  invalidationListeners.add(listener);
+  return () => invalidationListeners.delete(listener);
+};
+
+const notifyInvalidation = (prefix) => {
+  for (const fn of [...invalidationListeners]) {
+    try {
+      fn(prefix);
+    } catch {
+      /* ignore */
+    }
+  }
+};
 
 export const setCacheScope = (userId) => {
   const next = userId ? String(userId) : 'anon';
@@ -66,6 +83,25 @@ export const invalidateCachePrefix = (prefix) => {
   for (const k of [...inflight.keys()]) {
     if (k.startsWith(fullPrefix)) inflight.delete(k);
   }
+  if (activeScope !== 'anon') {
+    // Also wipe persisted AsyncStorage keys so deleted/archived setups never rehydrate on reload.
+    AsyncStorage.removeItem(`${STORAGE_PREFIX}${fullPrefix}`).catch(() => {});
+    if (prefix === 'home:' || prefix === 'home:vm') {
+      AsyncStorage.removeItem(`${STORAGE_PREFIX}${activeScope}:home:vm`).catch(() => {});
+    }
+    if (typeof AsyncStorage.getAllKeys === 'function') {
+      AsyncStorage.getAllKeys()
+        .then((keys) => {
+          const drop = keys.filter((k) => k.startsWith(`${STORAGE_PREFIX}${fullPrefix}`));
+          if (drop.length && typeof AsyncStorage.multiRemove === 'function') {
+            return AsyncStorage.multiRemove(drop);
+          }
+          return null;
+        })
+        .catch(() => {});
+    }
+  }
+  notifyInvalidation(prefix);
 };
 
 export const clearAppCache = () => {
@@ -88,6 +124,7 @@ export const clearAppCache = () => {
         .catch(() => {});
     }
   }
+  notifyInvalidation('*');
 };
 
 export const dedupeInflight = (key, fn) => {

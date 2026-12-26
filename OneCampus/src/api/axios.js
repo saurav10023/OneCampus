@@ -1,8 +1,8 @@
 import axios from 'axios';
-import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ENV } from '@/config/env';
 import { clearAppCache, setCacheScope } from '@/lib/appCache';
+import { markBackendReady } from './warmup';
 
 // ---------------------------------------------------------------------------
 // Base URL (locked to Render production URL via .env)
@@ -22,8 +22,6 @@ const API = axios.create({
   timeout: 60000, // a Render free-tier cold start can take close to a minute
 });
 
-const normBaseUrl = (u) => String(u || '').trim().replace(/\/+$/, '');
-
 export const getApiBaseUrl = () => API.defaults.baseURL || BASE_URL;
 
 export const setApiBaseUrl = async () => {
@@ -41,9 +39,42 @@ export const setApiBaseUrl = async () => {
 // Storage helpers (in-memory mirror + AsyncStorage persistence)
 // ---------------------------------------------------------------------------
 
+const SESSION_MAX_IDLE_MS = 365 * 24 * 60 * 60 * 1000;
+const LAST_ACTIVE_KEY = 'sessionLastActiveAt';
+let lastTouchMs = 0;
+
+// Pure-JS base64url decoder so JWT exp checks work in Hermes, RN, and Jest without atob.
+const decodeJwtExpMs = (token) => {
+  if (typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+    let bits = 0;
+    let bitLen = 0;
+    let out = '';
+    for (let i = 0; i < b64.length; i += 1) {
+      const idx = chars.indexOf(b64[i]);
+      if (idx === -1) return null;
+      bits = (bits << 6) | idx;
+      bitLen += 6;
+      if (bitLen >= 8) {
+        bitLen -= 8;
+        out += String.fromCharCode((bits >> bitLen) & 0xff);
+      }
+    }
+    const json = JSON.parse(out);
+    return typeof json?.exp === 'number' ? json.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+};
+
 const memCache = {
   user: null,
   accessToken: null,
+  sessionLastActiveAt: null,
 };
 
 let hydrated = false;
@@ -54,14 +85,30 @@ export const hydrateSession = async () => {
   if (!hydratePromise) {
     hydratePromise = (async () => {
       try {
-        const [storedUser, storedToken, storedBaseUrl] = await Promise.all([
+        const [storedUser, storedToken, storedBaseUrl, storedLastActive] = await Promise.all([
           AsyncStorage.getItem('user'),
           AsyncStorage.getItem('accessToken'),
           AsyncStorage.getItem('apiBaseUrl'),
+          AsyncStorage.getItem(LAST_ACTIVE_KEY),
         ]);
         memCache.user = storedUser || null;
         memCache.accessToken = storedToken || null;
-        if (storedUser) {
+        memCache.sessionLastActiveAt = storedLastActive || null;
+
+        const now = Date.now();
+        const expMs = decodeJwtExpMs(memCache.accessToken);
+        const lastMs = memCache.sessionLastActiveAt ? Number(memCache.sessionLastActiveAt) : NaN;
+        const expired =
+          (expMs !== null && now >= expMs) ||
+          (Number.isFinite(lastMs) && now - lastMs >= SESSION_MAX_IDLE_MS);
+
+        if (expired) {
+          memCache.user = null;
+          memCache.accessToken = null;
+          memCache.sessionLastActiveAt = null;
+          AsyncStorage.multiRemove(['user', 'accessToken', LAST_ACTIVE_KEY]).catch(() => {});
+          clearAppCache();
+        } else if (storedUser) {
           try {
             const parsedUser = JSON.parse(storedUser);
             setCacheScope(parsedUser?._id || parsedUser?.id);
@@ -99,17 +146,27 @@ const storage = {
   },
 };
 
+const touchSessionActivity = (force = false) => {
+  const now = Date.now();
+  if (!force && now - lastTouchMs < 60_000) return;
+  lastTouchMs = now;
+  storage.set(LAST_ACTIVE_KEY, String(now));
+};
+
 const setSession = ({ user, accessToken } = {}) => {
   if (accessToken) storage.set('accessToken', accessToken);
   if (user) {
     setCacheScope(user?._id || user?.id);
     storage.set('user', JSON.stringify(user));
   }
+  if (accessToken || user) touchSessionActivity(true);
 };
 
 const clearSession = () => {
   storage.remove('user');
   storage.remove('accessToken');
+  storage.remove(LAST_ACTIVE_KEY);
+  lastTouchMs = 0;
   clearAppCache();
 };
 
@@ -177,11 +234,27 @@ const expireSession = (reason) => {
 const AUTH_PATHS = ['/login', '/register', '/logout'];
 
 API.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    markBackendReady();
+    if (storage.get('user')) {
+      const refreshedToken = response.headers?.['x-refreshed-token'];
+      if (refreshedToken) {
+        setSession({ accessToken: refreshedToken });
+      } else if (response.config?.headers?.Authorization) {
+        touchSessionActivity();
+      }
+    }
+    return response;
+  },
   (error) => {
+    const status = error.response?.status;
+    if (status && status !== 502 && status !== 503 && status !== 504) {
+      markBackendReady();
+    }
+
     const originalRequest = error.config;
 
-    if (!originalRequest || error.response?.status !== 401) {
+    if (!originalRequest || status !== 401) {
       return Promise.reject(error);
     }
 
@@ -203,8 +276,27 @@ API.interceptors.response.use(
 
 const AUTH_BASE = '/api/v1/users';
 
+const isColdBootTransientError = (err) => {
+  if (!err || err.code === 'ERR_CANCELED' || err.code === 'ECONNABORTED') return false;
+  const status = err.response?.status;
+  return !err.response || status === 502 || status === 503 || status === 504;
+};
+
+const postAuthWithWarmRetry = async (path, payload) => {
+  const startedAt = Date.now();
+  try {
+    return await API.post(path, payload);
+  } catch (err) {
+    if (!isColdBootTransientError(err) || Date.now() - startedAt > 35000) {
+      throw err;
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+    return await API.post(path, payload);
+  }
+};
+
 export const loginUser = async (credentials) => {
-  const res = await API.post(`${AUTH_BASE}/login`, credentials);
+  const res = await postAuthWithWarmRetry(`${AUTH_BASE}/login`, credentials);
   const { user, accessToken, accountRestored } = res.data.data;
   clearSession();
   setSession({ user, accessToken });
@@ -212,7 +304,7 @@ export const loginUser = async (credentials) => {
 };
 
 export const registerUser = async (payload) => {
-  const res = await API.post(`${AUTH_BASE}/register`, payload);
+  const res = await postAuthWithWarmRetry(`${AUTH_BASE}/register`, payload);
   return res.data.data;
 };
 

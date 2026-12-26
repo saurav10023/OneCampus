@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Pressable,
   ScrollView,
@@ -10,6 +11,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import {
+  ArrowUpDown,
   CheckCircle2,
   Clock,
   RefreshCw,
@@ -18,82 +20,149 @@ import {
   X,
 } from 'lucide-react-native';
 import { officialSchedulesApi, errMsg } from '@/api/endpoints';
-import { Alert, Badge, EmptyState, fmtDate } from '@/components/Ui';
+import { Alert, EmptyState, fmtDate } from '@/components/Ui';
 import { FadeIn, SkeletonCards } from '@/components/Ux';
 import { useThemeTokens } from '@/styles/darkTheme';
 
-const initials = (name = '', username = '') => {
-  const src = String(name || username || '').trim();
-  if (!src) return '?';
-  const parts = src.split(/\s+/);
-  return parts.length >= 2
-    ? (parts[0][0] + parts[1][0]).toUpperCase()
-    : src.slice(0, 2).toUpperCase();
-};
+const GAP = 10;
 
-const SORT_OPTIONS = [
+const SORTS = [
   { key: 'roll', label: 'Roll no.' },
   { key: 'name', label: 'Name' },
-  { key: 'recent', label: 'Joined' },
+  { key: 'recent', label: 'Newest' },
 ];
 
-const SYNC_OPTIONS = [
-  { key: 'all', label: 'All' },
-  { key: 'synced', label: 'Up to date' },
-  { key: 'behind', label: 'Needs sync' },
-];
+const nameOf = (s = {}) => String(s.fullName || s.username || '');
 
-const StatTile = ({ label, value, tone = 'neutral', onPress, active }) => {
+const initials = (s = {}) => {
+  const parts = nameOf(s).trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return (parts.length > 1 ? parts[0][0] + parts[1][0] : parts[0].slice(0, 2)).toUpperCase();
+};
+
+const compareRows = {
+  name: (a, b) => nameOf(a.student).localeCompare(nameOf(b.student)),
+  recent: (a, b) => new Date(b.joinedAt || 0) - new Date(a.joinedAt || 0),
+  roll: (a, b) => {
+    const ar = String(a.student?.rollNo || '');
+    const br = String(b.student?.rollNo || '');
+    if (ar && br) return ar.localeCompare(br, undefined, { numeric: true });
+    if (ar || br) return ar ? -1 : 1;
+    return nameOf(a.student).localeCompare(nameOf(b.student));
+  },
+};
+
+/* One place for every light/dark decision */
+const usePalette = () => {
   const { colors, dark } = useThemeTokens();
-  const palette = {
-    neutral: {
-      bg: dark ? colors.cardSurface : colors.surface,
-      border: active ? colors.accent : (dark ? 'rgba(255,255,255,0.12)' : colors.line),
-      val: colors.ink,
-    },
-    ok: {
-      bg: dark ? 'rgba(16,185,129,0.12)' : colors.okBg,
-      border: active ? colors.okSolid : colors.okLine,
-      val: colors.okFg,
-    },
-    warn: {
-      bg: dark ? 'rgba(245,158,11,0.12)' : colors.warnBg,
-      border: active ? colors.warnSolid : colors.warnLine,
-      val: colors.warnFg,
-    },
-  }[tone] || {};
-
-  const Inner = (
-    <View
-      style={[
-        styles.statTile,
-        {
-          backgroundColor: palette.bg,
-          borderColor: palette.border,
-          borderWidth: active ? 1.5 : 1,
-        },
-      ]}
-    >
-      <Text style={[styles.statLabel, { color: colors.muted }]} numberOfLines={1}>
-        {label}
-      </Text>
-      <Text style={[styles.statVal, { color: palette.val }]}>{value}</Text>
-    </View>
+  return useMemo(
+    () => ({
+      colors,
+      card: dark ? colors.cardSurface : colors.surface,
+      line: dark ? 'rgba(255,255,255,0.10)' : colors.line,
+      soft: dark ? 'rgba(255,255,255,0.06)' : colors.inset,
+      raised: dark ? 'rgba(255,255,255,0.12)' : colors.surface,
+      activeBg: dark ? '#F4F4F5' : colors.accent,
+      activeFg: dark ? '#111113' : '#FFFFFF',
+      warnBg: dark ? 'rgba(245,158,11,0.14)' : colors.warnBg,
+    }),
+    [colors, dark],
   );
+};
 
-  if (!onPress) return Inner;
+const Chip = ({ label, count, active, onPress, p }) => (
+  <Pressable
+    onPress={onPress}
+    hitSlop={{ top: 6, bottom: 6 }}
+    accessibilityRole="button"
+    accessibilityState={{ selected: active }}
+    style={({ pressed }) => [
+      styles.chip,
+      {
+        backgroundColor: active ? p.activeBg : p.card,
+        borderColor: active ? p.activeBg : p.line,
+        opacity: pressed ? 0.8 : 1,
+      },
+    ]}
+  >
+    <Text style={[styles.chipText, { color: active ? p.activeFg : p.colors.body }]}>{label}</Text>
+    {count != null && (
+      <Text style={[styles.chipCount, { color: active ? p.activeFg : p.colors.muted }]}>{count}</Text>
+    )}
+  </Pressable>
+);
+
+const StudentRow = ({ row, p }) => {
+  const s = row.student || {};
+  const { colors } = p;
+  const meta = [s.rollNo, s.username && `@${s.username}`, s.branch, s.section]
+    .filter(Boolean)
+    .join(' · ');
+  const groups = row.groups || [];
+
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [{ flex: 1, opacity: pressed ? 0.88 : 1 }]}>
-      {Inner}
-    </Pressable>
+    <View style={styles.row}>
+      {s.avatar ? (
+        <Image source={{ uri: s.avatar }} style={styles.avatar} />
+      ) : (
+        <View style={[styles.avatar, styles.avatarFallback, { backgroundColor: colors.brandBg }]}>
+          <Text style={[styles.avatarText, { color: colors.brandFg }]}>{initials(s)}</Text>
+        </View>
+      )}
+
+      <View style={styles.rowBody}>
+        <View style={styles.line}>
+          <Text style={[styles.name, { color: colors.ink }]} numberOfLines={1}>
+            {nameOf(s) || 'Student'}
+          </Text>
+          {row.inSync ? (
+            <View accessible accessibilityLabel="Up to date">
+              <CheckCircle2 size={15} color={colors.okFg} />
+            </View>
+          ) : (
+            <View style={[styles.pending, { backgroundColor: p.warnBg }]}>
+              <Clock size={10} color={colors.warnFg} />
+              <Text style={[styles.pendingText, { color: colors.warnFg }]}>
+                {row.pendingUpdates} pending
+                {row.lastSyncedContentRevision != null ? ` · rev ${row.lastSyncedContentRevision}` : ''}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {!!meta && (
+          <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={1}>
+            {meta}
+          </Text>
+        )}
+
+        <View style={styles.tags}>
+          {groups.length ? (
+            groups.map((g) => (
+              <View key={g.key} style={[styles.tag, { backgroundColor: p.soft }]}>
+                <Text style={[styles.tagText, { color: colors.body }]}>{g.label || g.key}</Text>
+              </View>
+            ))
+          ) : (
+            <Text style={[styles.small, { color: colors.faint }]}>No groups</Text>
+          )}
+        </View>
+
+        <Text style={[styles.small, { color: colors.faint }]} numberOfLines={1}>
+          Joined {row.joinedAt ? fmtDate(row.joinedAt) : '—'}
+          {row.setupName ? ` · ${row.setupName}` : ''}
+        </Text>
+      </View>
+    </View>
   );
 };
 
 export default function StudentsPanel({ scheduleId, scheduleGroups = [], onCountLoaded }) {
-  const { colors, dark } = useThemeTokens();
-  const { width } = useWindowDimensions();
-  const twoCol = width >= 768;
+  const p = usePalette();
+  const { colors } = p;
+  const window = useWindowDimensions();
 
+  const [width, setWidth] = useState(0);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
@@ -102,303 +171,197 @@ export default function StudentsPanel({ scheduleId, scheduleGroups = [], onCount
   const [syncFilter, setSyncFilter] = useState('all');
   const [sort, setSort] = useState('roll');
 
+  // A ref keeps an inline parent callback from re-triggering the fetch on every render
+  const countRef = useRef(onCountLoaded);
+  countRef.current = onCountLoaded;
+  const requestRef = useRef(0);
+
   const load = useCallback(async () => {
+    const id = ++requestRef.current;
     setLoading(true);
     setErr('');
     try {
       const res = await officialSchedulesApi.students(scheduleId);
+      if (id !== requestRef.current) return;
       setData(res);
-      if (typeof onCountLoaded === 'function') onCountLoaded(res?.count ?? 0);
+      countRef.current?.(res?.count ?? 0);
     } catch (e) {
-      setErr(errMsg(e, 'Could not load joined students'));
+      if (id === requestRef.current) setErr(errMsg(e, 'Could not load joined students'));
     } finally {
-      setLoading(false);
+      if (id === requestRef.current) setLoading(false);
     }
-  }, [scheduleId, onCountLoaded]);
+  }, [scheduleId]);
 
   useEffect(() => {
+    setData(null);
+    setQ('');
+    setGroupFilter('all');
+    setSyncFilter('all');
     load();
   }, [load]);
 
   const students = useMemo(() => data?.students || [], [data]);
   const summary = data?.summary || { total: 0, upToDate: 0, behind: 0, byGroup: [] };
 
-  const groupChips = useMemo(() => {
-    if (Array.isArray(summary.byGroup) && summary.byGroup.length > 0) return summary.byGroup;
-    return (scheduleGroups || []).map((g) => ({ key: g.key, label: g.label || g.key, count: 0 }));
-  }, [summary.byGroup, scheduleGroups]);
-
-  const hasUngrouped = useMemo(
-    () => students.some((row) => !Array.isArray(row.groups) || row.groups.length === 0),
-    [students],
-  );
+  const groupChips = summary.byGroup?.length
+    ? summary.byGroup
+    : scheduleGroups.map((g) => ({ key: g.key, label: g.label || g.key, count: 0 }));
+  const ungrouped = useMemo(() => students.filter((r) => !r.groups?.length).length, [students]);
 
   const visible = useMemo(() => {
     const query = q.trim().toLowerCase();
-    const list = students.filter((row) => {
-      const s = row.student || {};
-      if (syncFilter === 'synced' && !row.inSync) return false;
-      if (syncFilter === 'behind' && row.inSync) return false;
-      if (groupFilter === 'none') {
-        if ((row.groups || []).length > 0) return false;
-      } else if (groupFilter !== 'all') {
-        if (!(row.groups || []).some((g) => g.key === groupFilter)) return false;
-      }
-      if (!query) return true;
-      const hay = [
-        s.fullName,
-        s.username,
-        s.rollNo,
-        s.branch,
-        s.section,
-        row.setupName,
-        ...(row.groups || []).map((g) => g.label || g.key),
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return hay.includes(query);
-    });
-
-    const sorted = [...list];
-    if (sort === 'name') {
-      sorted.sort((a, b) =>
-        String(a.student?.fullName || a.student?.username || '').localeCompare(
-          String(b.student?.fullName || b.student?.username || ''),
-        ),
-      );
-    } else if (sort === 'recent') {
-      sorted.sort((a, b) => new Date(b.joinedAt || 0) - new Date(a.joinedAt || 0));
-    } else {
-      sorted.sort((a, b) => {
-        const ar = String(a.student?.rollNo || '');
-        const br = String(b.student?.rollNo || '');
-        if (ar && br) return ar.localeCompare(br, undefined, { numeric: true });
-        if (ar) return -1;
-        if (br) return 1;
-        return String(a.student?.fullName || '').localeCompare(String(b.student?.fullName || ''));
-      });
-    }
-    return sorted;
+    return students
+      .filter((row) => {
+        const s = row.student || {};
+        const groups = row.groups || [];
+        if (syncFilter === 'synced' && !row.inSync) return false;
+        if (syncFilter === 'behind' && row.inSync) return false;
+        if (groupFilter === 'none' && groups.length) return false;
+        if (!['all', 'none'].includes(groupFilter) && !groups.some((g) => g.key === groupFilter)) {
+          return false;
+        }
+        if (!query) return true;
+        return [s.fullName, s.username, s.rollNo, s.branch, s.section, row.setupName,
+          ...groups.map((g) => g.label || g.key)]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(query);
+      })
+      .sort(compareRows[sort]);
   }, [students, q, groupFilter, syncFilter, sort]);
 
-  if (loading && !data) {
-    return <SkeletonCards count={4} />;
-  }
+  // Size from the panel's real width, so sidebars and split screens work
+  const panelWidth = width || Math.max(280, window.width - 28);
+  const columns = panelWidth >= 1080 ? 3 : panelWidth >= 680 ? 2 : 1;
+  const wide = panelWidth >= 680;
+  const cardWidth = Math.floor((panelWidth - GAP * (columns - 1)) / columns);
+  const surface = { backgroundColor: p.card, borderColor: p.line };
 
-  const cardBg = dark ? colors.cardSurface : colors.surface;
-  const cardBorder = dark ? 'rgba(255,255,255,0.10)' : colors.line;
+  const sortIndex = SORTS.findIndex((o) => o.key === sort);
+  const nextSort = SORTS[(sortIndex + 1) % SORTS.length];
+
+  const stats = [
+    { key: 'all', label: 'Joined', value: summary.total, color: colors.ink },
+    { key: 'synced', label: 'Up to date', value: summary.upToDate, color: colors.okFg },
+    {
+      key: 'behind',
+      label: 'Needs sync',
+      value: summary.behind,
+      color: summary.behind > 0 ? colors.warnFg : colors.muted,
+    },
+  ];
+
+  if (loading && !data) return <SkeletonCards count={4} />;
 
   return (
-    <View style={styles.wrap}>
-      {err ? <Alert tone="bad" message={err} /> : null}
+    <View style={styles.wrap} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      {err ? <Alert type="error">{err}</Alert> : null}
 
-      {/* Summary strip + Refresh */}
-      <View style={styles.summaryRow}>
-        <View style={styles.summaryTiles}>
-          <StatTile
-            label="Joined"
-            value={summary.total}
-            active={syncFilter === 'all'}
-            onPress={() => setSyncFilter('all')}
-          />
-          <StatTile
-            label="Up to date"
-            value={summary.upToDate}
-            tone="ok"
-            active={syncFilter === 'synced'}
-            onPress={() => setSyncFilter(syncFilter === 'synced' ? 'all' : 'synced')}
-          />
-          <StatTile
-            label="Needs sync"
-            value={summary.behind}
-            tone={summary.behind > 0 ? 'warn' : 'neutral'}
-            active={syncFilter === 'behind'}
-            onPress={() => setSyncFilter(syncFilter === 'behind' ? 'all' : 'behind')}
-          />
-        </View>
-        <Pressable
-          onPress={load}
-          disabled={loading}
-          accessibilityRole="button"
-          accessibilityLabel="Refresh joined students"
-          style={({ pressed }) => [
-            styles.refreshBtn,
-            {
-              backgroundColor: cardBg,
-              borderColor: cardBorder,
-              opacity: loading ? 0.55 : pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          <RefreshCw size={15} color={colors.ink} />
-        </Pressable>
-      </View>
-
-      {/* Group filter pills */}
-      {(groupChips.length > 0 || hasUngrouped) && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsScroll}
-        >
-          <Pressable
-            onPress={() => setGroupFilter('all')}
-            accessibilityRole="button"
-            style={[
-              styles.chip,
-              {
-                backgroundColor: groupFilter === 'all' ? (dark ? '#F4F4F5' : colors.accent) : cardBg,
-                borderColor: groupFilter === 'all' ? 'transparent' : cardBorder,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.chipText,
-                { color: groupFilter === 'all' ? (dark ? '#111113' : '#FFFFFF') : colors.body },
-              ]}
-            >
-              All ({summary.total})
-            </Text>
-          </Pressable>
-          {groupChips.map((g) => {
-            const active = groupFilter === g.key;
+      <View style={[styles.toolbar, wide && styles.toolbarWide]}>
+        {/* Counts double as the sync filter */}
+        <View style={[styles.segment, surface, wide && styles.flex]}>
+          {stats.map((stat) => {
+            const active = syncFilter === stat.key;
             return (
               <Pressable
-                key={g.key}
-                onPress={() => setGroupFilter(active ? 'all' : g.key)}
+                key={stat.key}
+                onPress={() => setSyncFilter(active ? 'all' : stat.key)}
                 accessibilityRole="button"
-                style={[
-                  styles.chip,
-                  {
-                    backgroundColor: active ? (dark ? '#F4F4F5' : colors.accent) : cardBg,
-                    borderColor: active ? 'transparent' : cardBorder,
-                  },
-                ]}
+                accessibilityState={{ selected: active }}
+                style={[styles.segmentItem, active && { backgroundColor: p.soft }]}
               >
+                <Text style={[styles.statValue, { color: stat.color }]}>{stat.value}</Text>
                 <Text
-                  style={[
-                    styles.chipText,
-                    { color: active ? (dark ? '#111113' : '#FFFFFF') : colors.body },
-                  ]}
+                  style={[styles.statLabel, { color: active ? colors.ink : colors.muted }]}
+                  numberOfLines={1}
                 >
-                  {g.label} ({g.count})
+                  {stat.label}
                 </Text>
               </Pressable>
             );
           })}
-          {hasUngrouped && (
-            <Pressable
+        </View>
+
+        <View style={[styles.tools, wide && styles.flex]}>
+          <View style={[styles.search, surface]}>
+            <Search size={15} color={colors.muted} />
+            <TextInput
+              value={q}
+              onChangeText={setQ}
+              placeholder="Search students"
+              placeholderTextColor={colors.faint}
+              accessibilityLabel="Search by name, username, roll number or setup"
+              style={[styles.input, { color: colors.ink }]}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+            />
+            {!!q && (
+              <Pressable onPress={() => setQ('')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear search">
+                <X size={15} color={colors.muted} />
+              </Pressable>
+            )}
+          </View>
+
+          <Pressable
+            onPress={() => setSort(nextSort.key)}
+            accessibilityRole="button"
+            accessibilityLabel={`Sorted by ${SORTS[sortIndex].label}. Change to ${nextSort.label}`}
+            style={[styles.button, surface]}
+          >
+            <ArrowUpDown size={14} color={colors.muted} />
+            <Text style={[styles.buttonText, { color: colors.ink }]}>{SORTS[sortIndex].label}</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={load}
+            disabled={loading}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh joined students"
+            style={[styles.button, styles.iconButton, surface]}
+          >
+            {loading ? (
+              <ActivityIndicator size="small" color={colors.ink} />
+            ) : (
+              <RefreshCw size={15} color={colors.ink} />
+            )}
+          </Pressable>
+        </View>
+      </View>
+
+      {students.length > 0 && (groupChips.length > 0 || groupFilter === 'none') && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+          <Chip label="All groups" active={groupFilter === 'all'} onPress={() => setGroupFilter('all')} p={p} />
+          {groupChips.map((g) => (
+            <Chip
+              key={g.key}
+              label={g.label || g.key}
+              count={g.count}
+              active={groupFilter === g.key}
+              onPress={() => setGroupFilter(groupFilter === g.key ? 'all' : g.key)}
+              p={p}
+            />
+          ))}
+          {ungrouped > 0 && (
+            <Chip
+              label="No group"
+              count={ungrouped}
+              active={groupFilter === 'none'}
               onPress={() => setGroupFilter(groupFilter === 'none' ? 'all' : 'none')}
-              accessibilityRole="button"
-              style={[
-                styles.chip,
-                {
-                  backgroundColor: groupFilter === 'none' ? (dark ? '#F4F4F5' : colors.accent) : cardBg,
-                  borderColor: groupFilter === 'none' ? 'transparent' : cardBorder,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  { color: groupFilter === 'none' ? (dark ? '#111113' : '#FFFFFF') : colors.body },
-                ]}
-              >
-                No group
-              </Text>
-            </Pressable>
+              p={p}
+            />
           )}
         </ScrollView>
       )}
 
-      {/* Search + Sort + Sync filter bar */}
-      <View style={[styles.filterBar, { backgroundColor: cardBg, borderColor: cardBorder }]}>
-        <View
-          style={[
-            styles.searchBox,
-            {
-              backgroundColor: dark ? 'rgba(255,255,255,0.05)' : colors.inset,
-              borderColor: dark ? 'rgba(255,255,255,0.10)' : colors.lineSoft,
-            },
-          ]}
-        >
-          <Search size={15} color={colors.muted} />
-          <TextInput
-            value={q}
-            onChangeText={setQ}
-            placeholder="Search name, username, roll no., setup..."
-            placeholderTextColor={colors.faint}
-            style={[styles.searchInput, { color: colors.ink }]}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          {!!q && (
-            <Pressable onPress={() => setQ('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search">
-              <X size={15} color={colors.muted} />
-            </Pressable>
-          )}
-        </View>
-
-        <View style={styles.controlsRow}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.inlinePills}>
-            {SYNC_OPTIONS.map((opt) => {
-              const active = syncFilter === opt.key;
-              return (
-                <Pressable
-                  key={opt.key}
-                  onPress={() => setSyncFilter(opt.key)}
-                  accessibilityRole="button"
-                  style={[
-                    styles.miniChip,
-                    {
-                      backgroundColor: active ? colors.accentSoft : 'transparent',
-                      borderColor: active ? colors.accent : cardBorder,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.miniChipText, { color: active ? colors.accentInk : colors.muted }]}>
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          <View style={styles.inlinePills}>
-            {SORT_OPTIONS.map((opt) => {
-              const active = sort === opt.key;
-              return (
-                <Pressable
-                  key={opt.key}
-                  onPress={() => setSort(opt.key)}
-                  accessibilityRole="button"
-                  style={[
-                    styles.miniChip,
-                    {
-                      backgroundColor: active ? (dark ? 'rgba(255,255,255,0.12)' : colors.inset) : 'transparent',
-                      borderColor: active ? (dark ? 'rgba(255,255,255,0.22)' : colors.lineStrong) : cardBorder,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.miniChipText, { color: active ? colors.ink : colors.muted }]}>
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-      </View>
-
-      {/* Roster */}
-      {students.length === 0 ? (
+      {err && !data ? null : students.length === 0 ? (
         <EmptyState
           icon={Users}
           title="No students joined yet"
           message={
             data?.schedule?.status === 'published'
-              ? 'Students in matching groups will appear here as soon as they join your official schedule.'
+              ? 'Students in matching groups will appear here once they join your official schedule.'
               : 'Publish this schedule so students can find and join it.'
           }
         />
@@ -406,118 +369,28 @@ export default function StudentsPanel({ scheduleId, scheduleGroups = [], onCount
         <EmptyState
           icon={Search}
           title="No matching students"
-          message="Try clearing your search query, sync filter, or selected group."
+          message="Clear the search, sync filter or group to see more."
         />
       ) : (
         <FadeIn>
-          <View style={[styles.grid, twoCol && styles.gridTwo]}>
-            {visible.map((row) => {
-              const s = row.student || {};
-              const displayName = s.fullName || s.username || 'Student';
-              const metaParts = [
-                s.username ? `@${s.username}` : null,
-                s.rollNo || null,
-                s.branch || s.section ? [s.branch, s.section].filter(Boolean).join(' · ') : null,
-              ].filter(Boolean);
-
-              return (
-                <View
-                  key={row.setupId}
-                  style={[
-                    styles.studentCard,
-                    twoCol && styles.studentCardHalf,
-                    {
-                      backgroundColor: cardBg,
-                      borderColor: cardBorder,
-                    },
-                  ]}
-                >
-                  <View style={styles.cardTop}>
-                    <View style={styles.identityRow}>
-                      {s.avatar ? (
-                        <Image source={{ uri: s.avatar }} style={styles.avatarImg} />
-                      ) : (
-                        <View
-                          style={[
-                            styles.avatarFallback,
-                            {
-                              backgroundColor: colors.accentSoft,
-                              borderColor: dark ? 'rgba(99,102,241,0.35)' : colors.brandLine,
-                            },
-                          ]}
-                        >
-                          <Text style={[styles.avatarText, { color: colors.accentInk }]}>
-                            {initials(s.fullName, s.username)}
-                          </Text>
-                        </View>
-                      )}
-                      <View style={styles.identityText}>
-                        <Text style={[styles.studentName, { color: colors.ink }]} numberOfLines={1}>
-                          {displayName}
-                        </Text>
-                        {metaParts.length > 0 && (
-                          <Text style={[styles.studentMeta, { color: colors.muted }]} numberOfLines={1}>
-                            {metaParts.join(' · ')}
-                          </Text>
-                        )}
-                      </View>
-                    </View>
-
-                    {row.inSync ? (
-                      <Badge tone="green">
-                        <View style={styles.badgeInner}>
-                          <CheckCircle2 size={11} color={colors.okFg} />
-                          <Text style={[styles.badgeText, { color: colors.okFg }]}>Synced</Text>
-                        </View>
-                      </Badge>
-                    ) : (
-                      <Badge tone="amber">
-                        <View style={styles.badgeInner}>
-                          <Clock size={11} color={colors.warnFg} />
-                          <Text style={[styles.badgeText, { color: colors.warnFg }]}>
-                            {row.pendingUpdates} pending
-                            {row.lastSyncedContentRevision != null ? ` · rev ${row.lastSyncedContentRevision}` : ''}
-                          </Text>
-                        </View>
-                      </Badge>
-                    )}
-                  </View>
-
-                  <View style={styles.groupsWrap}>
-                    {(row.groups || []).length > 0 ? (
-                      row.groups.map((g) => (
-                        <View
-                          key={g.key}
-                          style={[
-                            styles.groupTag,
-                            {
-                              backgroundColor: dark ? 'rgba(255,255,255,0.06)' : colors.inset,
-                              borderColor: dark ? 'rgba(255,255,255,0.12)' : colors.lineSoft,
-                            },
-                          ]}
-                        >
-                          <Text style={[styles.groupTagText, { color: colors.body }]}>
-                            {g.label || g.key}
-                          </Text>
-                        </View>
-                      ))
-                    ) : (
-                      <Text style={[styles.noGroupsText, { color: colors.faint }]}>No groups selected</Text>
-                    )}
-                  </View>
-
-                  <View style={[styles.cardFooter, { borderTopColor: dark ? 'rgba(255,255,255,0.08)' : colors.lineSoft }]}>
-                    <Text style={[styles.footerText, { color: colors.muted }]} numberOfLines={1}>
-                      Joined {row.joinedAt ? fmtDate(row.joinedAt) : '—'}
-                    </Text>
-                    <Text style={[styles.footerText, { color: colors.faint, flex: 1, textAlign: 'right' }]} numberOfLines={1}>
-                      Setup: {row.setupName || '—'}
-                    </Text>
-                  </View>
+          {columns === 1 ? (
+            // Phones: one surface with dividers is the most compact
+            <View style={[styles.list, surface]}>
+              {visible.map((row, i) => (
+                <View key={row.setupId} style={i > 0 && [styles.divider, { borderTopColor: p.line }]}>
+                  <StudentRow row={row} p={p} />
                 </View>
-              );
-            })}
-          </View>
+              ))}
+            </View>
+          ) : (
+            <View style={styles.grid}>
+              {visible.map((row) => (
+                <View key={row.setupId} style={[styles.card, surface, { width: cardWidth }]}>
+                  <StudentRow row={row} p={p} />
+                </View>
+              ))}
+            </View>
+          )}
         </FadeIn>
       )}
     </View>
@@ -525,112 +398,88 @@ export default function StudentsPanel({ scheduleId, scheduleGroups = [], onCount
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 14 },
-  summaryRow: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
-  summaryTiles: { flex: 1, flexDirection: 'row', gap: 8 },
-  statTile: {
+  wrap: { gap: GAP },
+  flex: { flex: 1 },
+  toolbar: { gap: 8 },
+  toolbarWide: { flexDirection: 'row', alignItems: 'center' },
+
+  segment: { flexDirection: 'row', borderWidth: 1, borderRadius: 14, padding: 3, gap: 3 },
+  segmentItem: {
     flex: 1,
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    minHeight: 62,
-    justifyContent: 'space-between',
-  },
-  statLabel: { fontSize: 11, fontWeight: '600' },
-  statVal: { fontSize: 20, fontWeight: '800', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
-  refreshBtn: {
-    width: 46,
-    minHeight: 46,
-    borderRadius: 16,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chipsScroll: { gap: 8, paddingVertical: 2 },
-  chip: {
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    minHeight: 36,
-    justifyContent: 'center',
-  },
-  chipText: { fontSize: 12.5, fontWeight: '700' },
-  filterBar: {
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 12,
-    gap: 10,
-  },
-  searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'center',
+    gap: 5,
+    minHeight: 34,
+    borderRadius: 11,
+    paddingHorizontal: 4,
+  },
+  statValue: { fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  statLabel: { fontSize: 11.5, fontWeight: '600', flexShrink: 1 },
+
+  tools: { flexDirection: 'row', gap: 8 },
+  search: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    height: 42,
+    borderWidth: 1,
     borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    minHeight: 44,
-  },
-  searchInput: { flex: 1, fontSize: 14, paddingVertical: 8 },
-  controlsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  inlinePills: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  miniChip: {
-    borderRadius: 999,
-    borderWidth: 1,
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    minHeight: 32,
-    justifyContent: 'center',
   },
-  miniChipText: { fontSize: 11.5, fontWeight: '600' },
-  grid: { gap: 10 },
-  gridTwo: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  studentCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 14,
-    gap: 10,
-  },
-  studentCardHalf: { width: '48.8%' },
-  cardTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
-  identityRow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  avatarImg: { width: 38, height: 38, borderRadius: 19 },
-  avatarFallback: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: { fontSize: 13, fontWeight: '800' },
-  identityText: { flex: 1, minWidth: 0 },
-  studentName: { fontSize: 14.5, fontWeight: '700' },
-  studentMeta: { fontSize: 11.5, marginTop: 2 },
-  badgeInner: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  badgeText: { fontSize: 11, fontWeight: '700' },
-  groupsWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  groupTag: {
-    borderRadius: 8,
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  groupTagText: { fontSize: 11.5, fontWeight: '600' },
-  noGroupsText: { fontSize: 12, fontStyle: 'italic' },
-  cardFooter: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 8,
+  input: { flex: 1, minWidth: 0, fontSize: 13.5, paddingVertical: 0 },
+  button: {
+    height: 42,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+    justifyContent: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 10,
   },
-  footerText: { fontSize: 11.5 },
+  iconButton: { width: 42, paddingHorizontal: 0 },
+  buttonText: { fontSize: 12, fontWeight: '700' },
+
+  chips: { gap: 6 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 30,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 11,
+  },
+  chipText: { fontSize: 12, fontWeight: '700' },
+  chipCount: { fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] },
+
+  list: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
+  card: { borderWidth: 1, borderRadius: 16 },
+
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 11 },
+  avatar: { width: 34, height: 34, borderRadius: 17 },
+  avatarFallback: { alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 12, fontWeight: '800' },
+  rowBody: { flex: 1, minWidth: 0, gap: 3 },
+  line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  name: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
+  meta: { fontSize: 11.5 },
+  pending: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  pendingText: { fontSize: 10.5, fontWeight: '700' },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  tag: { borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
+  tagText: { fontSize: 10.5, fontWeight: '600' },
+  small: { fontSize: 11 },
 });

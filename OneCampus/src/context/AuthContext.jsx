@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import API, {
+import {
   loginUser,
   logoutUser,
   fetchCurrentUser,
@@ -9,6 +9,7 @@ import API, {
   hydrateSession,
   onSessionExpired,
 } from '@/api/axios';
+import { warmBackend } from '@/api/warmup';
 import { hydrateActiveSetup, resolveActiveSetup } from '@/api/endpoints';
 import { hydrateCached } from '@/lib/appCache';
 
@@ -54,9 +55,7 @@ export const AuthProvider = ({ children }) => {
         resolveActiveSetup().catch(() => {});
       } else {
         setLoading(false);
-        if (!process.env.JEST_WORKER_ID) {
-          API.get('/health').catch(() => {});
-        }
+        warmBackend();
       }
     })();
 
@@ -70,25 +69,15 @@ export const AuthProvider = ({ children }) => {
   const login = useCallback(async (credentials) => {
     const { user: loggedIn, accountRestored } = await loginUser(credentials);
     setLastLoginRestored(accountRestored);
-
-    try {
-      const confirmed = await fetchCurrentUser();
-      const finalUser = confirmed || loggedIn;
-      setUser(finalUser);
-      return finalUser;
-    } catch (error) {
-      if (error?.response?.status === 401) {
-        clearSession();
-        setUser(null);
-        throw new Error(
-          'You logged in, but the server rejected your session token. ' +
-            'This is a server setup problem (token not read from the Authorization header, ' +
-            'or ACCESS_TOKEN_SECRET differs). Please tell the developer.'
-        );
-      }
-      setUser(loggedIn);
-      return loggedIn;
-    }
+    setUser(loggedIn);
+    resolveActiveSetup().catch(() => {});
+    // Confirm the session token in the background without blocking navigation.
+    fetchCurrentUser()
+      .then((confirmed) => {
+        if (confirmed) setUser(confirmed);
+      })
+      .catch(() => {});
+    return loggedIn;
   }, []);
 
   const register = useCallback(async (payload) => registerUser(payload), []);

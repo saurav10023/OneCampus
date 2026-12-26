@@ -430,8 +430,12 @@ const Setups = () => {
 
           {!current ? (
             <Notice
-              title="No current setup"
-              text="Make one of your setups current to open Today, Timetable, Attendance and Calendar."
+              title={counts.active === 0 && counts.archived > 0 ? 'Previous semester archived' : 'No current setup'}
+              text={
+                counts.active === 0 && counts.archived > 0
+                  ? 'All your previous setups are archived read-only. Create a new setup to start tracking a new semester.'
+                  : 'Make one of your active setups current to open Today, Timetable, Attendance and Calendar.'
+              }
               action={<Btn primary icon={Plus} label="Create new setup" onPress={create} />}
             />
           ) : null}
@@ -456,8 +460,23 @@ const Setups = () => {
 
           {visible.length === 0 ? (
             <Notice
-              title={filter === 'archived' ? 'No archived setups' : showHero ? "That's your only active setup" : 'Nothing here'}
-              text={filter === 'archived' ? 'Old semesters will appear here when you archive them.' : 'Create another one whenever a new semester begins.'}
+              title={
+                filter === 'archived'
+                  ? 'No archived setups'
+                  : showHero
+                    ? "That's your only active setup"
+                    : counts.archived > 0
+                      ? 'No active setups'
+                      : 'Nothing here'
+              }
+              text={
+                filter === 'archived'
+                  ? 'Old semesters will appear here when you archive them.'
+                  : counts.archived > 0 && !showHero
+                    ? 'Your previous semesters are archived below. Create a new setup whenever a new semester begins.'
+                    : 'Create another one whenever a new semester begins.'
+              }
+              action={counts.archived > 0 && filter === 'active' && !showHero ? <Btn primary icon={Plus} label="Create new setup" onPress={create} /> : null}
             />
           ) : (
             <View style={styles.stack}>

@@ -7,7 +7,8 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { Link, Navigate, useNavigate } from '@/lib/router';
 import { Alert } from '@/components/Ui';
-import { AuthHero, AuthInput, AuthTabs, FadeIn, useShake } from '@/components/AuthKit';
+import { AuthHero, AuthInput, AuthServerStatus, AuthTabs, FadeIn, useShake, useSubmitElapsed } from '@/components/AuthKit';
+import { useBackendWarmup } from '@/api/warmup';
 import { errMsg } from '@/api/endpoints';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { useScroll } from '@/ScrollToTop';
@@ -227,6 +228,9 @@ const Register = () => {
   const [mobileTouched, setMobileTouched] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [submitStartedAt, setSubmitStartedAt] = useState(0);
+  const warmup = useBackendWarmup({ autoWarm: !user, trackElapsed: true });
+  const submitElapsed = useSubmitElapsed(submitStartedAt);
 
   useEffect(() => {
     Animated.timing(progress, {
@@ -301,6 +305,7 @@ const Register = () => {
     });
 
     setLoading(true);
+    setSubmitStartedAt(Date.now());
     try {
       await register(payload);
       navigate('/login', { replace: true, state: { registered: true } });
@@ -308,6 +313,7 @@ const Register = () => {
       fail(errMsg(err, "We couldn't create your account. Please check your details and try again."));
     } finally {
       setLoading(false);
+      setSubmitStartedAt(0);
     }
   };
 
@@ -341,6 +347,13 @@ const Register = () => {
         <FadeIn delay={130}>
           <Animated.View style={shakeStyle}>
             <Panel style={styles.card}>
+              <AuthServerStatus
+                status={warmup.status}
+                isWarming={warmup.isWarming}
+                showReadyBanner={warmup.showReadyBanner}
+                elapsedSec={warmup.elapsedSec}
+                onRetry={() => warmup.warmBackend({ force: true })}
+              />
               {error ? <Alert type="error">{error}</Alert> : null}
 
               <View style={styles.progressWrap}>
@@ -495,13 +508,30 @@ const Register = () => {
                   </Pressable>
                 ) : null}
                 <PrimaryBtn
-                  label={step < 2 ? 'Continue' : loading ? 'Creating account...' : 'Create account'}
+                  label={
+                    step < 2
+                      ? 'Continue'
+                      : loading
+                        ? submitElapsed >= 8
+                          ? warmup.isWarm
+                            ? `Creating account (${submitElapsed}s)...`
+                            : `Waking server (${submitElapsed}s)...`
+                          : submitElapsed >= 2 && !warmup.isWarm
+                            ? 'Waking up server...'
+                            : 'Creating account...'
+                        : 'Create account'
+                  }
                   icon={ArrowRight}
                   onPress={step < 2 ? next : submit}
                   loading={loading}
                   style={styles.primaryBtn}
                 />
               </View>
+              {step === 2 && loading && submitElapsed >= 3 && !warmup.isWarm ? (
+                <Text style={[styles.wakeHint, { color: colors.muted }]}>
+                  Hang tight — the server is starting up from sleep.
+                </Text>
+              ) : null}
 
               <View style={[styles.footer, { borderTopColor: lineColor }]}>
                 <Text style={[styles.footerText, { color: colors.muted }]}>Already registered? </Text>
@@ -527,6 +557,7 @@ const styles = StyleSheet.create({
   btnText: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
   actions: { flexDirection: 'row', gap: 8 },
   primaryBtn: { flex: 1 },
+  wakeHint: { fontSize: 12, textAlign: 'center', marginTop: 2 },
 
   progressWrap: { gap: 4 },
   progressTrack: { height: 3, borderRadius: 999, overflow: 'hidden' },

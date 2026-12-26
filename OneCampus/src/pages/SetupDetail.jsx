@@ -398,7 +398,14 @@ const SetupDetail = () => {
     );
   }
 
-  if (!setup) return null;
+  if (!setup) {
+    return (
+      <View style={[styles.page, styles.stack]}>
+        <Alert type="warning">This setup was deleted or is no longer available.</Alert>
+        <BackLink color={accentText(colors, dark)} label="Back to all setups" />
+      </View>
+    );
+  }
 
   const readOnly = setup.status === 'archived';
   const isCurrent = setup._id === user?.activeSetupId && !readOnly;

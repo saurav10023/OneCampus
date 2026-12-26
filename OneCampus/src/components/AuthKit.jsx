@@ -1,5 +1,6 @@
 import React, { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { CheckCircle2, RefreshCw, WifiOff } from 'lucide-react-native';
 import { useNavigate } from '@/lib/router';
 import { useThemeTokens } from '@/styles/darkTheme';
 import BrandLogo from '@/components/BrandLogo';
@@ -45,6 +46,86 @@ export const useShake = () => {
     ).start();
   }, [x]);
   return [{ transform: [{ translateX: x }] }, shake];
+};
+
+export const useSubmitElapsed = (startedAt) => {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!startedAt) return undefined;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [startedAt]);
+
+  return startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0;
+};
+
+export const AuthServerStatus = ({ status, isWarming, showReadyBanner, elapsedSec, onRetry }) => {
+  const { colors } = useThemeTokens();
+
+  if (isWarming && elapsedSec >= 2) {
+    return (
+      <View
+        accessibilityRole="text"
+        accessibilityLiveRegion="polite"
+        style={[styles.statusBanner, { backgroundColor: colors.warnBg, borderColor: colors.warnLine }]}
+      >
+        <View style={styles.statusLeft}>
+          <View style={[styles.statusDot, { backgroundColor: colors.warnSolid }]} />
+          <View style={styles.statusTextWrap}>
+            <Text style={[styles.statusTitle, { color: colors.warnInk }]} numberOfLines={1}>
+              Waking up server...
+            </Text>
+            <Text style={[styles.statusSub, { color: colors.warnFg }]}>
+              Free server sleeps when idle (~20–40s on first visit).
+            </Text>
+          </View>
+        </View>
+        <Text style={[styles.statusTimer, { color: colors.warnFg }]}>{elapsedSec}s</Text>
+      </View>
+    );
+  }
+
+  if (showReadyBanner) {
+    return (
+      <View
+        accessibilityRole="text"
+        accessibilityLiveRegion="polite"
+        style={[styles.statusBanner, { backgroundColor: colors.okBg, borderColor: colors.okLine }]}
+      >
+        <View style={styles.statusLeft}>
+          <CheckCircle2 size={16} color={colors.okIcon} />
+          <Text style={[styles.statusTitle, { color: colors.okInk }]}>Server is awake and ready</Text>
+        </View>
+      </View>
+    );
+  }
+
+  if (status === 'unreachable') {
+    return (
+      <View style={[styles.statusBanner, { backgroundColor: colors.inset, borderColor: colors.line }]}>
+        <View style={styles.statusLeft}>
+          <WifiOff size={15} color={colors.muted} />
+          <Text style={[styles.statusSub, { color: colors.muted }]} numberOfLines={1}>
+            Server did not respond yet.
+          </Text>
+        </View>
+        {onRetry ? (
+          <Pressable
+            onPress={onRetry}
+            hitSlop={8}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.retryBtn, pressed && { opacity: 0.7 }]}
+          >
+            <RefreshCw size={12} color={colors.accentSoft} />
+            <Text style={[styles.retryText, { color: colors.accentSoft }]}>Retry</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  }
+
+  return null;
 };
 
 /** Log in / Create account switcher. */
@@ -233,4 +314,23 @@ const styles = StyleSheet.create({
   inputTrailing: { paddingRight: 48 },
   hintText: { fontSize: 12, marginTop: 2 },
   errHint: { fontSize: 12, marginTop: 2 },
+
+  statusBanner: {
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  statusLeft: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  statusDot: { width: 8, height: 8, borderRadius: 4 },
+  statusTextWrap: { flex: 1, minWidth: 0, gap: 1 },
+  statusTitle: { fontSize: 12.5, fontWeight: '700' },
+  statusSub: { fontSize: 11.5, lineHeight: 15 },
+  statusTimer: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  retryBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 2 },
+  retryText: { fontSize: 12, fontWeight: '700' },
 });

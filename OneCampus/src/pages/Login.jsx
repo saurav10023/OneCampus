@@ -14,13 +14,14 @@ import { useAuth } from '@/context/AuthContext';
 import { Link, Navigate, useLocation } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { Alert, Checkbox } from '@/components/Ui';
-import { AuthHero, AuthInput, AuthTabs, FadeIn, useShake } from '@/components/AuthKit';
+import { AuthHero, AuthInput, AuthServerStatus, AuthTabs, FadeIn, useShake, useSubmitElapsed } from '@/components/AuthKit';
 import {
   getSavedAccounts,
   hydrateSession,
   removeSavedAccount,
   saveLoginAccount,
 } from '@/api/axios';
+import { useBackendWarmup } from '@/api/warmup';
 import { errDetails } from '@/api/endpoints';
 import { useThemeTokens } from '@/styles/darkTheme';
 
@@ -156,8 +157,11 @@ const Login = () => {
   const [error, setError] = useState('');
   const [errorDetail, setErrorDetail] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [submitStartedAt, setSubmitStartedAt] = useState(0);
   const [showDetails, setShowDetails] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(null);
+  const warmup = useBackendWarmup({ autoWarm: !user, trackElapsed: true });
+  const submitElapsed = useSubmitElapsed(submitStartedAt);
 
   // An unconfirmed remove disarms itself.
   useEffect(() => {
@@ -198,6 +202,7 @@ const Login = () => {
   const runLogin = async ({ id, pw, shouldSave, fromOneTap }) => {
     setError('');
     setErrorDetail(null);
+    setSubmitStartedAt(Date.now());
     if (fromOneTap) setOneTapId(id);
     else setLoading(true);
 
@@ -215,6 +220,7 @@ const Login = () => {
       if (aliveRef.current) {
         setLoading(false);
         setOneTapId(null);
+        setSubmitStartedAt(0);
       }
     }
   };
@@ -264,6 +270,13 @@ const Login = () => {
         <FadeIn delay={130}>
           <Animated.View style={shakeStyle}>
             <Panel style={styles.card}>
+              <AuthServerStatus
+                status={warmup.status}
+                isWarming={warmup.isWarming}
+                showReadyBanner={warmup.showReadyBanner}
+                elapsedSec={warmup.elapsedSec}
+                onRetry={() => warmup.warmBackend({ force: true })}
+              />
               {notice ? <Alert type="success">{notice}</Alert> : null}
               {error ? <Alert type="error">{error}</Alert> : null}
               {errorDetail ? (
@@ -421,7 +434,17 @@ const Login = () => {
                 />
 
                 <PrimaryBtn
-                  label={loading ? 'Logging in...' : 'Log in'}
+                  label={
+                    loading
+                      ? submitElapsed >= 8
+                        ? warmup.isWarm
+                          ? `Still logging in (${submitElapsed}s)...`
+                          : `Waking server (${submitElapsed}s)...`
+                        : submitElapsed >= 2 && !warmup.isWarm
+                          ? 'Waking up server...'
+                          : 'Logging in...'
+                      : 'Log in'
+                  }
                   icon={ArrowRight}
                   iconAfter
                   onPress={submit}
@@ -429,6 +452,11 @@ const Login = () => {
                   disabled={busy}
                   style={styles.submitBtn}
                 />
+                {busy && submitElapsed >= 3 && !warmup.isWarm ? (
+                  <Text style={[styles.wakeHint, { color: colors.muted }]}>
+                    Hang tight — the server is starting up from sleep.
+                  </Text>
+                ) : null}
               </View>
 
               <View style={[styles.footer, { borderTopColor: lineColor }]}>
@@ -458,6 +486,7 @@ const styles = StyleSheet.create({
 
   eyeBtn: { position: 'absolute', right: 4, width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   submitBtn: { marginTop: 2 },
+  wakeHint: { fontSize: 12, textAlign: 'center', marginTop: 2 },
 
   footer: { paddingTop: 10, borderTopWidth: HAIR, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' },
   footerText: { fontSize: 13 },

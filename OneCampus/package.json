@@ -1,10 +1,11 @@
 {
   "name": "OneCampus",
-  "version": "1.0.1",
+  "version": "1.1.1",
   "private": true,
   "scripts": {
     "android": "react-native run-android",
     "android:debug": "react-native run-android --appIdSuffix debug",
+    "android:bundle": "cd android && .\\gradlew.bat bundleRelease",
     "ios": "react-native run-ios",
     "lint": "eslint .",
     "start": "react-native start",

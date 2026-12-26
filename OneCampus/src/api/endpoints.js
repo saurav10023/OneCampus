@@ -21,7 +21,19 @@ export const toDateInput = (d) => (d ? String(d).slice(0, 10) : '');
 
 export const errMsg = (e, fallback = 'Something went wrong') => {
   const d = e?.response?.data;
-  if (!d) return e?.message || fallback;
+  if (!d || typeof d === 'string') {
+    const status = e?.response?.status;
+    if (status === 502 || status === 503 || status === 504) {
+      return 'The server is still waking up. Please try again in a few seconds.';
+    }
+    if (e?.code === 'ECONNABORTED') {
+      return 'The server took too long to respond while waking up. Please try again.';
+    }
+    if (e?.message === 'Network Error' && !e?.response) {
+      return 'Could not reach the server. Check your connection or try again in a moment.';
+    }
+    return e?.message || fallback;
+  }
   const extra = Array.isArray(d.errors) && d.errors.length ? ` (${d.errors.join(', ')})` : '';
   return `${d.message || fallback}${extra}`;
 };
@@ -146,11 +158,17 @@ export const resolveActiveSetup = async () =>
     }
 
     const list = await setupsApi.list();
-    const hasSetups = list.length > 0;
+    const setupsCount = list.length;
+    const archivedCount = list.filter((s) => s.status === 'archived').length;
+    const activatableCount = setupsCount - archivedCount;
+    const hasSetups = setupsCount > 0;
     const result = {
       setup: null,
       noSetup: true,
       hasSetups,
+      setupsCount,
+      archivedCount,
+      activatableCount,
       redirectTo: hasSetups ? '/setups' : '/onboarding/setup',
     };
     setCached('activeSetup', result);

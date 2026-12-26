@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable } from 'react-native';
-import { StackActions, createNavigationContainerRef } from '@react-navigation/native';
+import { NavigationContext, StackActions, createNavigationContainerRef } from '@react-navigation/native';
 
 export const navigationRef = createNavigationContainerRef();
 
@@ -259,13 +259,22 @@ export function useSearchParams() {
 
 export function Navigate({ to, replace = false, state = null }) {
   const navigate = useNavigate();
+  const nav = useContext(NavigationContext);
+  const { pathname } = useLocation();
   const lastKeyRef = useRef('');
+
   useEffect(() => {
-    const key = `${typeof to === 'string' ? to : JSON.stringify(to)}|${replace}`;
+    const focused = typeof nav?.isFocused === 'function' ? nav.isFocused() : true;
+    if (!focused) {
+      lastKeyRef.current = '';
+      return;
+    }
+    const key = `${typeof to === 'string' ? to : JSON.stringify(to)}|${replace}|${pathname}`;
     if (lastKeyRef.current === key) return;
     lastKeyRef.current = key;
     navigate(to, { replace, state });
-  }, [to, replace, state, navigate]);
+  }, [to, replace, state, navigate, nav, pathname]);
+
   return null;
 }
 

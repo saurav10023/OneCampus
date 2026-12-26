@@ -14,6 +14,17 @@ const EVENT_TYPES = ['holiday', 'exam', 'quiz'];
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+/* Order for today: 0 = not marked, 1 = marked, 2 = nothing to mark */
+const markRank = (c) => {
+  if (
+    c.lock === 'official_cancellation' ||
+    c.lock === 'outside_range' ||
+    c.status === 'cancelled' ||
+    c.status === 'not_counted'
+  ) return 2;
+  return !c.status || c.status === 'pending' ? 0 : 1;
+};
+
 /* Dark mode: smoked inset + crisp line tokens matching Frontend */
 const DARK = {
   fill: 'rgba(255,255,255,0.055)',
@@ -454,6 +465,8 @@ export default function ScheduleCard({
   const todayClasses = Array.isArray(today?.classes) ? today.classes : [];
   const classes = isToday ? todayClasses : dayOf(iso)?.classes;
   const known = classes != null;
+  /* Today: unmarked first. sort() is stable, so time order stays within each group */
+  const rows = isToday && known ? [...classes].sort((a, b) => markRank(a) - markRank(b)) : classes;
   const nextId = isToday ? today?.nextClass?.id : null;
   const dayEvents = isToday
     ? today?.events || []
@@ -618,7 +631,7 @@ export default function ScheduleCard({
               ))
             )
           ) : classes.length ? (
-            classes.map((c) => (
+            rows.map((c) => (
               <AttendanceClassRow
                 key={c.id}
                 c={c}

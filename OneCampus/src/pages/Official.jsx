@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { ArrowLeft, CheckCheck, ChevronDown, ChevronUp, Megaphone, RefreshCw, RotateCcw, SlidersHorizontal } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
-import { Link, Navigate, useNavigate, useSearchParams } from '@/lib/router';
+import { Link, useNavigate, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { Alert, Badge, PageSpinner } from '@/components/Ui';
+import NoSetupNavigator from '@/components/NoSetupNavigator';
 import OfficialJoin from '@/components/OfficialJoin';
 import SetupEndedPrompt from '@/components/SetupEndedPrompt';
 import { Btn, Panel, rgba, surface, tint } from '@/components/LiquidKit';
@@ -153,7 +154,20 @@ const Official = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { colors, dark } = useThemeTokens();
-  const [st, setSt] = useState({ loading: true, error: '', noSetup: false, setup: null, status: null, joined: false, updates: [], optOuts: [] });
+  const [st, setSt] = useState({
+    loading: true,
+    error: '',
+    noSetup: false,
+    hasSetups: false,
+    setupsCount: 0,
+    archivedCount: 0,
+    activatableCount: 0,
+    setup: null,
+    status: null,
+    joined: false,
+    updates: [],
+    optOuts: [],
+  });
   const [busy, setBusy] = useState('');
   const [flash, setFlash] = useState(null);
   const [leaving, setLeaving] = useState(false);
@@ -173,14 +187,37 @@ const Official = () => {
     try {
       const resolved = await resolveActiveSetup();
       if (resolved.noSetup || !resolved.setup) {
-        return setSt((p) => ({ ...p, loading: false, noSetup: true, redirectTo: resolved.redirectTo }));
+        return setSt((p) => ({
+          ...p,
+          loading: false,
+          noSetup: true,
+          hasSetups: Boolean(resolved.hasSetups),
+          setupsCount: resolved.setupsCount ?? (resolved.hasSetups ? 1 : 0),
+          archivedCount: resolved.archivedCount ?? 0,
+          activatableCount: resolved.activatableCount ?? 0,
+          setup: null,
+          redirectTo: resolved.redirectTo,
+        }));
       }
       const setup = resolved.setup;
       const id = setup._id;
       const status = await officialApi.status(id);
       const joined = Boolean(status?.officialStatus === 'joined' || status?.joined || status?.isJoined || setup.officialScheduleId);
       const [updates, optOuts] = await Promise.all([joined ? officialApi.updates(id) : [], officialApi.optOuts(id).catch(() => [])]);
-      setSt({ loading: false, error: '', noSetup: false, setup, status, joined, updates, optOuts });
+      setSt({
+        loading: false,
+        error: '',
+        noSetup: false,
+        hasSetups: true,
+        setupsCount: 1,
+        archivedCount: 0,
+        activatableCount: 1,
+        setup,
+        status,
+        joined,
+        updates,
+        optOuts,
+      });
     } catch (e) {
       setSt((p) => ({ ...p, loading: false, error: msg(e, 'Could not load the official schedule') }));
     }
@@ -212,7 +249,23 @@ const Official = () => {
   }
 
   const { setup, status, joined, updates, optOuts, loading, error, noSetup } = st;
-  if (noSetup) return <Navigate to={st.redirectTo || ROUTES.setup} replace />;
+  if (noSetup) {
+    return (
+      <View style={[styles.page, wide && styles.pageWide]}>
+        <NoSetupNavigator
+          hasSetups={st.hasSetups}
+          setupsCount={st.setupsCount}
+          archivedCount={st.archivedCount}
+          activatableCount={st.activatableCount}
+          contextLabel="Official schedule"
+          showHomeLink
+          onRefresh={load}
+          refreshing={loading}
+          user={user}
+        />
+      </View>
+    );
+  }
 
   const sid = setup?._id;
   const schedule = status?.schedule ?? status?.officialSchedule;

@@ -411,10 +411,34 @@ describe('Login and Dashboard flow', () => {
       .map((n) => n.children.filter((c) => typeof c === 'string').join(''))
       .join('\n');
 
-    expect(allTexts).toContain('Set up your semester');
-    expect(allTexts).toContain('Create setup and continue');
+    expect(allTexts).toContain('No active semester setup');
+    expect(allTexts).toContain('Create new setup');
 
-    // Also verify navigating to Home redirects to Onboarding when 0 setups exist
+    // Pressing "Create new setup" navigates to Onboarding cleanly
+    const createBtn = tree.root.findAll(
+      (n) =>
+        typeof n.props?.onPress === 'function' &&
+        n.props?.accessibilityRole === 'button' &&
+        n.findAll((x) => x.children?.some?.((c) => typeof c === 'string' && c === 'Create new setup')).length > 0
+    )[0];
+    expect(createBtn).toBeTruthy();
+    await act(async () => {
+      createBtn.props.onPress();
+    });
+    for (let i = 0; i < 8; i += 1) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+
+    const onboardTexts = tree.root
+      .findAll((n) => Array.isArray(n.children))
+      .map((n) => n.children.filter((c) => typeof c === 'string').join(''))
+      .join('\n');
+    expect(onboardTexts).toContain('Set up your semester');
+    expect(onboardTexts).toContain('Create setup and continue');
+
+    // Navigating back to Home shows the non-blank navigator instead of blanking out
     const homeLink = tree.root.findAll((n) => n.props?.to === '/')[0];
     await act(async () => {
       const pressable = homeLink.find((n) => typeof n.props?.onPress === 'function');
@@ -430,7 +454,8 @@ describe('Login and Dashboard flow', () => {
       .findAll((n) => Array.isArray(n.children))
       .map((n) => n.children.filter((c) => typeof c === 'string').join(''))
       .join('\n');
-    expect(homeTexts).toContain('Set up your semester');
+    expect(homeTexts).toContain('No active semester setup');
+    expect(homeTexts).toContain('Create new setup');
 
     await act(async () => {
       tree.unmount();
@@ -525,11 +550,35 @@ describe('Login and Dashboard flow', () => {
       .map((n) => n.children.filter((c) => typeof c === 'string').join(''))
       .join('\n');
 
-    expect(allTexts).toContain('Your setups');
-    expect(allTexts).toContain('No current setup');
-    expect(allTexts).toContain('Sem 5');
+    expect(allTexts).toContain('Previous semester archived');
+    expect(allTexts).toContain('View archived setups');
 
-    // Also verify navigating to Home opens Setups instead of a dead-end empty Home screen
+    // Pressing "View archived setups" opens Setups showing the archived semester
+    const setupsBtn = tree.root.findAll(
+      (n) =>
+        typeof n.props?.onPress === 'function' &&
+        n.props?.accessibilityRole === 'button' &&
+        n.findAll((x) => x.children?.some?.((c) => typeof c === 'string' && c === 'View archived setups')).length > 0
+    )[0];
+    expect(setupsBtn).toBeTruthy();
+    await act(async () => {
+      setupsBtn.props.onPress();
+    });
+    for (let i = 0; i < 8; i += 1) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+
+    const setupsTexts = tree.root
+      .findAll((n) => Array.isArray(n.children))
+      .map((n) => n.children.filter((c) => typeof c === 'string').join(''))
+      .join('\n');
+    expect(setupsTexts).toContain('Your setups');
+    expect(setupsTexts).toContain('Previous semester archived');
+    expect(setupsTexts).toContain('Sem 5');
+
+    // Navigating back to Home keeps showing the archived recovery navigator instead of blanking
     const homeLink = tree.root.findAll((n) => n.props?.to === '/')[0];
     await act(async () => {
       const pressable = homeLink.find((n) => typeof n.props?.onPress === 'function');
@@ -545,7 +594,7 @@ describe('Login and Dashboard flow', () => {
       .findAll((n) => Array.isArray(n.children))
       .map((n) => n.children.filter((c) => typeof c === 'string').join(''))
       .join('\n');
-    expect(homeTexts).toContain('Your setups');
+    expect(homeTexts).toContain('Previous semester archived');
 
     await act(async () => {
       tree.unmount();

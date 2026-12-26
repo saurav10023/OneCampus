@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { Navigate, OutletDataProvider } from '@/lib/router';
+import { OutletDataProvider } from '@/lib/router';
+import { AuthContext } from '@/context/AuthContext';
 import { usePullToRefresh } from '@/ScrollToTop';
 import {
   errMsg,
@@ -9,34 +10,42 @@ import {
   hydrateActiveSetup,
   resolveActiveSetup,
 } from '@/api/endpoints';
+import { subscribeCacheInvalidation } from '@/lib/appCache';
 import { Alert, Button, PageSpinner } from '@/components/Ui';
+import NoSetupNavigator from '@/components/NoSetupNavigator';
 
 const REVALIDATE_MS = 15000;
 
 const toState = (resolved) => ({
   loading: false,
   setup: resolved?.setup || null,
-  redirect: resolved?.noSetup ? resolved.redirectTo : '',
+  noSetup: Boolean(resolved?.noSetup || !resolved?.setup),
+  hasSetups: Boolean(resolved?.hasSetups),
+  setupsCount: resolved?.setupsCount ?? (resolved?.hasSetups ? 1 : 0),
+  archivedCount: resolved?.archivedCount ?? 0,
+  activatableCount: resolved?.activatableCount ?? 0,
   error: '',
 });
 
 const ActiveSetupRoute = ({ children }) => {
+  const user = useContext(AuthContext)?.user;
   const [state, setState] = useState(() => {
     const cached = getCachedActiveSetup();
     return cached
       ? toState(cached)
-      : { loading: true, setup: null, redirect: '', error: '' };
+      : { loading: true, setup: null, noSetup: false, hasSetups: false, setupsCount: 0, archivedCount: 0, activatableCount: 0, error: '' };
   });
 
   const aliveRef = useRef(true);
   const setupRef = useRef(state.setup);
+  const staleInvalidatedRef = useRef(false);
   setupRef.current = state.setup;
 
   useEffect(() => {
     aliveRef.current = true;
     if (!setupRef.current) {
       hydrateActiveSetup().then((persisted) => {
-        if (aliveRef.current && persisted?.setup && !setupRef.current) {
+        if (aliveRef.current && persisted?.setup && !setupRef.current && !staleInvalidatedRef.current) {
           setState(toState(persisted));
         }
       });
@@ -55,16 +64,22 @@ const ActiveSetupRoute = ({ children }) => {
     try {
       const resolved = await resolveActiveSetup();
       if (!aliveRef.current) return null;
+      staleInvalidatedRef.current = false;
       setState(toState(resolved));
       return resolved.setup;
     } catch (e) {
       if (!aliveRef.current) return null;
-      // If we already rendered a cached setup, keep it visible instead of blanking the screen on a transient error.
-      if (setupRef.current) return setupRef.current;
+      // Keep cached setup visible across transient errors unless setup identity was explicitly invalidated.
+      if (setupRef.current && !staleInvalidatedRef.current) return setupRef.current;
+      setupRef.current = null;
       setState({
         loading: false,
         setup: null,
-        redirect: '',
+        noSetup: false,
+        hasSetups: false,
+        setupsCount: 0,
+        archivedCount: 0,
+        activatableCount: 0,
         error: errMsg(e, 'Could not load your setups'),
       });
       return null;
@@ -72,6 +87,15 @@ const ActiveSetupRoute = ({ children }) => {
   }, []);
 
   const forceReload = useCallback(() => load({ force: true }), [load]);
+
+  useEffect(() => {
+    return subscribeCacheInvalidation((prefix) => {
+      if (prefix === '*' || prefix === 'activeSetup') {
+        staleInvalidatedRef.current = true;
+        if (aliveRef.current) load({ force: true });
+      }
+    });
+  }, [load]);
 
   useFocusEffect(
     useCallback(() => {
@@ -81,14 +105,31 @@ const ActiveSetupRoute = ({ children }) => {
 
   usePullToRefresh(forceReload);
 
-  if (state.loading && !state.setup && !state.redirect) {
+  if (state.loading && !state.setup && !state.noSetup) {
     return <PageSpinner label="Opening semester" sub="Checking your active setup…" />;
   }
-  if (state.redirect) return <Navigate to={state.redirect} replace />;
+
+  if (state.noSetup) {
+    return (
+      <View style={{ width: '100%', maxWidth: 1120, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 14 }}>
+        <NoSetupNavigator
+          hasSetups={state.hasSetups}
+          setupsCount={state.setupsCount}
+          archivedCount={state.archivedCount}
+          activatableCount={state.activatableCount}
+          contextLabel="This screen"
+          showHomeLink
+          onRefresh={forceReload}
+          refreshing={state.loading}
+          user={user}
+        />
+      </View>
+    );
+  }
 
   if (state.error || !state.setup) {
     return (
-      <View style={{ padding: 20, gap: 14 }}>
+      <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center', padding: 16, gap: 14 }}>
         <Alert type="error">{state.error || 'No active setup.'}</Alert>
         <Button
           onPress={() => {
@@ -103,7 +144,7 @@ const ActiveSetupRoute = ({ children }) => {
   }
 
   return (
-    <OutletDataProvider value={{ setup: state.setup, reload: forceReload }}>
+    <OutletDataProvider key={state.setup._id} value={{ setup: state.setup, reload: forceReload }}>
       {children}
     </OutletDataProvider>
   );

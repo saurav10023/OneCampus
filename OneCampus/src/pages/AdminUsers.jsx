@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert as RNAlert, Animated, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert as RNAlert, Animated, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import {
-  CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Clock, KeyRound, LogOut, RefreshCw, RotateCcw, Search,
+  CalendarClock, CheckCircle2, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Clock, KeyRound, LogOut, RefreshCw, RotateCcw, Search,
   ShieldCheck, SlidersHorizontal, Trash2, UserCheck, UserX, Users, X,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
@@ -15,6 +15,7 @@ import * as GlassModule from '@/components/Glass';
 
 /* ---------- Liquid Glass ---------- */
 const HAIR = StyleSheet.hairlineWidth;
+const GAP = 8;
 const DARK = {
   card: '#0D1017', fill: '#0C1018', press: '#141A28', line: 'rgba(255,255,255,0.10)',
   rim: 'rgba(255,255,255,0.18)',
@@ -51,21 +52,21 @@ const Panel = ({ style, children }) => {
           ...(dark ? { borderTopColor: DARK.rim } : {}),
         },
         style,
-        { borderRadius: 22, overflow: 'hidden' },
+        { borderRadius: 18, overflow: 'hidden' },
         GlassCard && !dark && { backgroundColor: alpha(colors.accent, 0.025, 'transparent') },
       ]}
     >
       {children}
     </View>
   );
-  return GlassCard ? <GlassCard radius={22}>{body}</GlassCard> : body;
+  return GlassCard ? <GlassCard radius={18}>{body}</GlassCard> : body;
 };
 
 /* ---------- constants ---------- */
 const ROLES = ['student', 'cr', 'moderator', 'admin'];
 const roleLabel = { student: 'Student', cr: 'CR', moderator: 'Moderator', admin: 'Admin' };
 const PAGE_SIZE = 20;
-const STATUS = [['', 'Any'], ['true', 'Active'], ['false', 'Inactive']];
+const STATUS = [['', 'Any status'], ['true', 'Active'], ['false', 'Inactive']];
 const FOLLOW_FILTERS = [['', 'All schedules'], ['true', 'Following official'], ['false', 'Personal only']];
 const SCHED_TONE = { published: 'green', draft: 'amber', archived: 'neutral' };
 const SCHED_LABEL = { published: 'Live', draft: 'Draft', archived: 'Archived' };
@@ -102,7 +103,7 @@ const Chip = ({ label, on, onPress, icon: Icon }) => {
   return (
     <Pressable
       onPress={onPress}
-      hitSlop={4}
+      hitSlop={5}
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
       style={({ pressed }) => [
@@ -117,6 +118,16 @@ const Chip = ({ label, on, onPress, icon: Icon }) => {
   );
 };
 
+// Scrolls on phones, wraps on wide screens
+const ChipRow = ({ wide, children }) =>
+  wide ? (
+    <View style={styles.chipsWrap}>{children}</View>
+  ) : (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      {children}
+    </ScrollView>
+  );
+
 const IconBtn = ({ icon: Icon, label, onPress, disabled, active }) => {
   const { colors, dark } = useThemeTokens();
   return (
@@ -128,11 +139,11 @@ const IconBtn = ({ icon: Icon, label, onPress, disabled, active }) => {
       accessibilityLabel={label}
       style={({ pressed }) => [
         styles.iconBtn,
-        active || !dark ? tinted(colors.accent, dark, pressed) : flat({ pressed }),
+        active ? tinted(colors.accent, dark, pressed) : neutral(colors, dark, pressed),
         { opacity: disabled ? 0.4 : 1 },
       ]}
     >
-      <Icon size={15} color={dark ? colors.ink : colors.accent} />
+      <Icon size={15} color={active ? colors.accent : colors.ink} />
     </Pressable>
   );
 };
@@ -147,7 +158,7 @@ const ActionTile = ({ icon: Icon, label, color, onPress, disabled }) => {
       accessibilityRole="button"
       style={({ pressed }) => [styles.action, tinted(c, dark, pressed), { opacity: disabled ? 0.5 : 1 }]}
     >
-      <Icon size={17} color={c} />
+      <Icon size={16} color={c} />
       <Text style={[styles.actionText, { color: colors.ink }]} numberOfLines={1}>{label}</Text>
     </Pressable>
   );
@@ -165,12 +176,135 @@ const Skel = () => {
   return <Animated.View style={[styles.skel, neutral(colors, dark), { opacity: v }]} />;
 };
 
+const UserRow = ({ u, self, busy, onManage, onSchedule }) => {
+  const { colors, dark } = useThemeTokens();
+  const [open, setOpen] = useState(false);
+  const state = u.isDeleted ? colors.badSolid : u.isActive ? colors.okSolid : colors.muted;
+  const followed = Array.isArray(u.followedOfficialSchedules) ? u.followedOfficialSchedules : [];
+  const sched = u.currentOfficialSchedule || followed[0] || null;
+  const extra = followed.filter((f) => f.setupId !== sched?.setupId).length;
+  const tone = !sched ? colors.muted : sched.inSync ? colors.okFg : colors.warnFg;
+  const Flag = !sched ? X : sched.inSync ? CheckCircle2 : Clock;
+  const flag = !sched ? 'Not following' : sched.inSync ? 'Following' : `${sched.pendingUpdates ?? ''} pending`.trim();
+  const summary = [
+    u.isDeleted ? 'Deleted' : u.isActive ? null : 'Inactive',
+    [u.branch, u.section].filter(Boolean).join('-'),
+    u.rollNo || `@${u.username}`,
+  ].filter(Boolean).join(' · ');
+  const details = [
+    ['Username', `@${u.username}`],
+    ['Mobile', u.mobile],
+    ['Email', u.email],
+    ['Last seen', u.lastLoginAt ? fmtDate(u.lastLoginAt) : 'Never logged in'],
+    ['Deleted on', u.isDeleted && u.deletedAt ? fmtDate(u.deletedAt) : null],
+    ['Personal setups', u.personalSetupsCount > 0 ? u.personalSetupsCount : null],
+  ].filter(([, value]) => value);
+
+  return (
+    <View style={{ opacity: busy ? 0.5 : 1 }}>
+      <Pressable
+        onPress={() => setOpen((v) => !v)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${u.fullName || u.username}, ${sched ? 'follows an official schedule' : 'not following a schedule'}`}
+        style={({ pressed }) => [styles.userRow, pressed && { backgroundColor: dark ? DARK.press : colors.inset }]}
+      >
+        <View>
+          <Avatar u={u} size={32} />
+          <View style={[styles.statusDot, { backgroundColor: state, borderColor: dark ? DARK.card : colors.surface }]} />
+        </View>
+        <View style={styles.flex}>
+          <View style={styles.row}>
+            <Text style={[styles.name, styles.shrink, { color: colors.ink }]} numberOfLines={1}>
+              {u.fullName || u.username}{self ? ' (you)' : ''}
+            </Text>
+            {u.role !== 'student' ? <Badge tone="brand">{roleLabel[u.role]}</Badge> : null}
+          </View>
+          <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={1}>{summary}</Text>
+        </View>
+        <View style={styles.follow}>
+          <Flag size={13} color={tone} />
+          <Text style={[styles.followText, { color: tone }]}>{flag}</Text>
+        </View>
+        {open ? <ChevronUp size={15} color={colors.faint} /> : <ChevronDown size={15} color={colors.faint} />}
+      </Pressable>
+
+      {open ? (
+        <View style={styles.userBody}>
+          <View style={styles.details}>
+            {details.map(([label, value]) => (
+              <View key={label} style={styles.detail}>
+                <Text style={[styles.statLabel, { color: colors.faint }]}>{label}</Text>
+                <Text selectable style={[styles.meta, { color: colors.body }]} numberOfLines={1}>{value}</Text>
+              </View>
+            ))}
+          </View>
+
+          {u.scheduleRoles?.length ? (
+            <View style={styles.badges}>
+              {u.scheduleRoles.map((r) => (
+                <Badge key={r._id} tone={isActiveRole(r) ? 'brand' : 'amber'}>{scheduleRoleText(r)}</Badge>
+              ))}
+            </View>
+          ) : null}
+
+          {sched ? (
+            <View style={[styles.sched, { backgroundColor: dark ? 'rgba(255,255,255,0.05)' : colors.inset }]}>
+              <Pressable
+                onPress={() => sched.scheduleId && onSchedule(sched.scheduleId)}
+                disabled={!sched.scheduleId}
+                hitSlop={4}
+                accessibilityRole="link"
+                style={styles.row}
+              >
+                <CalendarClock size={12} color={colors.accent} />
+                <Text style={[styles.schedTitle, styles.flex, { color: colors.accent }]} numberOfLines={1}>
+                  {[sched.branch, sched.section && `Sec ${sched.section}`, sched.semesterLabel].filter(Boolean).join(' · ') || 'Official schedule'}
+                </Text>
+                {sched.scheduleId ? <ChevronRight size={13} color={colors.accent} /> : null}
+              </Pressable>
+              <View style={styles.badges}>
+                {sched.status ? (
+                  <Badge tone={SCHED_TONE[sched.status] || 'neutral'}>{SCHED_LABEL[sched.status] || sched.status}</Badge>
+                ) : null}
+                {!sched.inSync ? <Badge tone="amber">rev {sched.lastSyncedContentRevision ?? 0}</Badge> : null}
+                {(sched.groups || []).map((g) => (
+                  <Badge key={g.key} tone="neutral">{g.label || g.key}</Badge>
+                ))}
+              </View>
+              {sched.setupName ? (
+                <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={1}>
+                  {sched.setupName}{extra > 0 ? ` (+${extra} more followed)` : ''}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+
+          {self ? null : (
+            <Pressable
+              onPress={onManage}
+              disabled={busy}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.manage, tinted(colors.accent, dark, pressed)]}
+            >
+              <ShieldCheck size={13} color={colors.accent} />
+              <Text style={[styles.link, { color: colors.ink }]}>Manage user</Text>
+            </Pressable>
+          )}
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
 /* ---------- screen ---------- */
 const AdminUsers = () => {
   const { user: me } = useAuth();
   const navigate = useNavigate();
   const { colors, dark } = useThemeTokens();
+  const window = useWindowDimensions();
 
+  const [width, setWidth] = useState(0);
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
@@ -319,72 +453,92 @@ const AdminUsers = () => {
   const selBusy = selected && busy.endsWith(`-${selected.username}`);
   const divider = dark ? DARK.line : colors.lineSoft;
 
+  // Layout follows the screen's real width, so sidebars and split view work
+  const pageWidth = width || Math.min(window.width, 1180);
+  const inner = pageWidth - 20;
+  const wide = inner >= 700;
+  const columns = inner >= 1040 ? 3 : wide ? 2 : 1;
+  const cardWidth = Math.floor((inner - GAP * (columns - 1)) / columns);
+
+  const rowFor = (u) => (
+    <UserRow
+      u={u}
+      self={u.username === me?.username}
+      busy={busy.endsWith(`-${u.username}`)}
+      onManage={() => setSelected(u)}
+      onSchedule={(id) => id && navigate(`/cr-studio/${id}`)}
+    />
+  );
+
   return (
-    <View style={styles.page}>
+    <View style={styles.page} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       <FadeIn>
         <Panel style={styles.top}>
-          <View style={styles.row}>
-            <Text style={[styles.title, { color: colors.ink }]}>Users</Text>
-            <View style={[styles.search, neutral(colors, dark)]}>
-              <Search size={14} color={colors.faint} />
-              <TextInput
-                value={search}
-                onChangeText={setSearch}
-                placeholder="Name, mobile, email, roll"
-                placeholderTextColor={colors.faint}
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="search"
-                style={[styles.input, { color: colors.ink }]}
-              />
-              {search ? (
-                <Pressable onPress={() => setSearch('')} hitSlop={10} accessibilityLabel="Clear search">
-                  <X size={14} color={colors.muted} />
-                </Pressable>
-              ) : null}
+          <View style={wide ? styles.headWide : styles.head}>
+            <View style={[styles.row, wide && styles.flex]}>
+              <Text style={[styles.title, { color: colors.ink }]}>Users</Text>
+              <View style={[styles.search, neutral(colors, dark)]}>
+                <Search size={14} color={colors.faint} />
+                <TextInput
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Name, mobile, email, roll"
+                  placeholderTextColor={colors.faint}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                  style={[styles.input, { color: colors.ink }]}
+                />
+                {search ? (
+                  <Pressable onPress={() => setSearch('')} hitSlop={10} accessibilityLabel="Clear search">
+                    <X size={14} color={colors.muted} />
+                  </Pressable>
+                ) : null}
+              </View>
+              <View>
+                <IconBtn icon={SlidersHorizontal} label="Filters" active={showFilters || filterCount > 0} onPress={() => setShowFilters((v) => !v)} />
+                {filterCount ? <View style={[styles.badgeDot, { backgroundColor: colors.accent }]} /> : null}
+              </View>
+              <IconBtn icon={RefreshCw} label="Refresh users" onPress={refresh} disabled={loading} />
             </View>
-            <View>
-              <IconBtn icon={SlidersHorizontal} label="Filters" active={showFilters || filterCount > 0} onPress={() => setShowFilters((v) => !v)} />
-              {filterCount ? <View style={[styles.badgeDot, { backgroundColor: colors.accent }]} /> : null}
-            </View>
-            <IconBtn icon={RefreshCw} label="Refresh users" onPress={refresh} />
-          </View>
 
-          {stats ? (
-            <View style={styles.statRow}>
-              {cells.map((c) => (
-                <Pressable
-                  key={c.label}
-                  onPress={c.onPress}
-                  disabled={!c.onPress}
-                  accessibilityLabel={`${c.label}: ${c.value}`}
-                  style={[styles.stat, c.on ? tinted(colors.accent, dark) : neutral(colors, dark)]}
-                >
-                  <Text style={[styles.statValue, { color: c.on && !dark ? colors.accent : colors.ink }]}>{c.value}</Text>
-                  <Text style={[styles.statLabel, { color: colors.muted }]} numberOfLines={1}>{c.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
+            {stats ? (
+              <View style={[styles.statRow, neutral(colors, dark), wide && styles.flex]}>
+                {cells.map((c) => (
+                  <Pressable
+                    key={c.label}
+                    onPress={c.onPress}
+                    disabled={!c.onPress}
+                    accessibilityLabel={`${c.label}: ${c.value}`}
+                    accessibilityState={{ selected: Boolean(c.on) }}
+                    style={[styles.stat, c.on && { backgroundColor: alpha(colors.accent, dark ? 0.2 : 0.1, colors.inset) }]}
+                  >
+                    <Text style={[styles.statValue, { color: c.on && !dark ? colors.accent : colors.ink }]}>{c.value}</Text>
+                    <Text style={[styles.statLabel, { color: colors.muted }]} numberOfLines={1}>{c.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </View>
 
           {showFilters ? (
             <View style={[styles.filters, { borderTopColor: divider }]}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+              <ChipRow wide={wide}>
                 {['', ...ROLES].map((r) => (
                   <Chip key={r || 'all'} label={r ? roleLabel[r] : 'All roles'} on={role === r} onPress={() => { setRole(r); setPage(1); }} />
                 ))}
-              </ScrollView>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+              </ChipRow>
+              <ChipRow wide={wide}>
                 {STATUS.map(([value, label]) => (
                   <Chip key={label} label={label} on={status === value} onPress={() => { setStatus(value); setPage(1); }} />
                 ))}
                 <Chip label="Pending deletion" icon={Trash2} on={deleted} onPress={() => { setDeleted((d) => !d); setPage(1); }} />
-              </ScrollView>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+              </ChipRow>
+              <ChipRow wide={wide}>
                 {FOLLOW_FILTERS.map(([value, label]) => (
                   <Chip key={label} label={label} on={followingOfficial === value} onPress={() => { setFollowingOfficial(value); setPage(1); }} />
                 ))}
-              </ScrollView>
+              </ChipRow>
             </View>
           ) : null}
         </Panel>
@@ -415,93 +569,21 @@ const AdminUsers = () => {
             {filtered ? 'Try a different search or clear your filters.' : 'Accounts will show up here.'}
           </Text>
         </View>
+      ) : columns === 1 ? (
+        <Panel>
+          {users.map((u, i) => (
+            <View key={u._id || u.username} style={i > 0 && { borderTopWidth: HAIR, borderTopColor: divider }}>
+              {rowFor(u)}
+            </View>
+          ))}
+        </Panel>
       ) : (
-        <View style={styles.list}>
-          {users.map((u) => {
-            const self = u.username === me?.username;
-            const rowBusy = busy.endsWith(`-${u.username}`);
-            const state = u.isDeleted ? colors.badSolid : u.isActive ? colors.okSolid : colors.muted;
-            const sched = u.currentOfficialSchedule || null;
-            const followedList = Array.isArray(u.followedOfficialSchedules) ? u.followedOfficialSchedules : [];
-            const extraFollowed = sched ? followedList.filter((f) => f.setupId !== sched.setupId) : followedList;
-            const info = [
-              u.branch, u.section, u.rollNo,
-              u.isDeleted ? `Deleted ${u.deletedAt ? fmtDate(u.deletedAt) : ''}` : u.isActive ? null : 'Inactive',
-              u.lastLoginAt ? `Seen ${fmtDate(u.lastLoginAt)}` : 'Never logged in',
-            ].filter(Boolean).join(' · ');
-            return (
-              <Pressable
-                key={u._id || u.username}
-                onPress={() => setSelected(u)}
-                disabled={self || rowBusy}
-                accessibilityLabel={self ? undefined : `Manage ${u.fullName || u.username}`}
-                style={({ pressed }) => [styles.userRow, neutral(colors, dark, pressed), { opacity: rowBusy ? 0.5 : 1 }]}
-              >
-                <View>
-                  <Avatar u={u} />
-                  <View style={[styles.statusDot, { backgroundColor: state, borderColor: dark ? '#111111' : colors.surface }]} />
-                </View>
-                <View style={styles.flex}>
-                  <View style={styles.row}>
-                    <Text style={[styles.name, styles.shrink, { color: colors.ink }]} numberOfLines={1}>
-                      {u.fullName}{self ? ' (you)' : ''}
-                    </Text>
-                    {u.role !== 'student' ? <Badge tone="brand">{roleLabel[u.role]}</Badge> : null}
-                  </View>
-                  <Text style={[styles.meta, { color: colors.body }]} numberOfLines={1}>@{u.username} · {u.mobile}</Text>
-                  <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={1}>{info}</Text>
-                  {u.scheduleRoles?.length ? (
-                    <View style={styles.badges}>
-                      {u.scheduleRoles.map((r) => (
-                        <Badge key={r._id} tone={isActiveRole(r) ? 'brand' : 'amber'}>{scheduleRoleText(r)}</Badge>
-                      ))}
-                    </View>
-                  ) : null}
-                  {sched ? (
-                    <View style={[styles.schedCard, neutral(colors, dark)]}>
-                      <View style={styles.row}>
-                        <CalendarClock size={12} color={colors.accent} />
-                        <Pressable
-                          onPress={() => navigate(`/cr-studio/${sched.scheduleId}`)}
-                          hitSlop={4}
-                          style={styles.flex}
-                        >
-                          <Text style={[styles.schedTitle, { color: colors.accent }]} numberOfLines={1}>
-                            {[sched.branch, sched.section && `Sec ${sched.section}`].filter(Boolean).join(' ') || 'Official schedule'}
-                            {sched.semesterLabel ? ` · ${sched.semesterLabel}` : ''}
-                          </Text>
-                        </Pressable>
-                        <Badge tone={SCHED_TONE[sched.status] || 'neutral'}>{SCHED_LABEL[sched.status] || sched.status}</Badge>
-                        {sched.inSync ? (
-                          <Badge tone="green">Synced</Badge>
-                        ) : (
-                          <Badge tone="amber">{sched.pendingUpdates} pending · rev {sched.lastSyncedContentRevision ?? 0}</Badge>
-                        )}
-                      </View>
-                      {(sched.groups || []).length > 0 ? (
-                        <View style={styles.badges}>
-                          {sched.groups.map((g) => (
-                            <Badge key={g.key} tone="neutral">{g.label || g.key}</Badge>
-                          ))}
-                        </View>
-                      ) : null}
-                      {sched.setupName ? (
-                        <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={1}>
-                          Active setup: {sched.setupName}
-                          {extraFollowed.length > 0 ? ` (+${extraFollowed.length} more followed)` : ''}
-                        </Text>
-                      ) : null}
-                    </View>
-                  ) : u.personalSetupsCount > 0 ? (
-                    <Text style={[styles.meta, { color: colors.faint }]}>
-                      Personal setup ({u.personalSetupsCount}) · Not following official
-                    </Text>
-                  ) : null}
-                </View>
-                {self ? null : <ChevronRight size={15} color={colors.faint} />}
-              </Pressable>
-            );
-          })}
+        <View style={styles.grid}>
+          {users.map((u) => (
+            <View key={u._id || u.username} style={[styles.card, neutral(colors, dark), { width: cardWidth }]}>
+              {rowFor(u)}
+            </View>
+          ))}
         </View>
       )}
 
@@ -544,7 +626,8 @@ const AdminUsers = () => {
                   >
                     <CalendarClock size={13} color={colors.accent} />
                     <Text style={[styles.schedTitle, styles.flex, { color: colors.accent }]} numberOfLines={1}>
-                      {[fs.branch, fs.section && `Sec ${fs.section}`, fs.semesterLabel].filter(Boolean).join(' · ')} ({fs.setupName})
+                      {[fs.branch, fs.section && `Sec ${fs.section}`, fs.semesterLabel].filter(Boolean).join(' · ')}
+                      {fs.setupName ? ` (${fs.setupName})` : ''}
                     </Text>
                     {fs.inSync ? (
                       <CheckCircle2 size={13} color={colors.okSolid} />
@@ -648,41 +731,52 @@ const AdminUsers = () => {
 };
 
 const styles = StyleSheet.create({
-  page: { width: '100%', maxWidth: 960, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 8 },
+  page: { width: '100%', maxWidth: 1180, alignSelf: 'center', paddingHorizontal: 10, paddingVertical: 8, gap: GAP },
   row: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   between: { justifyContent: 'space-between', paddingHorizontal: 4 },
   center: { alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
-  top: { padding: 12, gap: 8 },
-  title: { fontSize: 18, fontWeight: '800', letterSpacing: -0.4, marginHorizontal: 2 },
-  search: { flex: 1, height: 36, borderRadius: 12, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  input: { flex: 1, height: '100%', fontSize: 12.5, paddingVertical: 0 },
-  iconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  top: { padding: 10, gap: 8 },
+  head: { gap: 8 },
+  headWide: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  title: { fontSize: 17, fontWeight: '800', letterSpacing: -0.4, marginHorizontal: 2 },
+  search: { flex: 1, minWidth: 0, height: 36, borderRadius: 11, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  input: { flex: 1, minWidth: 0, height: '100%', fontSize: 12.5, paddingVertical: 0 },
+  iconBtn: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   badgeDot: { position: 'absolute', top: 3, right: 3, width: 7, height: 7, borderRadius: 4 },
-  statRow: { flexDirection: 'row', gap: 5 },
-  stat: { flex: 1, borderRadius: 14, paddingVertical: 5, alignItems: 'center' },
-  statValue: { fontSize: 15, fontWeight: '800' },
+  statRow: { flexDirection: 'row', gap: 2, borderRadius: 13, padding: 3 },
+  stat: { flex: 1, borderRadius: 10, paddingVertical: 3, alignItems: 'center' },
+  statValue: { fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
   statLabel: { fontSize: 10.5, fontWeight: '600' },
   filters: { borderTopWidth: HAIR, paddingTop: 8, gap: 6 },
   chips: { gap: 6 },
+  chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: { height: 28, paddingHorizontal: 11, borderRadius: 999, flexDirection: 'row', alignItems: 'center', gap: 4 },
   chipText: { fontSize: 12, fontWeight: '600' },
-  meta: { fontSize: 11.5, lineHeight: 16 },
+  meta: { fontSize: 11.5, lineHeight: 15 },
   link: { fontSize: 12, fontWeight: '700' },
   name: { fontSize: 13.5, fontWeight: '700' },
   list: { gap: 6 },
-  skel: { height: 58, borderRadius: 16 },
-  empty: { borderRadius: 22, padding: 20, alignItems: 'center', gap: 5 },
-  userRow: { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  skel: { height: 50, borderRadius: 14 },
+  empty: { borderRadius: 18, padding: 18, alignItems: 'center', gap: 5 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: GAP },
+  card: { borderRadius: 16, overflow: 'hidden' },
+  userRow: { minHeight: 50, paddingHorizontal: 10, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  userBody: { paddingHorizontal: 10, paddingBottom: 10, gap: 6 },
+  follow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  followText: { fontSize: 11, fontWeight: '700' },
+  details: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 },
+  detail: { width: '50%', paddingRight: 8 },
+  manage: { height: 34, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   statusDot: { position: 'absolute', right: -1, bottom: -1, width: 10, height: 10, borderRadius: 5, borderWidth: 2 },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 3 },
-  schedCard: { borderRadius: 12, padding: 8, gap: 4, marginTop: 4 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 2 },
+  sched: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 6, gap: 2, marginTop: 4 },
   schedTitle: { fontSize: 11.5, fontWeight: '700' },
   followedBox: { borderRadius: 14, padding: 10, gap: 6 },
   pager: { justifyContent: 'center', gap: 14, paddingTop: 2 },
-  sheet: { gap: 12 },
-  action: { flex: 1, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 4, alignItems: 'center', gap: 4 },
+  sheet: { gap: 10 },
+  action: { flex: 1, borderRadius: 12, paddingVertical: 9, paddingHorizontal: 4, alignItems: 'center', gap: 4 },
   actionText: { fontSize: 11.5, fontWeight: '600' },
   pwBox: { borderRadius: 12, padding: 12 },
   pwCode: { fontSize: 17, fontWeight: '700', letterSpacing: 1 },

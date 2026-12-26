@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { AlertTriangle, CheckCircle2, ClipboardCheck, Layers, LayoutDashboard, Moon, RefreshCw, Sun, Sunrise, Sunset } from 'lucide-react-native';
+import { AlertTriangle, Check, ClipboardCheck, Layers, LayoutDashboard, Moon, RefreshCw, Sun, Sunrise, Sunset } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
-import { Link, Navigate, useNavigate } from '@/lib/router';
+import { Link, useNavigate } from '@/lib/router';
 import { usePullToRefresh, useScroll } from '@/ScrollToTop';
 import { useRemainingClasses } from '@/lib/useRemainingClasses';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -13,6 +13,7 @@ import { useLive } from '@/components/home/useHomeData';
 import DashboardView from '@/components/home/DashboardView';
 import HomeLoader from '@/components/home/HomeLoader';
 import Landing from '@/components/home/Landing';
+import NoSetupNavigator from '@/components/NoSetupNavigator';
 import SetupEndedPrompt from '@/components/SetupEndedPrompt';
 
 /* Smoked obsidian card in dark mode, clean clay card in light mode */
@@ -30,11 +31,73 @@ const surface = (colors, dark, pressed, soft = false) => ({
   borderColor: soft ? colors.lineSoft : colors.line,
 });
 
-const DayIcon = ({ size = 14 }) => {
+const DayIcon = ({ size = 13 }) => {
   const h = new Date().getHours();
   const [Icon, color] =
     h < 5 ? [Moon, '#A1A1AA'] : h < 12 ? [Sunrise, '#F59E0B'] : h < 17 ? [Sun, '#F59E0B'] : h < 20 ? [Sunset, '#F97316'] : [Moon, '#A1A1AA'];
   return <Icon size={size} color={color} />;
+};
+
+const useReduceMotion = () => {
+  const [reduce, setReduce] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled?.()
+      ?.then((v) => {
+        if (alive) setReduce(Boolean(v));
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (v) => {
+      if (alive) setReduce(Boolean(v));
+    });
+    return () => {
+      alive = false;
+      sub?.remove?.();
+    };
+  }, []);
+  return reduce;
+};
+
+/* Glides to the end and back, only when the text does not fit */
+const Marquee = ({ text, style }) => {
+  const reduce = useReduceMotion();
+  const x = useRef(new Animated.Value(0)).current;
+  const [boxWidth, setBoxWidth] = useState(0);
+  const [textWidth, setTextWidth] = useState(0);
+  const overflow = boxWidth ? Math.ceil(textWidth - boxWidth) : 0;
+
+  useEffect(() => {
+    x.setValue(0);
+    if (reduce || overflow <= 1) return undefined;
+    const slide = (toValue) =>
+      Animated.timing(x, {
+        toValue,
+        duration: Math.max(1400, overflow * 32),
+        delay: 1600,
+        easing: Easing.inOut(Easing.sin),
+        useNativeDriver: true,
+      });
+    const loop = Animated.loop(Animated.sequence([slide(-(overflow + 2)), slide(0)]));
+    loop.start();
+    return () => loop.stop();
+  }, [overflow, reduce, text, x]);
+
+  // With reduced motion, wrap instead of moving
+  if (reduce) return <Text style={style}>{text}</Text>;
+
+  return (
+    <View accessible accessibilityRole="header" accessibilityLabel={text}
+      onLayout={(e) => setBoxWidth(e.nativeEvent.layout.width)}>
+      {/* A horizontal ScrollView lets the text take its full natural width */}
+      <ScrollView horizontal scrollEnabled={false} showsHorizontalScrollIndicator={false}>
+        <Animated.View style={{ transform: [{ translateX: x }] }}>
+          <Text style={style} numberOfLines={1} onLayout={(e) => setTextWidth(e.nativeEvent.layout.width)}>
+            {text}
+          </Text>
+        </Animated.View>
+      </ScrollView>
+    </View>
+  );
 };
 
 const LiveDashboard = ({ vm, ...rest }) => {
@@ -45,28 +108,78 @@ const LiveDashboard = ({ vm, ...rest }) => {
   return <DashboardView vm={vm} remaining={remaining} {...rest} />;
 };
 
-const ActionLink = ({ to, icon: Icon, label, color }) => {
+const ActionLink = ({ to, icon: Icon, label }) => {
   const { colors, dark } = useThemeTokens();
   return (
-    <Link to={to} accessibilityRole="link" style={StyleSheet.flatten([s.action, surface(colors, dark)])}>
-      <View style={[s.actionIcon, { backgroundColor: dark ? 'rgba(255,255,255,0.06)' : colors.surface }]}>
-        <Icon size={16} color={color} strokeWidth={2.2} />
-      </View>
+    <Link to={to} accessibilityRole="link" style={StyleSheet.flatten([s.action, s.flex, surface(colors, dark)])}>
+      <Icon size={16} color={colors.accent} strokeWidth={2.2} />
       <Text style={[s.actionText, { color: colors.ink }]} numberOfLines={1}>{label}</Text>
     </Link>
   );
 };
 
+/* Solid button with a small red count, or a green tick when all are marked */
+const MarkButton = ({ pending, total, onPress }) => {
+  const { colors, dark } = useThemeTokens();
+  const pop = useRef(new Animated.Value(0)).current;
+  const done = !pending && total > 0;
+  const fg = dark ? '#111113' : '#FFFFFF';
+
+  useEffect(() => {
+    pop.setValue(0);
+    Animated.spring(pop, { toValue: 1, friction: 5, tension: 120, useNativeDriver: true }).start();
+  }, [pending, done, pop]);
+
+  return (
+    <View style={s.flex}>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={pending ? `Mark class, ${pending} left today` : done ? 'Mark class, all marked' : 'Mark class'}
+        style={({ pressed }) => [
+          s.action,
+          {
+            backgroundColor: dark ? '#F4F4F5' : colors.accent || '#4F46E5',
+            opacity: pressed ? 0.88 : 1,
+            transform: [{ scale: pressed ? 0.98 : 1 }],
+          },
+        ]}
+      >
+        <ClipboardCheck size={16} color={fg} strokeWidth={2.3} />
+        <Text style={[s.actionText, { color: fg }]} numberOfLines={1}>Mark class</Text>
+      </Pressable>
+
+      {pending > 0 || done ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            s.badge,
+            {
+              backgroundColor: done ? '#16A34A' : '#DC2626',
+              borderColor: dark ? (colors.cardSurface || '#0D1017') : colors.surface,
+              transform: [{ scale: pop }],
+            },
+          ]}
+        >
+          {done ? (
+            <Check size={10} color="#FFFFFF" strokeWidth={3.5} />
+          ) : (
+            <Text style={s.badgeText}>{pending > 99 ? '99+' : pending}</Text>
+          )}
+        </Animated.View>
+      ) : null}
+    </View>
+  );
+};
+
 const LiveHome = ({ user }) => {
   const { colors, dark } = useThemeTokens();
-  const { width } = useWindowDimensions();
-  const ultraNarrow = width < 330;
   const navigate = useNavigate();
   const { scrollToRef } = useScroll();
 
   const live = useLive(true);
   const vm = live.vm;
-  const first = (user.fullName || user.username || 'there').split(' ')[0];
+  const first = (user.fullName || user.username || 'there').trim().split(/\s+/)[0];
   const brand = colors.accent || '#3B82F6';
 
   const scheduleSectionRef = useRef(null);
@@ -112,14 +225,6 @@ const LiveHome = ({ user }) => {
     }
   }, [vm?.today, scrollToRef, navigate]);
 
-  if (live.noSetup) {
-    return <Navigate to={live.redirectTo || (live.hasSetups ? '/setups' : '/onboarding/setup')} replace />;
-  }
-
-  const markBg = dark ? '#F4F4F5' : colors.accent || '#4F46E5';
-  const markFg = dark ? '#111113' : '#FFFFFF';
-  const badgeBg = dark ? 'rgba(17,17,19,0.10)' : 'rgba(255,255,255,0.22)';
-
   return (
     <View style={s.root}>
       <View style={[s.header, cardSurface(colors, dark)]}>
@@ -134,69 +239,32 @@ const LiveHome = ({ user }) => {
                 {fmtLong(vm?.today?.date || toIso(new Date()))}
               </Text>
             </View>
-            <Text style={[s.greet, { color: colors.ink }]} numberOfLines={1}>{greeting()}, {first}</Text>
+            <Marquee text={`${greeting()}, ${first}`} style={[s.greet, { color: colors.ink }]} />
           </View>
-          <Pressable onPress={forceReload} hitSlop={4} accessibilityRole="button" accessibilityLabel="Refresh"
+          <Pressable onPress={forceReload} hitSlop={6} accessibilityRole="button" accessibilityLabel="Refresh"
             style={({ pressed }) => [s.iconBtn, surface(colors, dark, pressed)]}>
-            <RefreshCw size={17} color={colors.ink} />
+            <RefreshCw size={16} color={colors.ink} />
           </Pressable>
         </View>
 
         {vm ? (
-          <View style={[s.setup, surface(colors, dark, false, true)]}>
-            <View style={[s.dot, { backgroundColor: colors.okSolid }]} />
-            <Text style={[s.setupText, s.flex, { color: colors.body }]} numberOfLines={1}>{vm.setup.name}</Text>
-            <Text style={[s.target, { color: colors.accentSoft }]}>Target {vm.target}%</Text>
+          <>
+            <View style={[s.setup, surface(colors, dark, false, true)]}>
+              <View style={[s.dot, { backgroundColor: colors.okSolid }]} />
+              <Text style={[s.setupText, s.flex, { color: colors.body }]} numberOfLines={1}>{vm.setup.name}</Text>
+              <Text style={[s.target, { color: colors.accentInk || colors.accent }]}>Target {vm.target}%</Text>
+            </View>
+
+            <View style={s.actions}>
+              <ActionLink to={ROUTES.dashboard} icon={LayoutDashboard} label="Dashboard" />
+              <MarkButton pending={todayStats.pending} total={todayStats.total} onPress={handleMarkClass} />
+            </View>
+          </>
+        ) : !live.noSetup ? (
+          <View style={s.actions}>
+            <ActionLink to="/setups" icon={Layers} label="Open setups" />
           </View>
         ) : null}
-
-        <View style={[s.actions, ultraNarrow && s.actionsStack]}>
-          <ActionLink
-            to={vm ? ROUTES.dashboard : '/setups'}
-            icon={vm ? LayoutDashboard : Layers}
-            label={vm ? 'Dashboard' : 'Open setups'}
-            color={colors.accentSoft}
-          />
-          {vm ? (
-            <Pressable
-              onPress={handleMarkClass}
-              accessibilityRole="button"
-              accessibilityLabel={
-                todayStats.pending > 0
-                  ? `Mark class, ${todayStats.pending} left today`
-                  : 'Mark class'
-              }
-              style={({ pressed }) => [
-                s.action,
-                s.markAction,
-                {
-                  backgroundColor: markBg,
-                  opacity: pressed ? 0.88 : 1,
-                  transform: [{ scale: pressed ? 0.985 : 1 }],
-                },
-              ]}
-            >
-              <View style={[s.actionIcon, { backgroundColor: badgeBg }]}>
-                <ClipboardCheck size={16} color={markFg} strokeWidth={2.3} />
-              </View>
-              <Text style={[s.actionText, s.markActionText, { color: markFg }]} numberOfLines={1}>
-                Mark class
-              </Text>
-              {todayStats.pending > 0 ? (
-                <View style={[s.markPill, { backgroundColor: badgeBg }]}>
-                  <Text style={[s.markPillText, { color: markFg }]}>
-                    {todayStats.pending} left
-                  </Text>
-                </View>
-              ) : todayStats.total > 0 ? (
-                <View style={[s.markPill, { backgroundColor: badgeBg }]}>
-                  <CheckCircle2 size={11} color={markFg} />
-                  <Text style={[s.markPillText, { color: markFg }]}>Done</Text>
-                </View>
-              ) : null}
-            </Pressable>
-          ) : null}
-        </View>
       </View>
 
       {vm?.setup ? (
@@ -204,6 +272,18 @@ const LiveHome = ({ user }) => {
       ) : null}
 
       {live.loading && !vm ? <HomeLoader /> : null}
+
+      {!live.loading && !vm && !live.error ? (
+        <NoSetupNavigator
+          hasSetups={live.hasSetups}
+          setupsCount={live.setupsCount}
+          archivedCount={live.archivedCount}
+          activatableCount={live.activatableCount}
+          onRefresh={forceReload}
+          refreshing={live.loading}
+          user={user}
+        />
+      ) : null}
 
       {live.error ? (
         <GlassCard radius={22}>
@@ -260,29 +340,28 @@ export default function Home() {
 
 const s = StyleSheet.create({
   page: { width: '100%', maxWidth: 1120, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 12, paddingBottom: 32 },
-  root: { gap: 14 },
+  root: { gap: 12 },
   flex: { flex: 1, minWidth: 0 },
-  header: { borderRadius: 22, padding: 16, gap: 12 },
-  identity: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { width: 46, height: 46, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontSize: 18, fontWeight: '800' },
+  header: { borderRadius: 20, padding: 14, gap: 10 },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  avatar: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 17, fontWeight: '800' },
   dateRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  date: { fontSize: 12, fontWeight: '500' },
-  greet: { fontSize: 21, fontWeight: '800', letterSpacing: -0.4, marginTop: 1 },
-  iconBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  setup: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 38, paddingHorizontal: 12, borderRadius: 12 },
-  setupText: { fontSize: 13, fontWeight: '600' },
-  target: { fontSize: 12.5, fontWeight: '700' },
+  date: { fontSize: 11.5, fontWeight: '500' },
+  greet: { fontSize: 19, fontWeight: '800', letterSpacing: -0.3, marginTop: 1 },
+  iconBtn: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  setup: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 34, paddingHorizontal: 11, borderRadius: 11 },
+  setupText: { fontSize: 12.5, fontWeight: '600' },
+  target: { fontSize: 12, fontWeight: '700' },
   dot: { width: 7, height: 7, borderRadius: 3.5 },
-  actions: { flexDirection: 'row', gap: 8 },
-  actionsStack: { flexDirection: 'column' },
-  action: { flex: 1, minWidth: 0, minHeight: 46, paddingHorizontal: 12, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  actionIcon: { width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  actionText: { flexShrink: 1, fontSize: 13, fontWeight: '600' },
-  markAction: { borderWidth: 0 },
-  markActionText: { fontWeight: '700' },
-  markPill: { flexDirection: 'row', alignItems: 'center', gap: 3, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 2 },
-  markPillText: { fontSize: 10.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  actions: { flexDirection: 'row', gap: 8, width: '100%', maxWidth: 440, alignSelf: 'flex-end' },
+  action: { height: 42, paddingHorizontal: 10, borderRadius: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  actionText: { flexShrink: 1, fontSize: 13, fontWeight: '700' },
+  badge: {
+    position: 'absolute', top: -6, right: -4, minWidth: 19, height: 19, borderRadius: 10,
+    borderWidth: 2, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center',
+  },
+  badgeText: { color: '#FFFFFF', fontSize: 10, lineHeight: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
   errorBox: { padding: 16, gap: 10, borderRadius: 22, overflow: 'hidden' },
   errorEdge: { position: 'absolute', left: 0, top: 12, bottom: 12, width: 3 },
   errorRow: { flexDirection: 'row', gap: 9 },
