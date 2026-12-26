@@ -73,7 +73,7 @@ app.use(
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
     // Without this the browser hides these headers from your frontend code
-    exposedHeaders: ['X-Official-Updates', 'X-Official-Status'],
+    exposedHeaders: ['X-Official-Updates', 'X-Official-Status', 'X-Refreshed-Token'],
     optionsSuccessStatus: 204, // some older browsers choke on 200 with no body
     maxAge: 600, // Safari caps the preflight cache at 10 minutes
   })
@@ -85,7 +85,10 @@ app.use(express.static('public'));
 app.use(cookieParser());
 
 // Cheap route for uptime pings (keeps a free Render instance awake) and quick "is it up" checks
-app.get('/health', (req, res) => res.status(200).json({ ok: true }));
+app.get('/health', (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.status(200).json({ ok: true });
+});
 
 // Never cache API responses: Safari caches GETs aggressively, and attendance data must be fresh
 app.use('/api', (req, res, next) => {

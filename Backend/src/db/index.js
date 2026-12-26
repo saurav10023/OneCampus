@@ -4,7 +4,7 @@ const connectDB = async () => {
   try {
     const connectionInstance = await mongoose.connect(process.env.MONGODB_URI, {
       maxPoolSize: 50, // Maximum simultaneous database connections
-      minPoolSize: 10, // Keep 10 connections warm to prevent cold start latency
+      minPoolSize: 2, // Keep a small warm pool without slowing cold-start boot handshakes
       serverSelectionTimeoutMS: 5000, // Timeout fast (5s) instead of hanging the user's browser
       socketTimeoutMS: 45000, // Close inactive/stalled queries after 45s
     });

@@ -2,6 +2,8 @@ import jwt from "jsonwebtoken";
 import ApiError from "../utils/ApiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { User } from "../models/user.model.js";
+import { SESSION_DAYS, SESSION_RENEW_AFTER_SECONDS } from "../utils/constants.js";
+import { loginCookieOptions } from "../utils/cookies.js";
 
 // In-memory cache: maps userId -> { user, expiresAt }
 const userCache = new Map();
@@ -81,6 +83,18 @@ export const verifyJWT = asyncHandler(async (req, res, next) => {
       userCache.delete(String(userId));
       throw new ApiError(401, "Password was changed. Please log in again.");
     }
+  }
+
+  // Slide the 365-day window forward at most once per 24h on active use.
+  const nowSec = Math.floor(now / 1000);
+  if (typeof decoded.iat === "number" && nowSec - decoded.iat >= SESSION_RENEW_AFTER_SECONDS) {
+    const refreshedToken = jwt.sign(
+      { _id: user._id, tokenVersion: user.tokenVersion ?? 0 },
+      process.env.ACCESS_TOKEN_SECRET,
+      { expiresIn: `${SESSION_DAYS}d` }
+    );
+    res.setHeader("X-Refreshed-Token", refreshedToken);
+    res.cookie("accessToken", refreshedToken, loginCookieOptions);
   }
 
   req.user = user;

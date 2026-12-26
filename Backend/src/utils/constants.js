@@ -23,8 +23,9 @@ export const SECTIONS = ["A", "B", "C", "D"];
 // Soft-deleted accounts can be restored by logging in within this many days.
 export const ACCOUNT_DELETION_GRACE_DAYS = 10;
 
-// Login cookie and JWT both last this long (single token, no refresh token).
-export const SESSION_DAYS = 7;
+// Login cookie and JWT both last this long from the user's last active use (sliding renewal).
+export const SESSION_DAYS = 365;
+export const SESSION_RENEW_AFTER_SECONDS = 24 * 60 * 60;
 
 /* ------------------------------------------------------------------ */
 /* Setup                                                              */

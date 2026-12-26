@@ -7,34 +7,15 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import {
     ACCOUNT_DELETION_GRACE_DAYS,
-    SESSION_DAYS,
     USER_ROLES
 } from "../utils/constants.js";
+import { baseCookieOptions, loginCookieOptions } from "../utils/cookies.js";
 
 import fs from "fs";
 import { uploadOnCloudinary, deleteFromCloudinary } from "../utils/cloudinary.js";
 import { clearUserCache } from "../middlewares/auth.middleware.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-const isProduction = process.env.NODE_ENV === "production";
-
-// The cookie is now only a fallback. The frontend sends the token in the Authorization header
-// (the login response returns it). Used for both setting and clearing, so clearCookie matches.
-// sameSite "none" needs secure, which only works over https, so local development uses "lax".
-const baseCookieOptions = {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? "none" : "lax",
-    path: "/"
-};
-
-// maxAge is kept out of baseCookieOptions on purpose: Express 4's clearCookie
-// would turn it into a future expiry and the cookie would not be cleared.
-const loginCookieOptions = {
-    ...baseCookieOptions,
-    maxAge: SESSION_DAYS * DAY_MS
-};
 
 // Moderators may only move a user between these two roles (assign / remove CR).
 const MODERATOR_ALLOWED_CHANGES = [
@@ -267,7 +248,8 @@ const loginUser = asyncHandler(async (req, res) => {
     if (accountRestored) clearUserCache(user._id);
 
     const accessToken = user.generateAccessToken();
-    const loggedInUser = await User.findById(user._id).select("-password");
+    // userSchema's toJSON transform strips password and internal auth fields
+    const loggedInUser = user.toJSON();
 
     // The token goes in the body (the frontend sends it as a Bearer header) and in the cookie
     return res

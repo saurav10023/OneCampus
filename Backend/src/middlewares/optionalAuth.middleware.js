@@ -10,10 +10,13 @@ export const optionalAuth = asyncHandler(async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET);
     const user = await User.findById(decoded?._id).select('-password');
+    const tokenVersionOk =
+      typeof decoded.tokenVersion !== 'number' ||
+      decoded.tokenVersion === (user.tokenVersion ?? 0);
     const passwordOk =
       !user?.passwordChangedAt ||
       decoded.iat >= Math.floor(user.passwordChangedAt.getTime() / 1000);
-    if (user && !user.isDeleted && user.isActive && passwordOk) req.user = user;
+    if (user && !user.isDeleted && user.isActive && tokenVersionOk && passwordOk) req.user = user;
   } catch {
     // invalid or expired token: treated as anonymous
   }
