@@ -115,6 +115,7 @@ export const normAttendance = (a, setupTarget = 75) => {
 /* ---------- requests ---------- */
 
 const bundleUnsupportedBases = new Set();
+const offlineBundleUnsupportedBases = new Set();
 
 export const homeApi = {
   activeSetup: async () => {
@@ -129,6 +130,17 @@ export const homeApi = {
     } catch (e) {
       if (e?.response?.status === 401) throw e;
       if (e?.response?.status === 404) bundleUnsupportedBases.add(base);
+      return null;
+    }
+  },
+  offlineBundle: async (id) => {
+    const base = API.defaults.baseURL || '';
+    if (offlineBundleUnsupportedBases.has(base)) return null;
+    try {
+      return data(await API.get(`${S(id)}/offline-bundle`));
+    } catch (e) {
+      if (e?.response?.status === 401) throw e;
+      if (e?.response?.status === 404) offlineBundleUnsupportedBases.add(base);
       return null;
     }
   },

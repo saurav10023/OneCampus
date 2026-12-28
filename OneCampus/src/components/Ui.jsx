@@ -1053,12 +1053,15 @@ export const Badge = ({ tone = 'neutral', children, style }) => {
 
 /* ---------- Page chrome ---------- */
 
-export const PageHeader = ({ title, subtitle, action }) => {
+export const PageHeader = ({ title, subtitle, status, action }) => {
   const { colors } = useThemeTokens();
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginBottom: 18 }}>
       <View style={{ flex: 1, minWidth: 180 }}>
-        <Text accessibilityRole="header" style={{ fontSize: 27, fontWeight: '800', letterSpacing: -0.7, color: colors.ink }}>{title}</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <Text accessibilityRole="header" style={{ fontSize: 27, fontWeight: '800', letterSpacing: -0.7, color: colors.ink }}>{title}</Text>
+          {status}
+        </View>
         {subtitle ? <Text style={{ fontSize: 14, lineHeight: 20, color: colors.muted, marginTop: 4 }}>{subtitle}</Text> : null}
       </View>
       {action}

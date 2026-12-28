@@ -4,6 +4,7 @@ import { ScrollProvider, useScroll } from '@/ScrollToTop';
 import { AuthContext } from '@/context/AuthContext';
 import { useThemeTokens } from '@/styles/darkTheme';
 import Navbar from '@/components/Navbar';
+import TopSyncBar from '@/components/TopSyncBar';
 import Footer from '@/components/Footer';
 
 const LayoutBody = ({ children, hideFooter = false }) => {
@@ -13,6 +14,7 @@ const LayoutBody = ({ children, hideFooter = false }) => {
   return (
     <View style={{ flex: 1, backgroundColor: colors.page }}>
       <Navbar />
+      <TopSyncBar />
       <ScrollView
         ref={registerScrollRef}
         keyboardShouldPersistTaps="handled"

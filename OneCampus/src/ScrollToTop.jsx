@@ -40,7 +40,7 @@ export const ScrollProvider = ({ defaultRefresh, children }) => {
   }, []);
 
   const scrollToRef = useCallback((targetRef, offset = -12, fallbackY = null) => {
-    const target = targetRef?.current;
+    const target = targetRef && 'current' in targetRef ? targetRef.current : targetRef;
     const scroller = scrollRef.current;
     const host = scroller?.getInnerViewRef?.() || scroller?.getInnerViewNode?.() || scroller;
     if (target && host && typeof target.measureLayout === 'function') {

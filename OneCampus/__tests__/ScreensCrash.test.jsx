@@ -891,7 +891,7 @@ describe('Full app screen & modal stability checks', () => {
 
       const initialJson = JSON.stringify(splashTree.toJSON());
       expect(initialJson).toContain('BitAttend');
-      expect(initialJson).toContain('Classes, attendance and CR updates');
+      expect(initialJson).toContain('Your college day, in one place');
       expect(initialJson).toContain('Restoring your session');
 
       await act(async () => {

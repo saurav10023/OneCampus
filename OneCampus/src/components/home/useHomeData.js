@@ -15,6 +15,9 @@ import {
   useOnReconnect,
 } from '@/lib/offlineQueue';
 import { shiftCounts, statusDelta } from '@/lib/attendance';
+import { triggerMarkHaptic } from '@/lib/haptics';
+import { scheduleReminderSync } from '@/lib/notifications';
+import { syncHomeWidget } from '@/lib/widgetSync';
 import { isVisibleClass, todayInZone } from '@/lib/dates';
 import { toIso, addDays, pad } from './Shared';
 
@@ -415,6 +418,8 @@ export const useLive = (enabled) => {
         recordOccurrencesInBase(id, weekRes.days);
       }
       setCached(HOME_VM_KEY, nextVm, { persist: true });
+      syncHomeWidget(id);
+      scheduleReminderSync(id);
       fetchedInRuntimeRef.current = true;
       lastFetchedAtRef.current = Date.now();
       setSt((p) => ({
@@ -552,6 +557,9 @@ export const useLive = (enabled) => {
     const dLeft = classDate >= todayIso ? rawDelta.dLeft : 0;
     const mySeq = (markSeqRef.current[c.id] || 0) + 1;
     markSeqRef.current[c.id] = mySeq;
+    triggerMarkHaptic();
+    scheduleReminderSync(sid);
+    syncHomeWidget(sid);
 
     const persistPatchedVm = (nextStatusVal, isOff = true) => {
       setSt((p) => {
@@ -564,6 +572,8 @@ export const useLive = (enabled) => {
             : p.vm.backlog;
         const nextVm = { ...p.vm, backlog: nextBacklog };
         setCached(HOME_VM_KEY, nextVm, { persist: true });
+        syncHomeWidget(sid);
+        scheduleReminderSync(sid);
         return { ...p, offline: isOff ? true : p.offline, vm: nextVm };
       });
     };
@@ -622,6 +632,8 @@ export const useLive = (enabled) => {
           backlog: nextBacklog,
         };
         setCached(HOME_VM_KEY, nextVm, { persist: true });
+        syncHomeWidget(sid);
+        scheduleReminderSync(sid);
         return { ...p, offline: false, vm: nextVm };
       });
     } catch (e) {
@@ -644,6 +656,7 @@ export const useLive = (enabled) => {
     const pendingClasses = cur.today.classes.filter((c) => (!c.status || c.status === 'pending') && !c.lock);
     const pendingIds = pendingClasses.map((c) => c.id);
     if (!pendingIds.length) return;
+    triggerMarkHaptic();
     const todayIso = cur?.today?.date || todayInZone(cur?.setup?.timezone);
 
     setNote('');
@@ -707,6 +720,8 @@ export const useLive = (enabled) => {
           days: w ? mergeDays(p.vm.days, normDays(w, p.vm.setup)) : p.vm.days,
         };
         setCached(HOME_VM_KEY, nextVm, { persist: true });
+        syncHomeWidget(sid);
+        scheduleReminderSync(sid);
         return { ...p, offline: false, vm: nextVm };
       });
     } catch (e) {
@@ -741,6 +756,8 @@ export const useLive = (enabled) => {
           },
         };
         setCached(HOME_VM_KEY, nextVm, { persist: true });
+        syncHomeWidget(p.vm.setup?._id);
+        scheduleReminderSync(p.vm.setup?._id);
         return { ...p, vm: nextVm };
       });
     } catch (e) {

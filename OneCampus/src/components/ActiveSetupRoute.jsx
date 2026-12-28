@@ -10,7 +10,7 @@ import {
   hydrateActiveSetup,
   resolveActiveSetup,
 } from '@/api/endpoints';
-import { subscribeCacheInvalidation } from '@/lib/appCache';
+import { scheduleIdle, subscribeCacheInvalidation } from '@/lib/appCache';
 import { Alert, Button, PageSpinner } from '@/components/Ui';
 import NoSetupNavigator from '@/components/NoSetupNavigator';
 
@@ -98,9 +98,7 @@ const ActiveSetupRoute = ({ children }) => {
   }, [load]);
 
   useFocusEffect(
-    useCallback(() => {
-      load();
-    }, [load])
+    useCallback(() => scheduleIdle(() => load(), 120), [load])
   );
 
   usePullToRefresh(forceReload);

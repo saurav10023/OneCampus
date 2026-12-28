@@ -271,7 +271,12 @@ const CRStudio = () => {
     }
   }, [user?.branch, user?.role, user?.section, mergeSchedules, loadArchived]);
 
-  useFocusEffect(useCallback(() => { load(statusFilter === 'archived'); }, [load, statusFilter]));
+  useFocusEffect(
+    useCallback(() => {
+      const id = requestAnimationFrame(() => load(statusFilter === 'archived'));
+      return () => cancelAnimationFrame(id);
+    }, [load, statusFilter])
+  );
   usePullToRefresh(() => load(statusFilter === 'archived'));
   const refresh = async () => {
     setRefreshing(true);

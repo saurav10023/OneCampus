@@ -8,7 +8,7 @@ const SHORT_LABELS = { Attendance: 'Stats' };
 
 const NATIVE = Platform.OS !== 'web';
 const spring = (value, toValue) =>
-  Animated.spring(value, { toValue, useNativeDriver: NATIVE, speed: 18, bounciness: 6 });
+  Animated.spring(value, { toValue, useNativeDriver: NATIVE, speed: 30, bounciness: 2 });
 
 /* Layout that adapts to phone size, landscape and tablets */
 const useTabLayout = () => {
@@ -214,4 +214,4 @@ const styles = StyleSheet.create({
   badgeText: { color: '#FFFFFF', fontSize: 9.5, fontWeight: '800' },
 });
 
-export default GlassTabBar;
+export default React.memo(GlassTabBar);

@@ -17,6 +17,8 @@ import {
 } from 'lucide-react-native';
 import { occurrencesApi, rulesApi, subjectsApi, errMsg } from '@/api/endpoints';
 import { getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
+import { scheduleReminderSync } from '@/lib/notifications';
+import { syncHomeWidget } from '@/lib/widgetSync';
 import {
   enqueueOfflineMark,
   flushOfflineQueue,
@@ -990,6 +992,8 @@ const Timetable = () => {
         setOffline(isOff);
         if (!isOff && isCurrent) {
           setCached(key, { week: filtered, date: todayInZone(setup?.timezone) }, { persist: true });
+          syncHomeWidget(setup._id);
+          scheduleReminderSync(setup._id);
         } else if (!isOff) {
           setCached(key, filtered);
         }

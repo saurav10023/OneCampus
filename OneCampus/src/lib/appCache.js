@@ -1,9 +1,20 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { kv } from '@/lib/storage';
 
 const STORAGE_PREFIX = 'appCache:v1:';
 const PERSIST_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
-const MAX_PERSISTED_KEYS = 28;
-const PINNED_SUFFIXES = [':activeSetup', ':home:vm'];
+const MAX_PERSISTED_KEYS = 80;
+const PINNED_SUFFIXES = [
+  ':activeSetup',
+  ':home:vm',
+  ':overview:false',
+  ':today',
+  ':rules',
+  ':events',
+  ':extra',
+  ':official',
+  ':subjects:active',
+  ':setups:list:all',
+];
 const isPinnedStorageKey = (k) =>
   PINNED_SUFFIXES.some((s) => k.endsWith(s)) || k.includes(':offlineBase:');
 const memory = new Map();
@@ -43,7 +54,28 @@ export const getCacheScope = () => activeScope;
 const scopedKey = (key) => `${activeScope}:${key}`;
 
 export const getCached = (key, maxAgeMs = Infinity) => {
-  const entry = memory.get(scopedKey(key));
+  const full = scopedKey(key);
+  let entry = memory.get(full);
+  if (!entry && activeScope !== 'anon') {
+    const storageKey = `${STORAGE_PREFIX}${full}`;
+    try {
+      const raw = kv.getString(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.ts === 'number') {
+          if (Date.now() - parsed.ts <= PERSIST_MAX_AGE_MS) {
+            entry = parsed;
+            memory.set(full, parsed);
+            persistedOrder.set(storageKey, parsed.ts);
+          } else {
+            kv.delete(storageKey);
+          }
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }
   if (!entry) return null;
   if (maxAgeMs < Infinity && Date.now() - entry.ts > maxAgeMs) return null;
   return entry;
@@ -68,7 +100,7 @@ export const prunePersistedPrefix = (prefix, maxKeep) => {
     persistedOrder.delete(item.k);
     const memKey = item.k.slice(STORAGE_PREFIX.length);
     memory.delete(memKey);
-    AsyncStorage.removeItem(item.k).catch(() => {});
+    kv.delete(item.k);
   }
 };
 
@@ -80,7 +112,11 @@ export const setCached = (key, value, { persist = false, maxPrefixKeys = 0, pref
   if (persist && activeScope !== 'anon') {
     const storageKey = `${STORAGE_PREFIX}${full}`;
     persistedOrder.set(storageKey, ts);
-    AsyncStorage.setItem(storageKey, JSON.stringify(entry)).catch(() => {});
+    try {
+      kv.set(storageKey, JSON.stringify(entry));
+    } catch {
+      /* ignore */
+    }
     if (maxPrefixKeys > 0 && prefixGroup) {
       prunePersistedPrefix(prefixGroup, maxPrefixKeys);
     }
@@ -96,7 +132,7 @@ export const setCached = (key, value, { persist = false, maxPrefixKeys = 0, pref
       const excess = persistedOrder.size - MAX_PERSISTED_KEYS;
       for (const item of candidates.slice(0, excess)) {
         persistedOrder.delete(item.k);
-        AsyncStorage.removeItem(item.k).catch(() => {});
+        kv.delete(item.k);
       }
     }
   }
@@ -110,7 +146,7 @@ export const hydrateCached = async (key, maxAgeMs = PERSIST_MAX_AGE_MS) => {
   const full = scopedKey(key);
   const storageKey = `${STORAGE_PREFIX}${full}`;
   try {
-    const raw = await AsyncStorage.getItem(storageKey);
+    const raw = kv.getString(storageKey);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed.ts !== 'number') return null;
@@ -147,21 +183,16 @@ export const invalidateCachePrefix = (prefix) => {
     if (k.startsWith(fullPrefix)) inflight.delete(k);
   }
   if (activeScope !== 'anon') {
-    // Also wipe persisted AsyncStorage keys so deleted/archived setups never rehydrate on reload.
-    AsyncStorage.removeItem(`${STORAGE_PREFIX}${fullPrefix}`).catch(() => {});
+    const storagePrefix = `${STORAGE_PREFIX}${fullPrefix}`;
+    kv.delete(storagePrefix);
     if (prefix === 'home:' || prefix === 'home:vm') {
-      AsyncStorage.removeItem(`${STORAGE_PREFIX}${activeScope}:home:vm`).catch(() => {});
+      kv.delete(`${STORAGE_PREFIX}${activeScope}:home:vm`);
     }
-    if (typeof AsyncStorage.getAllKeys === 'function') {
-      AsyncStorage.getAllKeys()
-        .then((keys) => {
-          const drop = keys.filter((k) => k.startsWith(`${STORAGE_PREFIX}${fullPrefix}`));
-          if (drop.length && typeof AsyncStorage.multiRemove === 'function') {
-            return AsyncStorage.multiRemove(drop);
-          }
-          return null;
-        })
-        .catch(() => {});
+    for (const k of kv.getAllKeys()) {
+      if (k.startsWith(storagePrefix)) {
+        persistedOrder.delete(k);
+        kv.delete(k);
+      }
     }
   }
   notifyInvalidation(prefix);
@@ -174,23 +205,15 @@ export const clearAppCache = ({ preserveOfflineData = false } = {}) => {
   activeScope = 'anon';
   if (prevScope !== 'anon') {
     if (!preserveOfflineData) {
-      AsyncStorage.removeItem(`${STORAGE_PREFIX}${prevScope}:activeSetup`).catch(() => {});
-      AsyncStorage.removeItem(`${STORAGE_PREFIX}${prevScope}:home:vm`).catch(() => {});
+      kv.delete(`${STORAGE_PREFIX}${prevScope}:activeSetup`);
+      kv.delete(`${STORAGE_PREFIX}${prevScope}:home:vm`);
     }
-    if (typeof AsyncStorage.getAllKeys === 'function') {
-      AsyncStorage.getAllKeys()
-        .then((keys) => {
-          const drop = keys.filter(
-            (k) =>
-              k.startsWith(`${STORAGE_PREFIX}${prevScope}:`) &&
-              (!preserveOfflineData || !k.endsWith(':offlineBase'))
-          );
-          if (drop.length && typeof AsyncStorage.multiRemove === 'function') {
-            return AsyncStorage.multiRemove(drop);
-          }
-          return null;
-        })
-        .catch(() => {});
+    const scopePrefix = `${STORAGE_PREFIX}${prevScope}:`;
+    for (const k of kv.getAllKeys()) {
+      if (k.startsWith(scopePrefix) && (!preserveOfflineData || (!k.endsWith(':offlineBase') && !k.includes(':offlineBase:')))) {
+        persistedOrder.delete(k);
+        kv.delete(k);
+      }
     }
   }
   notifyInvalidation('*');

@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { launchImageLibrary } from 'react-native-image-picker';
 import {
   AtSign,
+  Bell,
   Building2,
   Camera,
   Check,
@@ -26,6 +27,12 @@ import { usePullToRefresh } from '@/ScrollToTop';
 import { changePassword } from '@/api/axios';
 import { profileApi, errMsg } from '@/api/endpoints';
 import { isNetworkOfflineError } from '@/lib/offlineQueue';
+import {
+  getEveningNudgeEnabled,
+  getPreClassRemindersEnabled,
+  setEveningNudgeEnabled,
+  setPreClassRemindersEnabled,
+} from '@/lib/notifications';
 import { Alert, Badge, Button, Modal, fmtDate } from '@/components/Ui';
 import SyncStatusPill from '@/components/SyncStatusPill';
 import { AuthInput, FadeIn } from '@/components/AuthKit';
@@ -398,6 +405,8 @@ const Profile = () => {
   // Password
   const [pwOpen, setPwOpen] = useState(false);
   const [showPw, setShowPw] = useState(false);
+  const [preClassOn, setPreClassOn] = useState(() => getPreClassRemindersEnabled());
+  const [eveningNudgeOn, setEveningNudgeOn] = useState(() => getEveningNudgeEnabled());
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
   const [pwSaving, setPwSaving] = useState(false);
   const [pwMsg, setPwMsg] = useState({ type: '', text: '' });
@@ -678,6 +687,52 @@ const Profile = () => {
                   loading={saving}
                   disabled={!dirty}
                   style={styles.primaryBtn}
+                />
+              </View>
+            </View>
+          </Panel>
+        </FadeIn>
+
+        {/* Reminders */}
+        <FadeIn delay={150}>
+          <Panel style={styles.card}>
+            <SectionHead
+              icon={Bell}
+              title="Reminders"
+              sub="Choose which local alerts to receive"
+            />
+            <View style={{ borderTopWidth: HAIR, borderTopColor: dark ? 'rgba(255,255,255,0.08)' : colors.lineSoft, paddingTop: 10, gap: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.ink }}>10-min pre-class alert</Text>
+                  <Text style={{ fontSize: 12, color: colors.muted, marginTop: 1 }}>Before each scheduled class</Text>
+                </View>
+                <Switch
+                  value={preClassOn}
+                  onValueChange={(next) => {
+                    setPreClassOn(next);
+                    setPreClassRemindersEnabled(next, user?.activeSetupId);
+                  }}
+                  accessibilityLabel="10-min pre-class alert"
+                  trackColor={{ false: colors.line, true: colors.accent }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.ink }}>8:30 PM unmarked nudge</Text>
+                  <Text style={{ fontSize: 12, color: colors.muted, marginTop: 1 }}>If any class today is still pending</Text>
+                </View>
+                <Switch
+                  value={eveningNudgeOn}
+                  onValueChange={(next) => {
+                    setEveningNudgeOn(next);
+                    setEveningNudgeEnabled(next, user?.activeSetupId);
+                  }}
+                  accessibilityLabel="8:30 PM unmarked nudge"
+                  trackColor={{ false: colors.line, true: colors.accent }}
+                  thumbColor="#FFFFFF"
                 />
               </View>
             </View>

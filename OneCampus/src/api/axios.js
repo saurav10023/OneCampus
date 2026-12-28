@@ -2,7 +2,9 @@ import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ENV } from '@/config/env';
 import { clearAppCache, setCacheScope } from '@/lib/appCache';
-import { markBackendReady } from './warmup';
+import { kv, migrateFromAsyncStorageOnce } from '@/lib/storage';
+import { beginSyncActivity, recordLastSyncedAt } from '@/lib/syncActivity';
+import { isBackendWarm, markBackendReady } from './warmup';
 
 // ---------------------------------------------------------------------------
 // Base URL (locked to Render production URL via .env)
@@ -85,12 +87,10 @@ export const hydrateSession = async () => {
   if (!hydratePromise) {
     hydratePromise = (async () => {
       try {
-        const [storedUser, storedToken, storedBaseUrl, storedLastActive] = await Promise.all([
-          AsyncStorage.getItem('user'),
-          AsyncStorage.getItem('accessToken'),
-          AsyncStorage.getItem('apiBaseUrl'),
-          AsyncStorage.getItem(LAST_ACTIVE_KEY),
-        ]);
+        await migrateFromAsyncStorageOnce();
+        const storedUser = kv.getString('user');
+        const storedToken = kv.getString('accessToken');
+        const storedLastActive = kv.getString(LAST_ACTIVE_KEY);
         memCache.user = storedUser || null;
         memCache.accessToken = storedToken || null;
         memCache.sessionLastActiveAt = storedLastActive || null;
@@ -106,7 +106,9 @@ export const hydrateSession = async () => {
           memCache.user = null;
           memCache.accessToken = null;
           memCache.sessionLastActiveAt = null;
-          AsyncStorage.multiRemove(['user', 'accessToken', LAST_ACTIVE_KEY]).catch(() => {});
+          kv.delete('user');
+          kv.delete('accessToken');
+          kv.delete(LAST_ACTIVE_KEY);
           clearAppCache();
         } else if (storedUser) {
           try {
@@ -116,9 +118,7 @@ export const hydrateSession = async () => {
             /* ignore */
           }
         }
-        if (storedBaseUrl) {
-          AsyncStorage.removeItem('apiBaseUrl').catch(() => {});
-        }
+        AsyncStorage.removeItem('apiBaseUrl').catch(() => {});
         BASE_URL = DEFAULT_BASE_URL;
         API.defaults.baseURL = DEFAULT_BASE_URL;
       } catch {
@@ -134,15 +134,18 @@ export const hydrateSession = async () => {
 
 const storage = {
   get(key) {
-    return memCache[key] ?? null;
+    if (memCache[key] !== null && memCache[key] !== undefined) return memCache[key];
+    const direct = kv.getString(key);
+    if (direct !== null) memCache[key] = direct;
+    return direct;
   },
   set(key, value) {
     memCache[key] = value;
-    AsyncStorage.setItem(key, value).catch(() => {});
+    kv.set(key, value);
   },
   remove(key) {
     memCache[key] = null;
-    AsyncStorage.removeItem(key).catch(() => {});
+    kv.delete(key);
   },
 };
 
@@ -179,19 +182,26 @@ const clearSession = ({ preserveOfflineData = false, userId = null } = {}) => {
       /* ignore */
     }
   }
-  if (!preserveOfflineData && typeof AsyncStorage.getAllKeys === 'function') {
-    AsyncStorage.getAllKeys()
-      .then((keys) => {
-        const prefixes = ['offlineQueue:v1:', 'offlineIdMap:v1:', 'offlineConflicts:v1:'];
-        const drop = keys.filter((k) =>
-          prefixes.some((p) => (uid ? k === `${p}${uid}` : k.startsWith(p)))
-        );
-        if (drop.length && typeof AsyncStorage.multiRemove === 'function') {
-          return AsyncStorage.multiRemove(drop);
-        }
-        return null;
-      })
-      .catch(() => {});
+  if (!preserveOfflineData) {
+    const prefixes = ['offlineQueue:v1:', 'offlineIdMap:v1:', 'offlineConflicts:v1:'];
+    for (const k of kv.getAllKeys()) {
+      if (prefixes.some((p) => (uid ? k === `${p}${uid}` : k.startsWith(p)))) {
+        kv.delete(k);
+      }
+    }
+    if (typeof AsyncStorage.getAllKeys === 'function') {
+      AsyncStorage.getAllKeys()
+        .then((keys) => {
+          const drop = keys.filter((k) =>
+            prefixes.some((p) => (uid ? k === `${p}${uid}` : k.startsWith(p)))
+          );
+          if (drop.length && typeof AsyncStorage.multiRemove === 'function') {
+            return AsyncStorage.multiRemove(drop);
+          }
+          return null;
+        })
+        .catch(() => {});
+    }
   }
 };
 
@@ -227,7 +237,14 @@ export const onSessionCleared = (cb) => {
   return () => sessionClearListeners.delete(cb);
 };
 
+let netOfflineHint = false;
+
+export const setAxiosOfflineHint = (offline) => {
+  netOfflineHint = Boolean(offline);
+};
+
 const emitNetActivity = (online) => {
+  netOfflineHint = !online;
   for (const cb of [...netActivityListeners]) {
     try {
       cb(online);
@@ -238,7 +255,7 @@ const emitNetActivity = (online) => {
 };
 
 // ---------------------------------------------------------------------------
-// Request interceptor: attach the access token
+// Request interceptor: attach the access token & fail fast when offline
 // ---------------------------------------------------------------------------
 
 API.interceptors.request.use(
@@ -246,6 +263,25 @@ API.interceptors.request.use(
     if (!hydrated) await hydrateSession();
     const token = storage.get('accessToken');
     if (token) config.headers.Authorization = `Bearer ${token}`;
+
+    const isGet = !config.method || config.method.toLowerCase() === 'get';
+    const isHealth = String(config.url || '').includes('/health');
+    const browserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+    if (isGet && !isHealth && (netOfflineHint || browserOffline)) {
+      const err = new Error('Network offline');
+      err.config = config;
+      err.isOfflineShortCircuit = true;
+      return Promise.reject(err);
+    }
+
+    if (!isHealth && (!config.timeout || config.timeout === 60000) && isBackendWarm()) {
+      config.timeout = 7000;
+    }
+
+    if (isGet) {
+      config._endSync = beginSyncActivity();
+    }
     return config;
   },
   (error) => Promise.reject(error)
@@ -281,6 +317,13 @@ const AUTH_PATHS = ['/login', '/register', '/logout'];
 
 API.interceptors.response.use(
   (response) => {
+    response.config?._endSync?.();
+    if (
+      (!response.config?.method || response.config.method.toLowerCase() === 'get') &&
+      String(response.config?.url || '').includes('/setup')
+    ) {
+      recordLastSyncedAt();
+    }
     markBackendReady();
     emitNetActivity(true);
     if (storage.get('user')) {
@@ -294,6 +337,7 @@ API.interceptors.response.use(
     return response;
   },
   (error) => {
+    error.config?._endSync?.();
     const status = error.response?.status;
     if (!error.response && error.code !== 'ERR_CANCELED') {
       emitNetActivity(false);

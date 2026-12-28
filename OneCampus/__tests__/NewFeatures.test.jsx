@@ -393,20 +393,21 @@ describe('Home Start Screen & Mark Class Two-Step Flow', () => {
     await act(async () => { pausedTree.unmount(); });
   });
 
-  test('invalidateCachePrefix clears persisted AsyncStorage activeSetup and home:vm keys and notifies subscribers', async () => {
+  test('invalidateCachePrefix clears persisted MMKV activeSetup and home:vm keys and notifies subscribers', async () => {
+    const { kv } = require('@/lib/storage');
     const events = [];
     const unsub = subscribeCacheInvalidation((prefix) => events.push(prefix));
     setCacheScope('user-42');
     setCached('activeSetup', { setup: { _id: 's1' } }, { persist: true });
     setCached('home:vm', { setup: { _id: 's1' } }, { persist: true });
-    expect(await AsyncStorage.getItem('appCache:v1:user-42:activeSetup')).toBeTruthy();
+    expect(kv.getString('appCache:v1:user-42:activeSetup')).toBeTruthy();
 
     invalidateCachePrefix('activeSetup');
     invalidateCachePrefix('home:');
     unsub();
     expect(events).toEqual(['activeSetup', 'home:']);
-    expect(await AsyncStorage.getItem('appCache:v1:user-42:activeSetup')).toBeNull();
-    expect(await AsyncStorage.getItem('appCache:v1:user-42:home:vm')).toBeNull();
+    expect(kv.getString('appCache:v1:user-42:activeSetup')).toBeNull();
+    expect(kv.getString('appCache:v1:user-42:home:vm')).toBeNull();
   });
 
   test('Official renders NoSetupNavigator recovery view when no active setup exists', async () => {

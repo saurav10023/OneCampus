@@ -41,6 +41,9 @@ import {
   statusDelta,
   statusOf,
 } from '@/lib/attendance';
+import { triggerMarkHaptic } from '@/lib/haptics';
+import { scheduleReminderSync } from '@/lib/notifications';
+import { syncHomeWidget } from '@/lib/widgetSync';
 import { useRemainingClasses } from '@/lib/useRemainingClasses';
 import { Alert, Modal, PageHeader, PageSpinner, ProgressBar } from '@/components/Ui';
 import { SkeletonCards } from '@/components/Ux';
@@ -524,6 +527,8 @@ const DayBlock = ({
   collapsible = false,
   open = true,
   onToggle,
+  rowRefs = null,
+  rowYRef = null,
 }) => {
   const navigate = useNavigate();
   const { dark } = useThemeTokens();
@@ -736,17 +741,29 @@ const DayBlock = ({
                   const occId = occIdOf(c);
                   const nextId = next ? occIdOf(next) : null;
                   return (
-                    <AttendanceClassRow
+                    <View
                       key={occId || `cls-${idx}`}
-                      c={c}
-                      future={future}
-                      busy={Boolean(occId && busyId === occId)}
-                      next={Boolean(nextId && occId && occId === nextId)}
-                      onMark={onMark}
-                      onOpen={onOpen ? (cls) => onOpen(cls, shown, future) : undefined}
-                      colors={colors}
-                      advice={adviceFor ? adviceFor(c) : null}
-                    />
+                      ref={(el) => {
+                        if (!rowRefs || !occId) return;
+                        if (el) rowRefs.current[occId] = el;
+                        else delete rowRefs.current[occId];
+                      }}
+                      collapsable={false}
+                      onLayout={(e) => {
+                        if (rowYRef && occId) rowYRef.current[occId] = e.nativeEvent.layout.y;
+                      }}
+                    >
+                      <AttendanceClassRow
+                        c={c}
+                        future={future}
+                        busy={Boolean(occId && busyId === occId)}
+                        next={Boolean(nextId && occId && occId === nextId)}
+                        onMark={onMark}
+                        onOpen={onOpen ? (cls) => onOpen(cls, shown, future) : undefined}
+                        colors={colors}
+                        advice={adviceFor ? adviceFor(c) : null}
+                      />
+                    </View>
                   );
                 })
               ) : (
@@ -857,6 +874,8 @@ const Dashboard = () => {
   const { scrollToRef } = useScroll();
   const todaySectionRef = useRef(null);
   const todayYRef = useRef(0);
+  const rowRefs = useRef({});
+  const rowYRef = useRef({});
   const setupId = setup?._id;
   const target = setup?.targetPercentage ?? 75;
 
@@ -931,6 +950,15 @@ const Dashboard = () => {
   todayDateRef.current = todayStr || '';
 
   useEffect(() => {
+    if (!setupId || !today.day) return;
+    syncHomeWidget(setupId, {
+      setup,
+      todayClasses: today.day.classes,
+      overallPct: overall?.pct,
+    });
+  }, [setupId, setup, today.day, overall?.pct]);
+
+  useEffect(() => {
     if (searchParams.get('help') === '1') {
       setHelpOpen(true);
       const next = new URLSearchParams(searchParams);
@@ -940,8 +968,14 @@ const Dashboard = () => {
     }
     if (searchParams.get('focus') === 'mark') {
       const t = setTimeout(() => {
-        scrollToRef(todaySectionRef, -10, todayYRef.current);
-      }, 120);
+        const firstPending = (today.day?.classes || []).find(
+          (c) => !c.lock && (!c.status || c.status === 'pending')
+        );
+        const firstId = firstPending ? occIdOf(firstPending) : null;
+        const targetRef = (firstId && rowRefs.current[firstId]) || todaySectionRef;
+        const fallbackY = todayYRef.current + (firstId ? rowYRef.current[firstId] || 0 : 0);
+        scrollToRef(targetRef, firstPending ? -80 : -10, fallbackY);
+      }, 140);
       if (typeof t.unref === 'function') t.unref();
       const next = new URLSearchParams(searchParams);
       next.delete('focus');
@@ -949,7 +983,7 @@ const Dashboard = () => {
       return () => clearTimeout(t);
     }
     return undefined;
-  }, [searchParams, setSearchParams, scrollToRef]);
+  }, [searchParams, setSearchParams, scrollToRef, today.day?.classes]);
 
   const loadOverall = useCallback(async () => {
     try {
@@ -1269,7 +1303,26 @@ const Dashboard = () => {
       setPendingOverride({ c, status });
       return;
     }
+    triggerMarkHaptic();
     applyMark(c, status);
+    scheduleReminderSync(setupId);
+    syncHomeWidget(setupId);
+    const prevStatus = c.status || 'pending';
+    const isMarking = prevStatus !== status && status !== 'pending';
+    if (isMarking) {
+      const list = today.day?.classes || [];
+      const curId = occIdOf(c);
+      const idx = list.findIndex((x) => occIdOf(x) === curId);
+      const isPending = (x) => !x.lock && (!x.status || x.status === 'pending');
+      const nextPending =
+        list.slice(idx + 1).find(isPending) || list.find((x) => occIdOf(x) !== curId && isPending(x));
+      const nextId = nextPending ? occIdOf(nextPending) : null;
+      if (nextId) {
+        requestAnimationFrame(() => {
+          scrollToRef(rowRefs.current[nextId], -80, todayYRef.current + (rowYRef.current[nextId] || 0));
+        });
+      }
+    }
   };
 
   const confirmOverride = async () => {
@@ -1330,15 +1383,17 @@ const Dashboard = () => {
       <PageHeader
         title="Dashboard"
         subtitle={[setup.name, [setup.branch, setup.section].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}
+        status={
+          <SyncStatusPill
+            syncing={today.syncing}
+            offline={today.offline}
+            queuedCount={queue.count}
+            flushing={queue.flushing}
+            onRetry={today.reload}
+          />
+        }
         action={
           <View style={styles.headerActions}>
-            <SyncStatusPill
-              syncing={today.syncing}
-              offline={today.offline}
-              queuedCount={queue.count}
-              flushing={queue.flushing}
-              onRetry={today.reload}
-            />
             <Pressable
               onPress={() => setHelpOpen(true)}
               hitSlop={6}
@@ -1464,6 +1519,8 @@ const Dashboard = () => {
                 onJump={selectDate}
                 colors={colors}
                 adviceFor={adviceFor}
+                rowRefs={rowRefs}
+                rowYRef={rowYRef}
               />
             </Panel>
           </FadeIn>

@@ -1,4 +1,4 @@
-import React, { useContext, useMemo } from 'react';
+import React, { useContext, useEffect, useMemo } from 'react';
 import { DefaultTheme, DarkTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -6,6 +6,7 @@ import { BarChart3, CalendarDays, CalendarRange, Home as HomeIcon, Layers, Layou
 
 import { navigationRef, RouterSync, useRouterBridge } from '@/lib/router';
 import { AuthContext } from '@/context/AuthContext';
+import { startOfflinePrefetchLoop } from '@/lib/offlinePrefetch';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import { useThemeTokens } from '@/styles/darkTheme';
 import Layout from '@/Layout';
@@ -127,6 +128,7 @@ function MainTabs() {
       tabBar={renderTabBar}
       screenOptions={({ route }) => ({
         headerShown: false,
+        animation: 'fade',
         freezeOnBlur: true,
         tabBarHideOnKeyboard: true,
         tabBarIcon: TAB_ICON_RENDERERS[route.name] || TAB_ICON_RENDERERS.Dashboard,
@@ -152,6 +154,12 @@ function MainTabs() {
 function NavigatorShell() {
   const { dark, colors } = useThemeTokens();
   const { syncFromNav } = useRouterBridge();
+  const auth = useContext(AuthContext);
+
+  useEffect(() => {
+    if (!auth?.user) return undefined;
+    return startOfflinePrefetchLoop();
+  }, [auth?.user]);
 
   const navTheme = useMemo(() => {
     const base = dark ? DarkTheme : DefaultTheme;

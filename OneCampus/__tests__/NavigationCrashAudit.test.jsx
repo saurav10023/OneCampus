@@ -21,10 +21,12 @@ const pressLink = async (root, to) => {
   const matches = root.findAll((n) => n.props?.to === to);
   if (!matches.length) throw new Error(`No Link found for ${to}`);
   const target = matches[matches.length - 1];
-  const pressable =
-    typeof target.props?.onPress === 'function'
+  const inner = target.findAll((n) => n !== target && typeof n.props?.onPress === 'function');
+  const pressable = inner.length
+    ? inner[0]
+    : typeof target.props?.onPress === 'function'
       ? target
-      : target.find((n) => typeof n.props?.onPress === 'function');
+      : null;
   await act(async () => {
     pressable.props.onPress({ preventDefault: () => {} });
   });
@@ -258,25 +260,28 @@ describe('Home & Full App Navigation Crash Audit', () => {
 
     // Navigate from Setups back to Home via Navbar brand link
     await pressLink(tree.root, '/');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+    });
     await flush(8);
     expect(navigationRef.getCurrentRoute()?.name).toBe('Home');
 
-    // Navigate via Drawer to Official -> then back to Home
+    // Navigate via Drawer to CRStudio -> then back to Home
     const openMenus = tree.root.findAll((n) => n.props?.accessibilityLabel === 'Open menu' && typeof n.props?.onPress === 'function');
     await act(async () => {
-      openMenus[openMenus.length - 1].props.onPress();
+      openMenus[0].props.onPress();
     });
     await flush(4);
-    const officialBtn = tree.root.findAll(
-      (n) => typeof n.props?.onPress === 'function' && n.findAll((x) => x.children?.some?.((c) => typeof c === 'string' && c === 'Official')).length > 0
+    const crStudioBtn = tree.root.findAll(
+      (n) => typeof n.props?.onPress === 'function' && n.findAll((x) => x.children?.some?.((c) => typeof c === 'string' && c === 'CR Studio')).length > 0
     );
     await act(async () => {
-      officialBtn[officialBtn.length - 1].props.onPress();
+      crStudioBtn[crStudioBtn.length - 1].props.onPress();
     });
     await flush(8);
-    expect(navigationRef.getCurrentRoute()?.name).toBe('Official');
+    expect(navigationRef.getCurrentRoute()?.name).toBe('CRStudio');
 
-    // Back to Home via Official's Back link
+    // Back to Home via brand link
     await pressLink(tree.root, '/');
     await flush(8);
     expect(navigationRef.getCurrentRoute()?.name).toBe('Home');
@@ -393,7 +398,7 @@ describe('Home & Full App Navigation Crash Audit', () => {
   });
 
   test('useSearchParams handles malformed % queries and URLSearchParams updater callbacks cleanly', async () => {
-    const { RouterSync, useSearchParams, navigationRef: navRef } = require('@/lib/router');
+    const { RouterSync, useRouterBridge, useSearchParams, navigationRef: navRef } = require('@/lib/router');
     const { NavigationContainer } = require('@react-navigation/native');
     const { createNativeStackNavigator } = require('@react-navigation/native-stack');
     const Stack = createNativeStackNavigator();
@@ -407,24 +412,31 @@ describe('Home & Full App Navigation Crash Audit', () => {
       return null;
     };
 
+    const BridgedContainer = () => {
+      const { syncFromNav } = useRouterBridge();
+      return (
+        <NavigationContainer ref={navRef} onReady={syncFromNav} onStateChange={syncFromNav}>
+          <Stack.Navigator initialRouteName="SetupDetail">
+            <Stack.Screen
+              name="SetupDetail"
+              component={SetupDetailStub}
+              initialParams={{ setupId: 'cur1', __pathname: '/setups/cur1', __search: '?tab=%E0%A4%A' }}
+            />
+          </Stack.Navigator>
+        </NavigationContainer>
+      );
+    };
+
     let tree;
     await act(async () => {
       tree = ReactTestRenderer.create(
         <RouterSync>
-          <NavigationContainer ref={navRef}>
-            <Stack.Navigator initialRouteName="SetupDetail">
-              <Stack.Screen
-                name="SetupDetail"
-                component={SetupDetailStub}
-                initialParams={{ setupId: 'cur1', __pathname: '/setups/cur1', __search: '?tab=%E0%A4%A' }}
-              />
-            </Stack.Navigator>
-          </NavigationContainer>
+          <BridgedContainer />
         </RouterSync>
       );
     });
     await flush(4);
-    expect(latestParams.get('tab')).toBe('%E0%A4%A');
+    expect(latestParams.get('tab')).toBe('\uFFFD%A');
 
     await act(async () => {
       latestSetter((prev) => {

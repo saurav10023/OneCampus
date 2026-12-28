@@ -1855,18 +1855,16 @@ export default function Calendar() {
       <PageHeader
         title="Calendar"
         subtitle={setup?.name}
-        action={
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
-            <SyncStatusPill
-              syncing={monthSyncing || evSyncing}
-              offline={offline}
-              queuedCount={queuedCount}
-              flushing={flushing}
-              onRetry={refreshAfterChange}
-            />
-            <PrimaryBtn icon={Plus} label="Add event" onPress={() => startAdd(selected)} />
-          </View>
+        status={
+          <SyncStatusPill
+            syncing={monthSyncing || evSyncing}
+            offline={offline}
+            queuedCount={queuedCount}
+            flushing={flushing}
+            onRetry={refreshAfterChange}
+          />
         }
+        action={<PrimaryBtn icon={Plus} label="Add event" onPress={() => startAdd(selected)} />}
       />
 
       <SetupEndedPrompt

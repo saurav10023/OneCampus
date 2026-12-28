@@ -3,7 +3,7 @@ import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet,
 import { useFocusEffect } from '@react-navigation/native';
 import { AlertTriangle, Check, ClipboardCheck, Layers, LayoutDashboard, Moon, RefreshCw, Sun, Sunrise, Sunset } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
-import { Link, useNavigate } from '@/lib/router';
+import { Link } from '@/lib/router';
 import { usePullToRefresh, useScroll } from '@/ScrollToTop';
 import { useRemainingClasses } from '@/lib/useRemainingClasses';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -175,7 +175,6 @@ const MarkButton = ({ pending, total, onPress }) => {
 
 const LiveHome = ({ user }) => {
   const { colors, dark } = useThemeTokens();
-  const navigate = useNavigate();
   const { scrollToRef } = useScroll();
 
   const live = useLive(true);
@@ -192,7 +191,12 @@ const LiveHome = ({ user }) => {
 
   const { reload } = live;
   const forceReload = useCallback(() => reload({ force: true }), [reload]);
-  useFocusEffect(useCallback(() => { reload(); }, [reload]));
+  useFocusEffect(
+    useCallback(() => {
+      const id = requestAnimationFrame(() => reload());
+      return () => cancelAnimationFrame(id);
+    }, [reload])
+  );
   usePullToRefresh(forceReload);
 
   useEffect(
@@ -212,19 +216,12 @@ const LiveHome = ({ user }) => {
   }, [vm?.today?.classes]);
 
   const handleMarkClass = useCallback(() => {
-    if (vm?.today) {
-      setMarkFocusSignal((n) => n + 1);
-      setMarkHighlighted(true);
-      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
-      highlightTimerRef.current = setTimeout(() => setMarkHighlighted(false), 1600);
-      if (typeof highlightTimerRef.current.unref === 'function') highlightTimerRef.current.unref();
-
-      const fallbackY = 12 + liveDashYRef.current + scheduleYRef.current;
-      scrollToRef(scheduleSectionRef, -10, fallbackY);
-    } else {
-      navigate('/dashboard?focus=mark');
-    }
-  }, [vm?.today, scrollToRef, navigate]);
+    setMarkFocusSignal((n) => n + 1);
+    setMarkHighlighted(true);
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = setTimeout(() => setMarkHighlighted(false), 1800);
+    scrollToRef(scheduleSectionRef, -12, liveDashYRef.current + scheduleYRef.current);
+  }, [scrollToRef]);
 
   return (
     <View style={s.root}>

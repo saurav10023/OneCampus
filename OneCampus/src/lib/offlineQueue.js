@@ -1,8 +1,9 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import API, { onNetworkActivity, onSessionCleared } from '@/api/axios';
+import NetInfo from '@react-native-community/netinfo';
+import API, { onNetworkActivity, onSessionCleared, setAxiosOfflineHint } from '@/api/axios';
 import { getCacheScope, invalidateCachePrefix } from '@/lib/appCache';
+import { kv } from '@/lib/storage';
 import { statusDelta } from '@/lib/attendance';
 
 const QUEUE_PREFIX = 'offlineQueue:v1:';
@@ -22,7 +23,7 @@ const memConflicts = new Map();
 let flushingPromise = null;
 let lastFlushedAt = 0;
 let networkOffline = false;
-const RECONNECT_DELAYS_MS = [4000, 7000, 10000, 15000];
+const RECONNECT_DELAYS_MS = [2000, 4000, 7000, 12000];
 let reconnectTimer = null;
 let reconnectAttempt = 0;
 let probingPromise = null;
@@ -85,6 +86,7 @@ const scheduleReconnectProbe = () => {
 };
 
 export const markNetworkOffline = () => {
+  setAxiosOfflineHint(true);
   if (!networkOffline) {
     networkOffline = true;
     reconnectAttempt = 0;
@@ -94,6 +96,7 @@ export const markNetworkOffline = () => {
 };
 
 export const markNetworkOnline = () => {
+  setAxiosOfflineHint(false);
   clearReconnectTimer();
   reconnectAttempt = 0;
   const wasOffline = networkOffline;
@@ -111,7 +114,7 @@ export const probeNetworkStatus = async () => {
   if (!networkOffline) return true;
   if (probingPromise) return probingPromise;
 
-  probingPromise = API.get('/health', { timeout: 4500 })
+  probingPromise = API.get('/health', { timeout: 2500 })
     .then(() => {
       markNetworkOnline();
       return true;
@@ -161,7 +164,21 @@ export const isNetworkOfflineError = (err) => {
 const readQueue = () => {
   const scope = getCacheScope();
   if (scope === 'anon') return EMPTY_LIST;
-  return memQueues.get(keyFor(QUEUE_PREFIX, scope)) || EMPTY_LIST;
+  const k = keyFor(QUEUE_PREFIX, scope);
+  if (memQueues.has(k)) return memQueues.get(k);
+  try {
+    const raw = kv.getString(k);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        memQueues.set(k, parsed);
+        return parsed;
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return EMPTY_LIST;
 };
 
 const writeQueue = (list) => {
@@ -170,10 +187,10 @@ const writeQueue = (list) => {
   const k = keyFor(QUEUE_PREFIX, scope);
   if (list.length) {
     memQueues.set(k, list);
-    AsyncStorage.setItem(k, JSON.stringify(list)).catch(() => {});
+    kv.set(k, JSON.stringify(list));
   } else {
     memQueues.delete(k);
-    AsyncStorage.removeItem(k).catch(() => {});
+    kv.delete(k);
   }
   emit();
 };
@@ -181,7 +198,21 @@ const writeQueue = (list) => {
 const readIdMap = () => {
   const scope = getCacheScope();
   if (scope === 'anon') return {};
-  return memIdMaps.get(keyFor(IDMAP_PREFIX, scope)) || {};
+  const k = keyFor(IDMAP_PREFIX, scope);
+  if (memIdMaps.has(k)) return memIdMaps.get(k);
+  try {
+    const raw = kv.getString(k);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        memIdMaps.set(k, parsed);
+        return parsed;
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return {};
 };
 
 const writeIdMap = (obj) => {
@@ -190,17 +221,31 @@ const writeIdMap = (obj) => {
   const k = keyFor(IDMAP_PREFIX, scope);
   if (obj && Object.keys(obj).length) {
     memIdMaps.set(k, obj);
-    AsyncStorage.setItem(k, JSON.stringify(obj)).catch(() => {});
+    kv.set(k, JSON.stringify(obj));
   } else {
     memIdMaps.delete(k);
-    AsyncStorage.removeItem(k).catch(() => {});
+    kv.delete(k);
   }
 };
 
 const readConflicts = () => {
   const scope = getCacheScope();
   if (scope === 'anon') return EMPTY_LIST;
-  return memConflicts.get(keyFor(CONFLICT_PREFIX, scope)) || EMPTY_LIST;
+  const k = keyFor(CONFLICT_PREFIX, scope);
+  if (memConflicts.has(k)) return memConflicts.get(k);
+  try {
+    const raw = kv.getString(k);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        memConflicts.set(k, parsed);
+        return parsed;
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return EMPTY_LIST;
 };
 
 const writeConflicts = (list) => {
@@ -209,10 +254,10 @@ const writeConflicts = (list) => {
   const k = keyFor(CONFLICT_PREFIX, scope);
   if (list.length) {
     memConflicts.set(k, list);
-    AsyncStorage.setItem(k, JSON.stringify(list)).catch(() => {});
+    kv.set(k, JSON.stringify(list));
   } else {
     memConflicts.delete(k);
-    AsyncStorage.removeItem(k).catch(() => {});
+    kv.delete(k);
   }
   emitConflicts();
 };
@@ -224,11 +269,9 @@ export const hydrateOfflineQueue = async (scopeOverride = null) => {
   const mKey = keyFor(IDMAP_PREFIX, scope);
   const cKey = keyFor(CONFLICT_PREFIX, scope);
   try {
-    const [rawQ, rawM, rawC] = await Promise.all([
-      AsyncStorage.getItem(qKey),
-      AsyncStorage.getItem(mKey),
-      AsyncStorage.getItem(cKey),
-    ]);
+    const rawQ = kv.getString(qKey);
+    const rawM = kv.getString(mKey);
+    const rawC = kv.getString(cKey);
     if (rawM) {
       const parsedM = JSON.parse(rawM);
       if (parsedM && typeof parsedM === 'object') memIdMaps.set(mKey, parsedM);
@@ -346,30 +389,23 @@ export const enqueueOfflineMark = ({
 export const clearOfflineQueue = ({ userId = null } = {}) => {
   if (userId) {
     const sid = String(userId);
-    memQueues.delete(keyFor(QUEUE_PREFIX, sid));
-    memIdMaps.delete(keyFor(IDMAP_PREFIX, sid));
-    memConflicts.delete(keyFor(CONFLICT_PREFIX, sid));
-    AsyncStorage.multiRemove?.([
-      keyFor(QUEUE_PREFIX, sid),
-      keyFor(IDMAP_PREFIX, sid),
-      keyFor(CONFLICT_PREFIX, sid),
-    ]).catch(() => {});
+    const qk = keyFor(QUEUE_PREFIX, sid);
+    const mk = keyFor(IDMAP_PREFIX, sid);
+    const ck = keyFor(CONFLICT_PREFIX, sid);
+    memQueues.delete(qk);
+    memIdMaps.delete(mk);
+    memConflicts.delete(ck);
+    kv.delete(qk);
+    kv.delete(mk);
+    kv.delete(ck);
   } else {
     memQueues.clear();
     memIdMaps.clear();
     memConflicts.clear();
-    if (typeof AsyncStorage.getAllKeys === 'function') {
-      AsyncStorage.getAllKeys()
-        .then((keys) => {
-          const drop = keys.filter(
-            (k) => k.startsWith(QUEUE_PREFIX) || k.startsWith(IDMAP_PREFIX) || k.startsWith(CONFLICT_PREFIX)
-          );
-          if (drop.length && typeof AsyncStorage.multiRemove === 'function') {
-            return AsyncStorage.multiRemove(drop);
-          }
-          return null;
-        })
-        .catch(() => {});
+    for (const k of kv.getAllKeys()) {
+      if (k.startsWith(QUEUE_PREFIX) || k.startsWith(IDMAP_PREFIX) || k.startsWith(CONFLICT_PREFIX)) {
+        kv.delete(k);
+      }
     }
   }
   emit();
@@ -652,6 +688,20 @@ if (!process.env.JEST_WORKER_ID && AppState?.addEventListener) {
       clearReconnectTimer();
     }
   });
+}
+
+if (!process.env.JEST_WORKER_ID && typeof NetInfo?.addEventListener === 'function') {
+  try {
+    NetInfo.addEventListener((state) => {
+      if (state?.isConnected === false || state?.isInternetReachable === false) {
+        markNetworkOffline();
+      } else if (state?.isConnected && state?.isInternetReachable !== false && networkOffline) {
+        probeNetworkStatus().catch(() => {});
+      }
+    });
+  } catch {
+    /* ignore */
+  }
 }
 
 if (!process.env.JEST_WORKER_ID && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

@@ -332,7 +332,12 @@ const Setups = () => {
     }
   }, []);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(
+    useCallback(() => {
+      const id = requestAnimationFrame(() => load());
+      return () => cancelAnimationFrame(id);
+    }, [load])
+  );
   usePullToRefresh(() => Promise.all([load({ force: true }), refreshUser?.().catch(() => {})]));
   useOnReconnect(() => load({ force: true }));
 
@@ -392,12 +397,8 @@ const Setups = () => {
       <PageHeader
         title="Your setups"
         subtitle="One setup is one semester."
-        action={
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
-            <SyncStatusPill syncing={syncing} offline={isOffline} onRetry={() => load({ force: true })} />
-            <Btn primary icon={Plus} label="New setup" disabled={netOffline} onPress={create} />
-          </View>
-        }
+        status={<SyncStatusPill syncing={syncing} offline={isOffline} onRetry={() => load({ force: true })} />}
+        action={<Btn primary icon={Plus} label="New setup" disabled={netOffline} onPress={create} />}
       />
 
       {error && !(isOffline && all.length === 0) ? <Alert type="error" style={styles.gapB}>{error}</Alert> : null}

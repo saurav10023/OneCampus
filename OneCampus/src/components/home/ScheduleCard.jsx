@@ -5,6 +5,7 @@ import { Badge, Button, Modal } from '@/components/Ui';
 import AttendanceClassRow, { AdviceLine, STATUSES } from '@/components/AttendanceClassRow';
 import { adviceOf } from '@/lib/attendance';
 import { Link } from '@/lib/router';
+import { useScroll } from '@/ScrollToTop';
 import { GlassCard, glassSurface } from '@/components/Glass';
 import { MAX_OFF, addDays, dayName, fmtLong, fmtShort, local, toIso } from './Shared';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -13,17 +14,6 @@ const HAIR = StyleSheet.hairlineWidth;
 const EVENT_TYPES = ['holiday', 'exam', 'quiz'];
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-/* Order for today: 0 = not marked, 1 = marked, 2 = nothing to mark */
-const markRank = (c) => {
-  if (
-    c.lock === 'official_cancellation' ||
-    c.lock === 'outside_range' ||
-    c.status === 'cancelled' ||
-    c.status === 'not_counted'
-  ) return 2;
-  return !c.status || c.status === 'pending' ? 0 : 1;
-};
 
 /* Dark mode: smoked inset + crisp line tokens matching Frontend */
 const DARK = {
@@ -389,13 +379,36 @@ export default function ScheduleCard({
     loadRef.current = onLoadDay;
   });
 
+  const lastFocusSignalRef = useRef(0);
+  const todayClassesRef = useRef(today?.classes);
+  todayClassesRef.current = today?.classes;
+
   useEffect(() => {
-    if (focusSignal > 0) {
+    if (focusSignal > 0 && focusSignal !== lastFocusSignalRef.current) {
+      lastFocusSignalRef.current = focusSignal;
       setAsk(null);
       setDetailId(null);
       setOff(0);
+      const timer = setTimeout(() => {
+        const list = Array.isArray(todayClassesRef.current) ? todayClassesRef.current : [];
+        const sortedToday = [...list].sort((a, b) =>
+          String(a.start || a.plannedStartTime || '').localeCompare(String(b.start || b.plannedStartTime || ''))
+        );
+        const firstPending = sortedToday.find(
+          (c) => c && !c.lock && (!c.status || c.status === 'pending')
+        );
+        if (firstPending && rowRefs.current[firstPending.id]) {
+          scrollToRef(
+            rowRefs.current[firstPending.id],
+            -100,
+            listYRef.current + (rowYRef.current[firstPending.id] || 0)
+          );
+        }
+      }, 90);
+      return () => clearTimeout(timer);
     }
-  }, [focusSignal]);
+    return undefined;
+  }, [focusSignal, scrollToRef]);
 
   const subjectById = useMemo(() => {
     const m = {};
@@ -465,8 +478,15 @@ export default function ScheduleCard({
   const todayClasses = Array.isArray(today?.classes) ? today.classes : [];
   const classes = isToday ? todayClasses : dayOf(iso)?.classes;
   const known = classes != null;
-  /* Today: unmarked first. sort() is stable, so time order stays within each group */
-  const rows = isToday && known ? [...classes].sort((a, b) => markRank(a) - markRank(b)) : classes;
+  const rows = known
+    ? [...classes].sort((a, b) =>
+        String(a.start || a.plannedStartTime || '').localeCompare(String(b.start || b.plannedStartTime || ''))
+      )
+    : classes;
+  const { scrollToRef } = useScroll();
+  const rowRefs = useRef({});
+  const rowYRef = useRef({});
+  const listYRef = useRef(0);
   const nextId = isToday ? today?.nextClass?.id : null;
   const dayEvents = isToday
     ? today?.events || []
@@ -481,7 +501,27 @@ export default function ScheduleCard({
     setDetailId(null);
     setOff(Math.max(0, Math.min(MAX_OFF, o)));
   };
-  const pick = (c, s) => (c.lock === 'cancelled_by_cause' ? setAsk({ c, s }) : onMark(c, s));
+  const pick = (c, s) => {
+    if (c.lock === 'cancelled_by_cause') {
+      setAsk({ c, s });
+      return;
+    }
+    const isMarking = (c.status || 'pending') !== s && s !== 'pending';
+    onMark(c, s);
+    if (isToday && isMarking && Array.isArray(rows)) {
+      const idx = rows.findIndex((x) => x.id === c.id);
+      const isPending = (x) => !x.lock && (!x.status || x.status === 'pending');
+      const nextPending =
+        rows.slice(idx + 1).find(isPending) || rows.find((x) => x.id !== c.id && isPending(x));
+      if (nextPending) {
+        requestAnimationFrame(() => {
+          const r = rowRefs.current[nextPending.id];
+          const y = listYRef.current + (rowYRef.current[nextPending.id] || 0);
+          scrollToRef(r, -100, y);
+        });
+      }
+    }
+  };
   const retry = () => {
     asked.current.delete(iso);
     request(iso);
@@ -612,7 +652,12 @@ export default function ScheduleCard({
         ) : null}
 
         {/* Classes */}
-        <View style={{ gap: 8 }}>
+        <View
+          style={{ gap: 8 }}
+          onLayout={(e) => {
+            listYRef.current = e.nativeEvent.layout.y;
+          }}
+        >
           {!known ? (
             loadProblem ? (
               <Empty
@@ -632,17 +677,28 @@ export default function ScheduleCard({
             )
           ) : classes.length ? (
             rows.map((c) => (
-              <AttendanceClassRow
+              <View
                 key={c.id}
-                c={c}
-                future={off > 0}
-                readOnly={!isToday}
-                next={c.id === nextId}
-                onMark={pick}
-                onOpen={(x) => setDetailId(x.id)}
-                colors={colors}
-                advice={adviceFor(c)}
-              />
+                ref={(el) => {
+                  if (el) rowRefs.current[c.id] = el;
+                  else delete rowRefs.current[c.id];
+                }}
+                collapsable={false}
+                onLayout={(e) => {
+                  rowYRef.current[c.id] = e.nativeEvent.layout.y;
+                }}
+              >
+                <AttendanceClassRow
+                  c={c}
+                  future={off > 0}
+                  readOnly={!isToday}
+                  next={c.id === nextId}
+                  onMark={pick}
+                  onOpen={(x) => setDetailId(x.id)}
+                  colors={colors}
+                  advice={adviceFor(c)}
+                />
+              </View>
             ))
           ) : (
             <Empty
@@ -672,4 +728,4 @@ export default function ScheduleCard({
       </View>
     </GlassCard>
   );
-}
+}  
