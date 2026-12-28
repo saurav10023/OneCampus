@@ -37,7 +37,7 @@ import { Alert, Badge, Button, Modal, fmtDate } from '@/components/Ui';
 import SyncStatusPill from '@/components/SyncStatusPill';
 import { AuthInput, FadeIn } from '@/components/AuthKit';
 import { useThemeTokens } from '@/styles/darkTheme';
-import { BRANCHES, SECTIONS } from '@/lib/academic';
+import { BRANCHES, SECTIONS, SECTION_HINT } from '@/lib/academic';
 // Namespace import works with both default and named exports
 import * as GlassModule from '@/components/Glass';
 
@@ -675,6 +675,7 @@ const Profile = () => {
                     <Chip key={o} label={o} flex style={styles.chipSm} selected={form.section === o} onPress={() => set('section')(o)} />
                   ))}
                 </View>
+                <Text style={[styles.hintText, { color: colors.muted }]}>{SECTION_HINT}</Text>
               </View>
 
               <View style={styles.actions}>

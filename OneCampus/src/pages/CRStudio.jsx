@@ -18,7 +18,7 @@ import GroupsEditor from '@/components/GroupsEditor';
 import OfficialScheduleEndedPrompt from '@/components/OfficialScheduleEndedPrompt';
 import SemesterMeter from '@/components/SemesterMeter';
 import Choice from '@/components/Choice';
-import { BRANCHES, SECTIONS, SEMESTERS, academicYearOptions, pickOption, withCurrent } from '@/lib/academic';
+import { BRANCHES, SECTIONS, SECTION_HINT, SEMESTERS, academicYearOptions, pickOption, withCurrent } from '@/lib/academic';
 import { useThemeTokens } from '@/styles/darkTheme';
 
 /* ───── Liquid Glass ───── */
@@ -875,10 +875,13 @@ const CRStudio = () => {
         </Field>
         <Field label="College" value={req.college} onChangeText={setR('college')} error={reqErrors.college} />
         {req.role === 'cr' ? (
-          <View style={st.row}>
-            {choice('Branch', 'branch', BRANCHES, req, setR, reqErrors)}
-            {choice('Section', 'section', SECTIONS, req, setR, reqErrors)}
-          </View>
+          <>
+            <View style={st.row}>
+              {choice('Branch', 'branch', BRANCHES, req, setR, reqErrors)}
+              {choice('Section', 'section', SECTIONS, req, setR, reqErrors)}
+            </View>
+            <Text style={[st.meta, muted]}>{SECTION_HINT}</Text>
+          </>
         ) : null}
         <Field label="Note for the reviewer (optional)" hint="Helps the admin trust your request, for example who elected you."
           value={req.requestNote} onChangeText={setR('requestNote')} placeholder="Elected CR for CSE-A" />
@@ -910,6 +913,7 @@ const CRStudio = () => {
           {choice('Branch', 'branch', BRANCHES, form, setF, errors)}
           {choice('Section', 'section', SECTIONS, form, setF, errors)}
         </View>
+        <Text style={[st.meta, muted]}>{SECTION_HINT}</Text>
         <View style={st.row}>
           {half(<Field label="Semester start" type="date" value={form.semesterStart || ''} onChangeText={setStart} error={errors.semesterStart} />)}
           {half(<Field label="Semester end" type="date" value={form.semesterEnd || ''} onChangeText={setF('semesterEnd')} error={errors.semesterEnd} />)}

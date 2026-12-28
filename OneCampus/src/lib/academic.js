@@ -1,6 +1,7 @@
 export const BRANCHES = ['CSE', 'AIML', 'IT', 'ECE', 'EEE', 'ME', 'CE', 'CHE'];
 export const SECTIONS = ['A', 'B', 'C', 'D', 'E', 'F'];
 export const SEMESTERS = ['Sem 1', 'Sem 2', 'Sem 3', 'Sem 4', 'Sem 5', 'Sem 6', 'Sem 7', 'Sem 8'];
+export const SECTION_HINT = 'If you have no section, select A.';
 
 export const academicYearOptions = () => {
   const y = new Date().getFullYear();

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Check, ChevronDown, RotateCcw } from "lucide-react";
 import { Alert, Button, Field, cx } from "./Ui";
 import { toDateInput } from "../api/endpoints";
-import { BRANCHES, SECTIONS, SEMESTERS, academicYearOptions, pickOption, withCurrent } from "../lib/academic";
+import { BRANCHES, SECTIONS, SECTION_HINT, SEMESTERS, academicYearOptions, pickOption, withCurrent } from "../lib/academic";
 
 /* ------------------------------------------------------------------------------------------
    Helpers
@@ -62,7 +62,7 @@ const build = (initial) => ({
   academicYear: String(initial?.academicYear || "").trim() || (initial?.startDate ? "" : currentAcademicYear()),
   semesterLabel: pickOption(SEMESTERS, initial?.semesterLabel),
   branch: pickOption(BRANCHES, initial?.branch),
-  section: pickOption(SECTIONS, initial?.section),
+  section: pickOption(SECTIONS, initial?.section) || "A",
   startDate: toDateInput(initial?.startDate),
   endDate: toDateInput(initial?.endDate),
   timezone: initial?.timezone || "Asia/Kolkata",
@@ -279,7 +279,7 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = "Save", loading
       >
         <div className="grid grid-cols-1 @xs:grid-cols-2 gap-3 min-w-0">
           <Choice label="Branch" value={form.branch} options={branches} onChange={set("branch")} disabled={disabled} />
-          <Choice label="Section" value={form.section} options={sections} onChange={set("section")} disabled={disabled} />
+          <Choice label="Section" value={form.section} options={sections} onChange={set("section")} disabled={disabled} hint={SECTION_HINT} />
         </div>
         <p className="text-[12px] text-[color:var(--muted)]">Pick the same class, semester and year as your CR to join the official schedule.</p>
       </Section>

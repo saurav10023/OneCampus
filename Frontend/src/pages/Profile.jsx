@@ -5,7 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { changePassword } from "../api/axios";
 import { profileApi, errMsg } from "../api/endpoints";
 import { isBrowserOffline } from "../lib/offlineQueue";
-import { BRANCHES, SECTIONS } from "../lib/academic";
+import { BRANCHES, SECTIONS, SECTION_HINT } from "../lib/academic";
 import { Alert, Badge, Button, Card, Field, Modal, cx, fmtDate } from "../components/Ui";
 import SyncStatusPill from "../components/SyncStatusPill";
 
@@ -219,7 +219,7 @@ const Profile = () => {
     );
   };
 
-  const choices = (fieldName, label, options) => (
+  const choices = (fieldName, label, options, hint) => (
     <fieldset className="sm:col-span-2 min-w-0">
       <legend className="mb-2 text-[13px] font-medium text-[color:var(--body)]">{label}</legend>
       <div className="flex flex-wrap gap-2">
@@ -241,6 +241,7 @@ const Profile = () => {
           </button>
         ))}
       </div>
+      {hint && <p className="mt-1.5 text-[12px] text-[color:var(--muted)]">{hint}</p>}
     </fieldset>
   );
 
@@ -369,7 +370,7 @@ const Profile = () => {
                 </div>
                 {field("rollNo", "sm:col-span-2")}
                 {choices("branch", "Branch", BRANCHES)}
-                {choices("section", "Section", SECTIONS)}
+                {choices("section", "Section", SECTIONS, SECTION_HINT)}
               </div>
 
               {/* stays in view while there is something to save or read */}

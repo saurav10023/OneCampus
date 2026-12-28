@@ -12,7 +12,7 @@ import { useBackendWarmup } from '@/api/warmup';
 import { errMsg } from '@/api/endpoints';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { useScroll } from '@/ScrollToTop';
-import { BRANCHES, SECTIONS } from '@/lib/academic';
+import { BRANCHES, SECTIONS, SECTION_HINT } from '@/lib/academic';
 
 /* ---------- Glass theme (same as Login) ---------- */
 
@@ -220,7 +220,7 @@ const Register = () => {
     ...Object.fromEntries(TEXT_FIELDS.map((f) => [f.name, ''])),
     college: COLLEGES.length === 1 ? COLLEGES[0] : '',
     branch: '',
-    section: '',
+    section: 'A',
   }));
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -421,6 +421,7 @@ const Register = () => {
                         <Chip key={o} label={o} style={styles.chipFlex} selected={form.section === o} onPress={() => setValue('section')(o)} />
                       ))}
                     </View>
+                    <Text style={[styles.hintText, { color: colors.muted }]}>{SECTION_HINT}</Text>
 
                     <AuthInput
                       label={ROLL.label}

@@ -32,7 +32,7 @@ import SyncStatusPill from "../components/SyncStatusPill";
 import GroupsEditor from "../components/GroupsEditor";
 import SemesterMeter from "../components/SemesterMeter";
 import Choice from "../components/Choice";
-import { BRANCHES, SECTIONS, SEMESTERS, academicYearOptions, pickOption, withCurrent } from "../lib/academic";
+import { BRANCHES, SECTIONS, SECTION_HINT, SEMESTERS, academicYearOptions, pickOption, withCurrent } from "../lib/academic";
 
 const CACHE_KEY = "crStudio:bundle";
 const CACHE_MAX_AGE_MS = 180_000;
@@ -1190,9 +1190,12 @@ const CRStudio = () => {
           </Field>
           <Field label="College" value={req.college} onChange={setR("college")} error={reqErrors.college} autoCapitalize="words" maxLength={120} />
           {req.role === "cr" && (
-            <div className="grid grid-cols-1 @sm:grid-cols-2 gap-3 @sm:gap-4 min-w-0">
-              <Choice label="Branch" value={req.branch} options={withCurrent(BRANCHES, req.branch)} onChange={setR("branch")} error={reqErrors.branch} />
-              <Choice label="Section" value={req.section} options={withCurrent(SECTIONS, req.section)} onChange={setR("section")} error={reqErrors.section} />
+            <div className="space-y-1.5 min-w-0">
+              <div className="grid grid-cols-1 @sm:grid-cols-2 gap-3 @sm:gap-4 min-w-0">
+                <Choice label="Branch" value={req.branch} options={withCurrent(BRANCHES, req.branch)} onChange={setR("branch")} error={reqErrors.branch} />
+                <Choice label="Section" value={req.section} options={withCurrent(SECTIONS, req.section)} onChange={setR("section")} error={reqErrors.section} />
+              </div>
+              <p className="text-[12px] text-[color:var(--muted)] px-0.5">{SECTION_HINT}</p>
             </div>
           )}
           <Field
@@ -1246,7 +1249,7 @@ const CRStudio = () => {
             <Field label="Semester end" type="date" min={form.semesterStart || undefined} value={form.semesterEnd || ""} onChange={setF("semesterEnd")} error={errors.semesterEnd} />
           </div>
           <p className="text-[12.5px] text-[color:var(--muted)] px-1">
-            Students find your schedule by matching these four values, so they must be the same ones they choose in their setup.
+            {SECTION_HINT} Students find your schedule by matching these four values, so they must be the same ones they choose in their setup.
           </p>
 
           <GroupsEditor groups={groups} setGroups={setGroups} />

@@ -6,7 +6,7 @@ import { AuthInput } from './AuthKit';
 import { GroupLabel } from './FormKit';
 import { Btn, rgba, surface, tint } from './LiquidKit';
 import { toDateInput } from '@/api/endpoints';
-import { BRANCHES, SECTIONS, SEMESTERS, academicYearOptions, pickOption, withCurrent } from '@/lib/academic';
+import { BRANCHES, SECTIONS, SECTION_HINT, SEMESTERS, academicYearOptions, pickOption, withCurrent } from '@/lib/academic';
 import { useThemeTokens } from '@/styles/darkTheme';
 
 const TARGETS = [70, 75, 80, 85];
@@ -76,7 +76,7 @@ const build = (initial) => ({
   academicYear: String(initial?.academicYear || '').trim() || (initial?.startDate ? '' : currentAcademicYear()),
   semesterLabel: pickOption(SEMESTERS, initial?.semesterLabel),
   branch: pickOption(BRANCHES, initial?.branch),
-  section: pickOption(SECTIONS, initial?.section),
+  section: pickOption(SECTIONS, initial?.section) || 'A',
   startDate: toDateInput(initial?.startDate),
   endDate: toDateInput(initial?.endDate),
   timezone: initial?.timezone || 'Asia/Kolkata',
@@ -270,6 +270,7 @@ const SetupForm = ({ initial, ownerName, onSubmit, submitLabel = 'Save', loading
         <View style={styles.wrap}>{chips(branches, 'branch')}</View>
         <GroupLabel>Section</GroupLabel>
         <View style={styles.wrap}>{chips(sections, 'section')}</View>
+        <Text style={[styles.meta, muted]}>{SECTION_HINT}</Text>
       </Row>
 
       <Row {...rowProps('term')} icon={Hash} label="Term" empty="Choose"

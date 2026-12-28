@@ -17,7 +17,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { useBackendWarmup } from "../api/warmup";
 import { errMsg } from "../api/endpoints";
-import { BRANCHES, SECTIONS } from "../lib/academic";
+import { BRANCHES, SECTIONS, SECTION_HINT } from "../lib/academic";
 import { AuthHero, AuthInput, AuthServerStatus, AuthTabs, FadeIn, useShake, useSubmitElapsed } from "../components/AuthKit";
 import { Alert, Button, Card, cx } from "../components/Ui";
 
@@ -270,6 +270,7 @@ export default function Register() {
                         </button>
                       ))}
                     </div>
+                    <p className="mt-1.5 text-[12px] text-[color:var(--muted)]">{SECTION_HINT}</p>
                   </div>
 
                   <AuthInput
