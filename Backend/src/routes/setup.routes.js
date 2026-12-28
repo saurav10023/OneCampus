@@ -19,7 +19,7 @@ import {
   getActiveSetup,
 } from '../controllers/setup.controller.js';
 import { publishSetup } from '../controllers/sharedPublication.controller.js';
-import { getHomeBundle } from '../controllers/home.controller.js';
+import { getHomeBundle, getOfflineBundle } from '../controllers/home.controller.js';
 
 const router = Router();
 
@@ -36,6 +36,7 @@ router
 router.patch('/:setupId/archive', loadOwnedSetup, archiveSetup);
 router.patch('/:setupId/activate', loadOwnedSetup, setActiveSetup);
 router.get('/:setupId/home', loadOwnedSetup, syncOnRead, getHomeBundle);
+router.get('/:setupId/offline-bundle', loadOwnedSetup, syncOnRead, getOfflineBundle);
 router.get('/:setupId/delete-impact', loadOwnedSetup, getSetupDeleteImpact);
 router.post('/:setupId/publish', loadOwnedSetup, validatePublishBody, publishSetup);
 
