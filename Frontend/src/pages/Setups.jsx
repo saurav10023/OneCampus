@@ -129,13 +129,11 @@ const Setups = () => {
       <PageHeader
         title="Your setups"
         subtitle="One setup is one semester."
+        status={<SyncStatusPill syncing={syncing} offline={offline} onRetry={load} />}
         action={
-          <div className="flex flex-wrap items-center gap-2">
-            <SyncStatusPill syncing={syncing} offline={offline} onRetry={load} />
-            <Link to={NEW_SETUP_PATH} className={PRIMARY}>
-              <Plus className="w-4 h-4" aria-hidden="true" />New setup
-            </Link>
-          </div>
+          <Link to={NEW_SETUP_PATH} className={PRIMARY}>
+            <Plus className="w-4 h-4" aria-hidden="true" />New setup
+          </Link>
         }
       />
 

@@ -70,19 +70,26 @@ export default function Dashboard() {
   const liveTodayIso = todayInZone(setup.timezone);
   const dashExtraKey = `setup:${setupId}:dashboard:extra`;
 
+  const [extraSnap] = useState(() => getCached(dashExtraKey)?.value || null);
   const [today, setToday] = useState(() => {
     const c = getCached(`setup:${setupId}:today`)?.value;
-    if (!c || c.date !== liveTodayIso) return null;
-    const norm = normalizeDay(c, setup);
+    if (c && c.date === liveTodayIso) {
+      const norm = normalizeDay(c, setup);
+      return { ...norm, classes: overlayQueuedMarksOnClasses(setupId, norm.classes) };
+    }
+    const cachedTodayFromRange =
+      extraSnap?.recentDays?.[liveTodayIso]
+        ? { date: liveTodayIso, classes: extraSnap.recentDays[liveTodayIso] }
+        : extraSnap?.tomorrow?.date === liveTodayIso
+        ? extraSnap.tomorrow
+        : c || null;
+    if (!cachedTodayFromRange) return null;
+    const norm = normalizeDay(cachedTodayFromRange, setup);
     return { ...norm, classes: overlayQueuedMarksOnClasses(setupId, norm.classes) };
   });
   const [att, setAtt] = useState(() => {
     const c = getCachedSetupOverview(setupId, false);
     return c ? normAttendance(overlayQueuedMarksOnAttendance(setupId, c), target) : null;
-  });
-  const [extraSnap] = useState(() => {
-    const c = getCached(dashExtraKey)?.value;
-    return c && c.cachedDate === liveTodayIso ? c : null;
   });
   const [tomorrow, setTomorrow] = useState(() => extraSnap?.tomorrow || null);
   const [backlog, setBacklog] = useState(() => extraSnap?.backlog || []);
@@ -106,6 +113,7 @@ export default function Dashboard() {
   const hasSnapshotRef = useRef(Boolean(today || att));
   const todayDateRef = useRef(today?.date || "");
   const todaySectionRef = useRef(null);
+  const rowRefs = useRef({});
   hasSnapshotRef.current = Boolean(today || att);
   todayDateRef.current = today?.date || "";
   const queue = useOfflineQueue(setupId);
@@ -120,14 +128,16 @@ export default function Dashboard() {
     }
     if (searchParams.get("focus") === "mark") {
       const t = setTimeout(() => {
-        todaySectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+        const firstPending = (today?.classes || []).find((c) => !c.lock && (!c.status || c.status === "pending"));
+        const targetEl = (firstPending && rowRefs.current[firstPending.id]) || todaySectionRef.current;
+        targetEl?.scrollIntoView?.({ behavior: "smooth", block: firstPending ? "center" : "start" });
       }, 120);
       const next = new URLSearchParams(searchParams);
       next.delete("focus");
       setSearchParams(next, { replace: true });
       return () => clearTimeout(t);
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, today?.classes]);
 
   const remaining = useRemainingClasses(setup, {
     subjects: att?.subjects,
@@ -341,6 +351,19 @@ export default function Dashboard() {
     setBusyId(c.id);
     applyOptimistic(c, effectiveNext);
 
+    if (effectiveNext !== "pending") {
+      const list = today?.classes || [];
+      const idx = list.findIndex((x) => x.id === c.id);
+      const isPending = (x) => !x.lock && (!x.status || x.status === "pending");
+      const nextPending =
+        list.slice(idx + 1).find(isPending) || list.find((x) => x.id !== c.id && isPending(x));
+      if (nextPending) {
+        requestAnimationFrame(() => {
+          rowRefs.current[nextPending.id]?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+        });
+      }
+    }
+
     const queueSingleOffline = () => {
       enqueueOfflineMark({
         setupId,
@@ -443,15 +466,17 @@ export default function Dashboard() {
       <PageHeader
         title="Today"
         subtitle={`${setup.name} · Target ${target}%`}
+        status={
+          <SyncStatusPill
+            syncing={syncing}
+            offline={offline}
+            queuedCount={queue.count}
+            flushing={queue.flushing}
+            onRetry={() => loadAll({ silent: true })}
+          />
+        }
         action={
           <div className="flex flex-wrap items-center gap-2">
-            <SyncStatusPill
-              syncing={syncing}
-              offline={offline}
-              queuedCount={queue.count}
-              flushing={queue.flushing}
-              onRetry={() => loadAll({ silent: true })}
-            />
             <Link
               to={`/setups/${setupId}`}
               className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--surface)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--inset)] transition-colors"
@@ -583,15 +608,23 @@ export default function Dashboard() {
                         ? adviceOf(subj, target, c.attendanceUnits || 1, remaining?.bySubject?.[String(c.subjectId ?? "")])
                         : null;
                       return (
-                        <AttendanceClassRow
+                        <div
                           key={c.id}
-                          c={c}
-                          advice={adv}
-                          busy={busyId === c.id}
-                          onMark={handleMark}
-                          onInspect={(item) => setInspect(item)}
-                          onHelpPress={() => setHelpOpen(true)}
-                        />
+                          ref={(el) => {
+                            if (el) rowRefs.current[c.id] = el;
+                            else delete rowRefs.current[c.id];
+                          }}
+                          className="scroll-mt-24"
+                        >
+                          <AttendanceClassRow
+                            c={c}
+                            advice={adv}
+                            busy={busyId === c.id}
+                            onMark={handleMark}
+                            onInspect={(item) => setInspect(item)}
+                            onHelpPress={() => setHelpOpen(true)}
+                          />
+                        </div>
                       );
                     })}
                   </div>

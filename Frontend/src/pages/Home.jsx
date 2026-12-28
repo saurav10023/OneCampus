@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Layers, LayoutDashboard, Moon, RefreshCw, Sun, Sunrise, Sunset } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { hasSessionExpiredNotice } from "../api/axios";
@@ -31,7 +31,6 @@ const LiveDashboard = ({ vm, ...rest }) => {
 };
 
 const LiveHome = ({ user }) => {
-  const navigate = useNavigate();
   const live = useLive(true);
   const vm = live.vm;
   const first = (user.fullName || user.username || "there").split(/\s+/)[0];
@@ -61,16 +60,17 @@ const LiveHome = ({ user }) => {
   }, [todayClasses]);
 
   const handleMarkClass = useCallback(() => {
-    if (vm?.today && scheduleSectionRef.current) {
-      setMarkFocusSignal((n) => n + 1);
-      setMarkHighlighted(true);
-      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
-      highlightTimerRef.current = setTimeout(() => setMarkHighlighted(false), 1600);
-      scheduleSectionRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
-    } else {
-      navigate("/dashboard?focus=mark");
+    setMarkFocusSignal((n) => n + 1);
+    setMarkHighlighted(true);
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = setTimeout(() => setMarkHighlighted(false), 1800);
+    const hasPending = Array.isArray(todayClasses) && todayClasses.some(
+      (c) => c && !c.lock && (!c.status || c.status === "pending")
+    );
+    if (!hasPending) {
+      scheduleSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     }
-  }, [vm, navigate]);
+  }, [todayClasses]);
 
   return (
     <div className="space-y-4">

@@ -1,6 +1,7 @@
 import axios from "axios";
 import { clearAppCache, setCacheScope } from "../lib/appCache";
-import { markBackendReady } from "./warmup";
+import { beginSyncActivity } from "../lib/syncActivity";
+import { isBackendWarm, markBackendReady } from "./warmup";
 
 // ---------------------------------------------------------------------------
 // Base URL
@@ -147,6 +148,25 @@ API.interceptors.request.use(
   (config) => {
     const token = storage.get("accessToken");
     if (token) config.headers.Authorization = `Bearer ${token}`;
+
+    const isGet = !config.method || config.method.toLowerCase() === "get";
+    const isHealth = String(config.url || "").includes("/health");
+    const browserOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+
+    if (isGet && !isHealth && browserOffline) {
+      const err = new Error("Network offline");
+      err.config = config;
+      err.isOfflineShortCircuit = true;
+      return Promise.reject(err);
+    }
+
+    if (!isHealth && (!config.timeout || config.timeout === 60000) && isBackendWarm()) {
+      config.timeout = 8000;
+    }
+
+    if (isGet) {
+      config._endSync = beginSyncActivity();
+    }
     return config;
   },
   (error) => Promise.reject(error)
@@ -174,6 +194,7 @@ const AUTH_PATHS = ["/login", "/register", "/logout"];
 
 API.interceptors.response.use(
   (response) => {
+    response.config?._endSync?.();
     markBackendReady();
     if (storage.get("user")) {
       const refreshedToken = response.headers?.["x-refreshed-token"];
@@ -186,6 +207,7 @@ API.interceptors.response.use(
     return response;
   },
   (error) => {
+    error.config?._endSync?.();
     const status = error.response?.status;
     if (status && status !== 502 && status !== 503 && status !== 504) {
       markBackendReady();

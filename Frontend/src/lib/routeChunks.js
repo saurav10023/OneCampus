@@ -51,7 +51,9 @@ export const prefetchRoute = (to) => {
 export const scheduleSecondaryPrefetch = () => {
   if (typeof window === "undefined") return () => {};
   const run = () => {
-    [SetupDetailPage, CRStudioPage, OfficialPage].forEach((c) => c.preload?.().catch(() => {}));
+    [SetupDetailPage, CRStudioPage, CRSchedulePage, OfficialPage, OnboardingPage, ExplorePage, SupportPage].forEach(
+      (c) => c.preload?.().catch(() => {})
+    );
   };
   if (typeof window.requestIdleCallback === "function") {
     const id = window.requestIdleCallback(run, { timeout: 2500 });

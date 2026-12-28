@@ -6,6 +6,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import ActiveSetupRoute from "./components/ActiveSetupRoute";
 import { useAuth } from "./context/AuthContext";
 import { warmBackend } from "./api/warmup";
+import { startOfflinePrefetchLoop } from "./lib/offlinePrefetch";
 import {
   OnboardingPage,
   SetupDetailPage,
@@ -41,7 +42,12 @@ const App = () => {
       }, 150);
       return () => clearTimeout(timer);
     }
-    return scheduleSecondaryPrefetch();
+    const stopChunks = scheduleSecondaryPrefetch();
+    const stopPrefetch = startOfflinePrefetchLoop();
+    return () => {
+      stopChunks?.();
+      stopPrefetch?.();
+    };
   }, [isAuthenticated]);
 
   return (

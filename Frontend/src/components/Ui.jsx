@@ -127,10 +127,13 @@ export const Badge = ({ tone = "neutral", children, className }) => {
   );
 };
 
-export const PageHeader = ({ title, subtitle, action }) => (
+export const PageHeader = ({ title, subtitle, status, action }) => (
   <div className="flex flex-wrap items-end justify-between gap-4 mb-6 sm:mb-8">
-    <div>
-      <h1 className="text-[26px] sm:text-[32px] font-bold tracking-tight text-[color:var(--ink)] leading-tight">{title}</h1>
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <h1 className="text-[26px] sm:text-[32px] font-bold tracking-tight text-[color:var(--ink)] leading-tight">{title}</h1>
+        {status}
+      </div>
       {subtitle && <p className="text-[14.5px] text-[color:var(--muted)] mt-1.5 max-w-xl">{subtitle}</p>}
     </div>
     {action}
@@ -224,7 +227,7 @@ export const PageSpinner = ({ message = "Loading...", subtext = "Just a moment",
     role="status"
     aria-live="polite"
     aria-busy="true"
-    className={cx("w-full flex items-center justify-center px-4", compact ? "min-h-[36vh]" : "min-h-[50vh]")}
+    className={cx("w-full flex items-center justify-center px-4", compact ? "min-h-[36vh]" : "min-h-[calc(100vh-var(--nav-h,64px))]")}
   >
     <div className="inline-flex flex-col items-center gap-3.5 rounded-[22px] bg-[color:var(--surface)] border border-[color:var(--line)] sh-card px-7 py-6 text-center max-w-xs w-full">
       <span

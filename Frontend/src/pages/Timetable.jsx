@@ -284,16 +284,14 @@ export default function Timetable() {
   }, [params]);
   const [anchor, setAnchor] = useState("");
   const [selected, setSelected] = useState("");
-  const liveTodayIso = todayInZone(setup.timezone);
   const [days, setDays] = useState(() => {
     const snap = getCached(`setup:${setupId}:timetable:current`)?.value;
-    if (!snap || snap.cachedDate !== liveTodayIso || !Array.isArray(snap.days)) return [];
-    return snap.days;
+    return Array.isArray(snap?.days) ? snap.days : [];
   });
   const [rules, setRules] = useState(() => getCached(`setup:${setupId}:rules`)?.value || []);
   const [loading, setLoading] = useState(() => {
     const snap = getCached(`setup:${setupId}:timetable:current`)?.value;
-    return !(snap && snap.cachedDate === liveTodayIso && Array.isArray(snap.days) && snap.days.length);
+    return !(Array.isArray(snap?.days) && snap.days.length);
   });
   const [syncing, setSyncing] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -310,7 +308,7 @@ export default function Timetable() {
     const weekKey = isCurrentWeek ? `setup:${setupId}:timetable:current` : `setup:${setupId}:timetable:${date}`;
     const snap = getCached(weekKey)?.value;
     const curToday = todayInZone(setup.timezone);
-    const usableWeek = snap && (!isCurrentWeek || snap.cachedDate === curToday) && Array.isArray(snap.days) ? snap.days : null;
+    const usableWeek = Array.isArray(snap?.days) && snap.days.length ? snap.days : null;
     const cachedRules = getCached(`setup:${setupId}:rules`)?.value;
     if (usableWeek) setDays(usableWeek);
     if (cachedRules) setRules(cachedRules);

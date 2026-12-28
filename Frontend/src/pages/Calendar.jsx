@@ -510,9 +510,9 @@ export default function Calendar() {
       <PageHeader
         title="Calendar"
         subtitle={`${setup.name} · Academic events and daily attendance`}
+        status={<SyncStatusPill syncing={syncing} offline={offline} onRetry={loadMonth} />}
         action={
           <div className="flex flex-wrap items-center gap-2">
-            <SyncStatusPill syncing={syncing} offline={offline} onRetry={loadMonth} />
             <Button size="sm" variant="glass" onClick={loadMonth}>
               <RefreshCw className={cx("w-4 h-4", loading && "animate-spin")} />
               Refresh

@@ -214,8 +214,7 @@ const isCurrentDayVm = (vm) =>
   Boolean(vm?.today?.date && vm.today.date === todayInZone(vm?.setup?.timezone));
 
 export const useLive = (enabled) => {
-  const rawInitial = enabled ? getCached(HOME_VM_KEY)?.value || null : null;
-  const initialVm = isCurrentDayVm(rawInitial) ? rawInitial : null;
+  const initialVm = enabled ? getCached(HOME_VM_KEY)?.value || null : null;
   const [st, setSt] = useState({
     loading: Boolean(enabled && !initialVm),
     syncing: false,
@@ -245,7 +244,7 @@ export const useLive = (enabled) => {
     aliveRef.current = true;
     if (enabled && !vmRef.current && !noSetupRef.current && !staleInvalidatedRef.current) {
       hydrateCached(HOME_VM_KEY).then((entry) => {
-        if (aliveRef.current && isCurrentDayVm(entry) && !vmRef.current && !noSetupRef.current && !staleInvalidatedRef.current) {
+        if (aliveRef.current && entry && !vmRef.current && !noSetupRef.current && !staleInvalidatedRef.current) {
           setSt((p) => ({
             ...p,
             loading: false,

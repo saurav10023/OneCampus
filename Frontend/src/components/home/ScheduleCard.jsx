@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   BellRing,
@@ -44,17 +44,36 @@ export default function ScheduleCard({
   const [calMonth, setCalMonth] = useState(() => new Date(`${todayIso.slice(0, 7)}-01T00:00:00`));
   const [inspect, setInspect] = useState(null);
   const [overrideTarget, setOverrideTarget] = useState(null);
+  const rowRefs = useRef({});
 
   useEffect(() => {
     setSelectedIso(todayIso);
   }, [todayIso]);
 
+  const lastFocusSignalRef = useRef(0);
+  const todayClassesRef = useRef(today?.classes);
+  todayClassesRef.current = today?.classes;
+
   useEffect(() => {
-    if (focusSignal > 0) {
+    if (focusSignal > 0 && focusSignal !== lastFocusSignalRef.current) {
+      lastFocusSignalRef.current = focusSignal;
       setSelectedIso(todayIso);
       setInspect(null);
       setOverrideTarget(null);
       setLoadErr("");
+      const timer = setTimeout(() => {
+        const list = Array.isArray(todayClassesRef.current) ? todayClassesRef.current : [];
+        const todayList = [...list].sort((a, b) =>
+          String(a.start || "").localeCompare(String(b.start || ""))
+        );
+        const firstPending = todayList.find(
+          (c) => c && !c.lock && (!c.status || c.status === "pending")
+        );
+        if (firstPending && rowRefs.current[firstPending.id]) {
+          rowRefs.current[firstPending.id].scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 60);
+      return () => clearTimeout(timer);
     }
   }, [focusSignal, todayIso]);
 
@@ -144,9 +163,21 @@ export default function ScheduleCard({
       setOverrideTarget({ c, nextStatus });
       return;
     }
+    const isMarking = (c.status || "pending") !== nextStatus && nextStatus !== "pending";
     setBusyId(c.id);
     try {
       await onMark(c, nextStatus, override);
+      if (isMarking) {
+        const idx = classes.findIndex((x) => x.id === c.id);
+        const isPending = (x) => !x.lock && (!x.status || x.status === "pending");
+        const nextPending =
+          classes.slice(idx + 1).find(isPending) || classes.find((x) => x.id !== c.id && isPending(x));
+        if (nextPending) {
+          requestAnimationFrame(() => {
+            rowRefs.current[nextPending.id]?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+          });
+        }
+      }
     } finally {
       setBusyId("");
     }
@@ -320,15 +351,23 @@ export default function ScheduleCard({
                 ? adviceOf(subj, target, c.attendanceUnits || 1, remaining?.bySubject?.[String(c.subjectId ?? "")])
                 : null;
               return (
-                <AttendanceClassRow
+                <div
                   key={c.id}
-                  c={c}
-                  advice={adv}
-                  busy={busyId === c.id}
-                  isNext={c.id === nextId}
-                  onMark={handleMark}
-                  onInspect={(item) => setInspect(item)}
-                />
+                  ref={(el) => {
+                    if (el) rowRefs.current[c.id] = el;
+                    else delete rowRefs.current[c.id];
+                  }}
+                  className="scroll-mt-24"
+                >
+                  <AttendanceClassRow
+                    c={c}
+                    advice={adv}
+                    busy={busyId === c.id}
+                    isNext={c.id === nextId}
+                    onMark={handleMark}
+                    onInspect={(item) => setInspect(item)}
+                  />
+                </div>
               );
             })}
           </div>

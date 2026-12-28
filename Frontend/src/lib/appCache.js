@@ -3,8 +3,19 @@
 
 const PREFIX = 'appcache:v1:';
 const PERSIST_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
-const MAX_PERSISTED_KEYS = 28;
-const PINNED_SUFFIXES = [':activeSetup', ':home:vm'];
+const MAX_PERSISTED_KEYS = 80;
+const PINNED_SUFFIXES = [
+  ':activeSetup',
+  ':home:vm',
+  ':overview:false',
+  ':today',
+  ':rules',
+  ':events',
+  ':extra',
+  ':official',
+  ':subjects:active',
+  ':setups:list:all',
+];
 const memory = new Map();
 const inflight = new Map();
 const invalidationListeners = new Set();
