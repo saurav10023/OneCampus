@@ -6,8 +6,10 @@ import {
   AtSign,
   Building2,
   Check,
+  ChevronDown,
   Eye,
   EyeOff,
+  GraduationCap,
   Hash,
   KeyRound,
   Mail,
@@ -17,7 +19,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { useBackendWarmup } from "../api/warmup";
 import { errMsg } from "../api/endpoints";
-import { BRANCHES, SECTIONS, SECTION_HINT } from "../lib/academic";
+import { BRANCHES, BRANCH_LABELS, SECTIONS, SECTION_HINT, formatBranchLabel } from "../lib/academic";
 import { AuthHero, AuthInput, AuthServerStatus, AuthTabs, FadeIn, useShake, useSubmitElapsed } from "../components/AuthKit";
 import { Alert, Button, Card, cx } from "../components/Ui";
 
@@ -42,6 +44,7 @@ export default function Register() {
   const { shaking, shake } = useShake();
 
   const [step, setStep] = useState(0);
+  const [branchOpen, setBranchOpen] = useState(false);
   const [form, setForm] = useState({
     fullName: "",
     username: "",
@@ -232,23 +235,57 @@ export default function Register() {
 
                   <div>
                     <span className="block text-[13px] font-medium text-[color:var(--body)] mb-1.5">Branch</span>
-                    <div className="grid grid-cols-2 min-[380px]:grid-cols-4 gap-2">
-                      {BRANCHES.map((b) => (
-                        <button
-                          key={b}
-                          type="button"
-                          onClick={() => setForm((f) => ({ ...f, branch: b }))}
-                          className={cx(
-                            "h-10 rounded-xl border text-[13.5px] font-semibold transition-all",
-                            form.branch === b
-                              ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
-                              : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--body)] hover:text-[color:var(--ink)]"
-                          )}
-                        >
-                          {b}
-                        </button>
-                      ))}
-                    </div>
+                    <button
+                      type="button"
+                      aria-expanded={branchOpen}
+                      onClick={() => setBranchOpen((o) => !o)}
+                      className="w-full min-h-11 px-3.5 py-2 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-left flex items-center justify-between gap-2.5 hover:border-[color:var(--accent)] transition-colors"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <GraduationCap className="w-4 h-4 shrink-0 text-[color:var(--muted)]" />
+                        <span className={cx("text-[14px] truncate", form.branch ? "font-medium text-[color:var(--ink)]" : "text-[color:var(--muted)]")}>
+                          {form.branch ? formatBranchLabel(form.branch) : "Select your branch"}
+                        </span>
+                      </span>
+                      <ChevronDown className={cx("w-4 h-4 shrink-0 text-[color:var(--muted)] transition-transform", branchOpen && "rotate-180")} />
+                    </button>
+
+                    {branchOpen && (
+                      <div className="mt-2 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-1.5 space-y-1 max-h-60 overflow-y-auto">
+                        {BRANCHES.map((b) => {
+                          const selected = form.branch === b;
+                          return (
+                            <button
+                              key={b}
+                              type="button"
+                              onClick={() => {
+                                setForm((f) => ({ ...f, branch: b }));
+                                setBranchOpen(false);
+                              }}
+                              className={cx(
+                                "w-full px-3 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors",
+                                selected
+                                  ? "bg-[color:var(--accent)] text-white"
+                                  : "text-[color:var(--body)] hover:bg-[color:var(--surface)] hover:text-[color:var(--ink)]"
+                              )}
+                            >
+                              <span className="text-[13.5px] font-medium truncate">{BRANCH_LABELS[b] || b}</span>
+                              <span className="flex items-center gap-1.5 shrink-0">
+                                <span
+                                  className={cx(
+                                    "px-2 py-0.5 rounded-md text-[11px] font-bold tracking-wide",
+                                    selected ? "bg-white/20 text-white" : "bg-[color:var(--surface)] text-[color:var(--muted)]"
+                                  )}
+                                >
+                                  {b}
+                                </span>
+                                {selected && <Check className="w-3.5 h-3.5" />}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   <div>
