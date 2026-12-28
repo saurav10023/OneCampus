@@ -5,11 +5,10 @@
 // Backend/src/utils/constants.js. If you add a branch there, add it here too.
 
 
-export const BRANCHES = ["CSE", "AIML", "IT", "ECE", "EEE", "ME", "CE", "CHE", "BT"];
+export const BRANCHES = ["CSE", "AIML", "ECE", "EEE", "ME", "CE", "CHE", "BT"];
 export const BRANCH_LABELS = {
   CSE: "Computer Science & Engg.",
   AIML: "AI & Machine Learning",
-  IT: "Information Technology",
   ECE: "Electronics & Comm.",
   EEE: "Electrical & Electronics",
   ME: "Mechanical Engg.",
