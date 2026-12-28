@@ -51,7 +51,7 @@ export default function Register() {
     mobile: "",
     email: "",
     college: COLLEGES[0],
-    branch: "CSE",
+    branch: "",
     section: "A",
     rollNo: "",
     password: "",

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  ArrowLeft, ArrowRight, AtSign, Check, Eye, EyeOff,
-  Hash, KeyRound, Lock, Mail, Phone, User,
+  ArrowLeft, ArrowRight, AtSign, Check, ChevronDown, Eye, EyeOff,
+  GraduationCap, Hash, KeyRound, Lock, Mail, Phone, User,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { Link, Navigate, useNavigate } from '@/lib/router';
@@ -12,7 +12,7 @@ import { useBackendWarmup } from '@/api/warmup';
 import { errMsg } from '@/api/endpoints';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { useScroll } from '@/ScrollToTop';
-import { BRANCHES, SECTIONS, SECTION_HINT } from '@/lib/academic';
+import { BRANCHES, BRANCH_LABELS, SECTIONS, SECTION_HINT } from '@/lib/academic';
 
 /* ---------- Glass theme (same as Login) ---------- */
 
@@ -216,6 +216,7 @@ const Register = () => {
   const progress = useRef(new Animated.Value(1 / 3)).current;
 
   const [step, setStep] = useState(0);
+  const [branchOpen, setBranchOpen] = useState(false);
   const [form, setForm] = useState(() => ({
     ...Object.fromEntries(TEXT_FIELDS.map((f) => [f.name, ''])),
     college: COLLEGES.length === 1 ? COLLEGES[0] : '',
@@ -409,11 +410,98 @@ const Register = () => {
                     ))}
 
                     <SectionLabel>Branch</SectionLabel>
-                    <View style={styles.chipWrap}>
-                      {BRANCHES.map((b) => (
-                        <Chip key={b} label={b} selected={form.branch === b} onPress={() => setValue('branch')(b)} />
-                      ))}
-                    </View>
+                    <Pressable
+                      onPress={() => setBranchOpen((o) => !o)}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: branchOpen }}
+                      style={({ pressed }) => [
+                        styles.row,
+                        dark
+                          ? flat({ pressed })
+                          : { backgroundColor: pressed ? colors.lineSoft : colors.inset, borderWidth: 1, borderColor: colors.line },
+                      ]}
+                    >
+                      <View style={[styles.branchBadge, { backgroundColor: form.branch ? colors.accent : colors.surface }]}>
+                        {form.branch ? (
+                          <Text style={[styles.branchBadgeText, { color: dark && form.branch ? '#09090B' : '#FFFFFF' }]}>{form.branch}</Text>
+                        ) : (
+                          <GraduationCap size={15} color={colors.muted} strokeWidth={2} />
+                        )}
+                      </View>
+                      <View style={styles.rowMeta}>
+                        <Text style={[styles.rowTitle, { color: form.branch ? colors.ink : colors.muted }]} numberOfLines={1}>
+                          {form.branch ? (BRANCH_LABELS[form.branch] || form.branch) : 'Select your branch'}
+                        </Text>
+                      </View>
+                      <ChevronDown
+                        size={16}
+                        color={colors.muted}
+                        strokeWidth={2.1}
+                        style={{ transform: [{ rotate: branchOpen ? '180deg' : '0deg' }] }}
+                      />
+                    </Pressable>
+
+                    {branchOpen ? (
+                      <View
+                        style={[
+                          styles.branchMenu,
+                          {
+                            backgroundColor: dark ? DARK.fill : colors.inset,
+                            borderColor: dark ? DARK.line : colors.line,
+                          },
+                        ]}
+                      >
+                        {BRANCHES.map((b) => {
+                          const selected = form.branch === b;
+                          return (
+                            <Pressable
+                              key={b}
+                              onPress={() => {
+                                setValue('branch')(b);
+                                setBranchOpen(false);
+                              }}
+                              style={({ pressed }) => [
+                                styles.branchOption,
+                                selected && { backgroundColor: colors.accent },
+                                !selected && pressed && { backgroundColor: dark ? DARK.press : colors.lineSoft },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.branchOptionTitle,
+                                  { color: selected ? (dark ? '#09090B' : '#FFFFFF') : colors.ink },
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {BRANCH_LABELS[b] || b}
+                              </Text>
+                              <View style={styles.branchOptionRight}>
+                                <View
+                                  style={[
+                                    styles.branchCodePill,
+                                    {
+                                      backgroundColor: selected
+                                        ? (dark ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.22)')
+                                        : (dark ? 'rgba(255,255,255,0.08)' : colors.surface),
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.branchCodeText,
+                                      { color: selected ? (dark ? '#09090B' : '#FFFFFF') : colors.muted },
+                                    ]}
+                                  >
+                                    {b}
+                                  </Text>
+                                </View>
+                                {selected ? <Check size={14} color={dark ? '#09090B' : '#FFFFFF'} strokeWidth={2.5} /> : null}
+                              </View>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ) : null}
 
                     <SectionLabel>Section</SectionLabel>
                     <View style={styles.chipWrap}>
@@ -573,6 +661,14 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 12.5, fontWeight: '700' },
 
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16 },
+  branchBadge: { minWidth: 42, height: 28, paddingHorizontal: 8, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  branchBadgeText: { fontSize: 11.5, fontWeight: '800', letterSpacing: 0.3 },
+  branchMenu: { borderWidth: 1, borderRadius: 16, padding: 6, gap: 4 },
+  branchOption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 40, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 11 },
+  branchOptionTitle: { flex: 1, fontSize: 13.5, fontWeight: '600' },
+  branchOptionRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  branchCodePill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  branchCodeText: { fontSize: 11, fontWeight: '800' },
   avatar: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontSize: 12.5, fontWeight: '800' },
   rowMeta: { flex: 1, minWidth: 0 },
