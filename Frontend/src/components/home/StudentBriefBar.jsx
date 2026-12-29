@@ -182,7 +182,7 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
       heroTone,
       totalAlerts,
     };
-  }, [vm, remaining]);
+  }, [vm, remaining, isGeneral]);
 
   const handleBulk = async (status) => {
     if (!onBulkMark || bulkBusy) return;

@@ -14,7 +14,10 @@ export default function ConfirmDeleteCountdown({
   const [countdown, setCountdown] = useState(seconds);
   const completedRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
-  onCompleteRef.current = onComplete;
+
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
 
   useEffect(() => {
     setCountdown(seconds);
