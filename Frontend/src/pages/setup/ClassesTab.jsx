@@ -814,14 +814,17 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
             <p className="text-[13.5px] text-[color:var(--muted)]">Repeats every week for the whole semester.</p>
           </div>
           {!readOnly && (
-            <div className="grid w-full grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:flex sm:w-auto">
-              <Button size="sm" className="min-h-11 sm:min-h-9" onClick={openGrid} disabled={noSubjects}>
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full sm:w-auto">
+              <Button size="sm" className="min-h-11 sm:min-h-9 w-full sm:w-auto justify-center" onClick={openGrid} disabled={noSubjects}>
                 <Grid3X3 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                Add using grid
-                <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-bold uppercase">Best</span>
+                <span>Add or edit grid</span>
+                <span className="shrink-0 rounded-full bg-white text-[#4F46E5] dark:text-[#1D4ED8] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide shadow-xs">
+                  Recommended
+                </span>
               </Button>
-              <Button size="sm" variant="glass" className="min-h-11 sm:min-h-9" onClick={() => openRule(null)} disabled={noSubjects}>
-                <CalendarPlus className="w-4 h-4" aria-hidden="true" />Add class
+              <Button size="sm" variant="glass" className="min-h-11 sm:min-h-9 w-full sm:w-auto justify-center shrink-0" onClick={() => openRule(null)} disabled={noSubjects}>
+                <CalendarPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Add class</span>
               </Button>
             </div>
           )}
@@ -1054,8 +1057,8 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
           setBitOpen(false);
           setCustomGridOpen(true);
         }}
-        onDone={(count) => {
-          setNotice(`Added ${count} weekly class${count === 1 ? "" : "es"} from BIT Format Grid.`);
+        onDone={(count, msg) => {
+          setNotice(msg || `Added ${count} weekly class${count === 1 ? "" : "es"} from BIT Format Grid.`);
           load();
         }}
       />
@@ -1066,8 +1069,8 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         setupId={setupId}
         subjects={subjects}
         existingRules={rules}
-        onDone={(count) => {
-          setNotice(`Added ${count} weekly class${count === 1 ? "" : "es"} from Custom Grid.`);
+        onDone={(count, msg) => {
+          setNotice(msg || `Added ${count} weekly class${count === 1 ? "" : "es"} from Custom Grid.`);
           load();
         }}
       />

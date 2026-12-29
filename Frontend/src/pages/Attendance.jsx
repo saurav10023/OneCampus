@@ -604,7 +604,7 @@ const Attendance = () => {
         />
       </div>
 
-      <Modal open={Boolean(erp)} onClose={() => setErp(null)} title={`Match college ERP: ${erp?.name || ""}`}>
+      <Modal open={Boolean(erp)} onClose={() => !erpBusy && setErp(null)} title={`Match college ERP: ${erp?.name || ""}`}>
         <form onSubmit={matchErp} className="@container min-w-0 space-y-4">
           <p className="text-[13.5px] text-[color:var(--muted)]">Enter the numbers your college portal shows. We add the difference as extra classes so both match.</p>
           <Alert type="error">{erpError}</Alert>
@@ -613,7 +613,12 @@ const Attendance = () => {
             <Field label="Held (college)" type="number" min="1" value={erpForm.held} onChange={(e) => setErpForm({ ...erpForm, held: e.target.value })} required />
           </div>
           <Field label="Note (optional)" value={erpForm.note} onChange={(e) => setErpForm({ ...erpForm, note: e.target.value })} placeholder="Synced with ERP on 24 Oct" />
-          <Button type="submit" loading={erpBusy} className="w-full @sm:w-auto">Match records</Button>
+          <div className="flex flex-col-reverse @sm:flex-row @sm:justify-end gap-2.5 pt-1">
+            <Button type="button" variant="glass" disabled={erpBusy} onClick={() => setErp(null)} className="w-full @sm:w-auto">
+              Cancel
+            </Button>
+            <Button type="submit" loading={erpBusy} className="w-full @sm:w-auto">Match records</Button>
+          </div>
         </form>
       </Modal>
     </div>

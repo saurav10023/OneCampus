@@ -210,11 +210,11 @@ const SubjectsTab = ({ setupId, readOnly }) => {
   const canAdd = !readOnly && view !== "archived";
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs size="sm" value={view} onChange={setView} items={VIEWS} />
-        <div className="flex items-center gap-2 flex-1 sm:flex-none justify-end">
-          <div className="relative flex-1 sm:w-56 sm:flex-none">
+    <div className="space-y-5 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+        <Tabs size="sm" value={view} onChange={setView} items={VIEWS} className="w-full sm:w-auto" />
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end min-w-0">
+          <div className="relative flex-1 min-w-[140px] sm:w-56 sm:flex-none">
             <Search className="w-4 h-4 text-[color:var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
               value={query}
@@ -225,14 +225,14 @@ const SubjectsTab = ({ setupId, readOnly }) => {
             />
           </div>
           {canAdd && (
-            <>
+            <div className="flex items-center gap-2 shrink-0">
               <Button size="sm" variant="glass" className="h-10" onClick={() => setBulkOpen(true)}>
                 <ListPlus className="w-4 h-4" aria-hidden="true" />Add many
               </Button>
               <Button size="sm" className="h-10" onClick={() => openForm(null)}>
                 <Plus className="w-4 h-4" aria-hidden="true" />Add subject
               </Button>
-            </>
+            </div>
           )}
         </div>
       </div>
@@ -272,8 +272,8 @@ const SubjectsTab = ({ setupId, readOnly }) => {
               const c = s.color || "#6366F1";
               const archived = s.isActive === false;
               return (
-                <FadeIn key={s._id} delay={Math.min(i, 8) * 40}>
-                  <Card className={cx("relative overflow-hidden p-4 sm:p-5 flex items-start justify-between gap-3", archived && "opacity-75")}>
+                <FadeIn key={s._id} delay={Math.min(i, 8) * 40} className="min-w-0">
+                  <Card className={cx("relative overflow-hidden p-3.5 sm:p-5 flex items-start justify-between gap-2 sm:gap-3 min-w-0", archived && "opacity-75")}>
                     {/* thin bar in the subject colour (the only per-subject colour on the card) */}
                     <span aria-hidden="true" className="absolute left-0 inset-y-0 w-1" style={{ background: c }} />
                     <div className="flex items-start gap-3.5 min-w-0 pl-1">
@@ -319,8 +319,8 @@ const SubjectsTab = ({ setupId, readOnly }) => {
         </>
       )}
 
-      <Modal open={Boolean(editing)} onClose={() => setEditing(null)} title={editing === "new" ? "Add subject" : "Edit subject"}>
-        <form onSubmit={save} className="space-y-5">
+      <Modal open={Boolean(editing)} onClose={() => !saving && setEditing(null)} title={editing === "new" ? "Add subject" : "Edit subject"}>
+        <form onSubmit={save} noValidate className="space-y-5">
           <Alert type="error">{formError}</Alert>
 
           {/* live preview */}
@@ -334,7 +334,7 @@ const SubjectsTab = ({ setupId, readOnly }) => {
             </div>
           </div>
 
-          <Field label="Subject name" value={form.name} onChange={set("name")} placeholder="Operating Systems" required autoFocus />
+          <Field label="Subject name" value={form.name} onChange={set("name")} placeholder="Operating Systems" required />
           <div className="grid sm:grid-cols-3 gap-4">
             <Field label="Code" value={form.code} onChange={set("code")} placeholder="CS301" />
             <Field label="Credits" type="number" min="0" max="30" value={form.credits} onChange={set("credits")} />
@@ -363,7 +363,14 @@ const SubjectsTab = ({ setupId, readOnly }) => {
             </div>
           </div>
 
-          <Button type="submit" loading={saving} className="w-full sm:w-auto">{editing === "new" ? "Add subject" : "Save changes"}</Button>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-1">
+            <Button type="button" variant="glass" disabled={saving} onClick={() => setEditing(null)} className="w-full sm:w-auto">
+              Cancel
+            </Button>
+            <Button type="submit" loading={saving} className="w-full sm:w-auto">
+              {editing === "new" ? "Add subject" : "Save changes"}
+            </Button>
+          </div>
         </form>
       </Modal>
 

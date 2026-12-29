@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 export const cx = (...a) => a.filter(Boolean).join(" ");
 
 export const card =
-  "rounded-[22px] bg-[color:var(--surface)] border border-[color:var(--line)] sh-card dark:backdrop-blur-xl";
+  "min-w-0 rounded-[22px] bg-[color:var(--surface)] border border-[color:var(--line)] sh-card dark:backdrop-blur-xl";
 
 const FOCUS =
   "focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)] focus-visible:ring-offset-1";
@@ -128,15 +129,15 @@ export const Badge = ({ tone = "neutral", children, className }) => {
 };
 
 export const PageHeader = ({ title, subtitle, status, action }) => (
-  <div className="flex flex-wrap items-end justify-between gap-4 mb-6 sm:mb-8">
-    <div className="min-w-0">
+  <div className="flex flex-wrap items-end justify-between gap-4 mb-6 sm:mb-8 min-w-0">
+    <div className="min-w-0 flex-1 basis-52">
       <div className="flex flex-wrap items-center gap-2.5">
-        <h1 className="text-[26px] sm:text-[32px] font-bold tracking-tight text-[color:var(--ink)] leading-tight">{title}</h1>
+        <h1 className="text-[26px] sm:text-[32px] font-bold tracking-tight text-[color:var(--ink)] leading-tight break-words">{title}</h1>
         {status}
       </div>
-      {subtitle && <p className="text-[14.5px] text-[color:var(--muted)] mt-1.5 max-w-xl">{subtitle}</p>}
+      {subtitle && <p className="text-[14.5px] text-[color:var(--muted)] mt-1.5 max-w-xl break-words">{subtitle}</p>}
     </div>
-    {action}
+    {action && <div className="max-w-full shrink-0">{action}</div>}
   </div>
 );
 
@@ -183,9 +184,9 @@ export const Modal = ({ open, onClose, title, children, footer, size = "lg" }) =
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center sm:p-4">
       <div className="absolute inset-0 bg-[color:var(--overlay)] backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
       <div
@@ -218,7 +219,8 @@ export const Modal = ({ open, onClose, title, children, footer, size = "lg" }) =
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

@@ -250,7 +250,10 @@ const CalendarTab = ({ setupId, readOnly }) => {
     e.preventDefault();
     setFormError("");
 
+    if (!form.title.trim()) return setFormError("Enter a title for this event.");
+    if (!form.startDate) return setFormError("Pick a start date.");
     const endDate = timedFilled ? form.startDate : form.endDate;
+    if (!endDate) return setFormError("Pick an end date.");
     if (endDate < form.startDate) return setFormError("End date must be on or after the start date.");
     if (TIMED.includes(form.type) && Boolean(form.startTime) !== Boolean(form.endTime)) {
       return setFormError("Add both start and end times, or leave both empty.");
@@ -417,8 +420,8 @@ const CalendarTab = ({ setupId, readOnly }) => {
       )}
 
       {/* add / edit */}
-      <Modal open={Boolean(editing)} onClose={() => setEditing(null)} title={editing === "new" ? "Add calendar event" : "Edit event"}>
-        <form onSubmit={save} className="space-y-5">
+      <Modal open={Boolean(editing)} onClose={() => !saving && setEditing(null)} title={editing === "new" ? "Add calendar event" : "Edit event"}>
+        <form onSubmit={save} noValidate className="space-y-5">
           <Alert type="error">{formError}</Alert>
 
           <div>
@@ -450,7 +453,7 @@ const CalendarTab = ({ setupId, readOnly }) => {
             </div>
           </div>
 
-          <Field label="Title" value={form.title} onChange={set("title")} placeholder="Diwali break" maxLength={120} required autoFocus />
+          <Field label="Title" value={form.title} onChange={set("title")} placeholder="Diwali break" maxLength={120} required />
 
           <div className="grid sm:grid-cols-2 gap-4">
             <Field label="Start date" type="date" value={form.startDate} onChange={set("startDate")} required />
@@ -493,7 +496,14 @@ const CalendarTab = ({ setupId, readOnly }) => {
 
           <Field label="Note (optional)" value={form.note} onChange={set("note")} placeholder="Festival holidays" />
 
-          <Button type="submit" loading={saving} className="w-full sm:w-auto">{editing === "new" ? "Add event" : "Save changes"}</Button>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-1">
+            <Button type="button" variant="glass" disabled={saving} onClick={() => setEditing(null)} className="w-full sm:w-auto">
+              Cancel
+            </Button>
+            <Button type="submit" loading={saving} className="w-full sm:w-auto">
+              {editing === "new" ? "Add event" : "Save changes"}
+            </Button>
+          </div>
         </form>
       </Modal>
 

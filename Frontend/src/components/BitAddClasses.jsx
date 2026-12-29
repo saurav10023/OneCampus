@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, CheckCircle2, ChevronDown, Lock, Plus, X } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, Pencil, Plus, Trash2, X } from "lucide-react";
 import { errMsg, rulesApi } from "../api/endpoints";
 import { WEEKDAYS } from "../lib/dates";
 import { Alert, Button, Field, Modal, cx } from "./Ui";
@@ -16,7 +16,10 @@ const TYPES = ["lecture", "lab", "tutorial"];
 const BLANK_BRUSH = { subjectKey: "", classType: "lecture", room: "", professor: "" };
 
 const idOf = (x) => x?._id || x?.id;
-const refOf = (r) => r.subject?._id || r.subject?.id || r.subjectId || r.subject;
+const refOf = (r) => {
+  const s = r?.subjectId ?? r?.subject;
+  return s && typeof s === "object" ? idOf(s) : s;
+};
 // Labs count once per block. Lectures and tutorials count once per period.
 const unitsOf = (b) => (b.classType === "lab" ? 1 : b.to - b.from + 1);
 const t12 = (t) => `${Number(t.slice(0, 2)) % 12 || 12}${t.slice(2)}`;
@@ -95,10 +98,20 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
   const [day, setDay] = useState(today);
   const [brush, setBrush] = useState(BLANK_BRUSH);
   const [cells, setCells] = useState({});
+  const [rulesState, setRulesState] = useState(existingRules);
+  const [selectedRule, setSelectedRule] = useState(null);
+  const [ruleForm, setRuleForm] = useState({ subjectId: "", classType: "lecture", room: "", professor: "" });
+  const [ruleBusy, setRuleBusy] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState("");
   const [showDetails, setShowDetails] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [statusMsg, setStatusMsg] = useState("");
+
+  useEffect(() => {
+    setRulesState(existingRules);
+  }, [existingRules]);
 
   // Reset only when the dialog opens, so a parent refresh never wipes unsaved periods.
   useEffect(() => {
@@ -106,14 +119,18 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
     setDay(today());
     setBrush(BLANK_BRUSH);
     setCells({});
+    setRulesState(existingRules);
+    setSelectedRule(null);
+    setConfirmDeleteId("");
     setShowDetails(false);
     setDiscard(false);
     setError("");
+    setStatusMsg("");
   }, [open]);
 
   const activeSubjects = subjects.filter((s) => !s.archivedAt && s.isActive !== false);
-  const liveRules = existingRules.filter((r) => r.isActive !== false);
-  const pending = buildMergedBitRules(cells, existingRules);
+  const liveRules = rulesState.filter((r) => r.isActive !== false);
+  const pending = buildMergedBitRules(cells, liveRules);
   const blocks = pending.map((r) => ({
     ...r,
     day: r.weekday,
@@ -122,10 +139,21 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
   }));
   const total = blocks.reduce((n, b) => n + b.attendanceUnits, 0);
 
-  const find = (k) => subjects.find((s) => idOf(s) === k);
-  const nameOf = (k) => find(k)?.name || "Subject";
-  const codeOf = (k) => find(k)?.code || shortName(find(k)?.name);
-  const colorOf = (k) => find(k)?.color || "var(--accent-soft)";
+  const find = (k) => subjects.find((s) => String(idOf(s)) === String(k));
+  const subjOfRule = (r) => {
+    if (!r) return null;
+    const rid = refOf(r);
+    const pop =
+      (r.subjectId && typeof r.subjectId === "object" ? r.subjectId : null) ||
+      (r.subject && typeof r.subject === "object" ? r.subject : null);
+    return (rid ? find(rid) : null) || pop;
+  };
+  const nameOf = (k, r) => find(k)?.name || subjOfRule(r)?.name || r?.subjectName || "Subject";
+  const codeOf = (k, r) => {
+    const s = find(k) || subjOfRule(r);
+    return s?.code || shortName(s?.name || r?.subjectName || "");
+  };
+  const colorOf = (k, r) => find(k)?.color || subjOfRule(r)?.color || "var(--accent-soft)";
 
   const takenBy = (d, i) => liveRules.find((r) => Number(r.weekday) === d && overlaps(r, i));
 
@@ -139,9 +167,9 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
       cell,
       taken,
       key,
-      color: key ? colorOf(key) : null,
+      color: key || taken ? colorOf(key, taken) : null,
       units: block && block.from === i ? block.attendanceUnits : null,
-      label: `${WEEKDAYS[d]} ${t12(PERIODS[i][0])} to ${t12(PERIODS[i][1])}, ${cell ? `${nameOf(key)}, selected` : taken ? "already added" : "free"}`,
+      label: `${WEEKDAYS[d]} ${t12(PERIODS[i][0])} to ${t12(PERIODS[i][1])}, ${cell ? `${nameOf(key)}, selected` : taken ? `${nameOf(key, taken)}, saved` : "free"}`,
     };
   };
 
@@ -151,6 +179,21 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
   };
 
   const tap = (d, i) => {
+    if (saving || ruleBusy) return;
+    const existing = takenBy(d, i);
+    if (existing) {
+      setSelectedRule(existing);
+      setRuleForm({
+        subjectId: String(refOf(existing) || ""),
+        classType: existing.classType || "lecture",
+        room: existing.room || "",
+        professor: existing.professor || "",
+      });
+      setConfirmDeleteId("");
+      setError("");
+      setStatusMsg("");
+      return;
+    }
     const id = `${d}-${i + 1}`;
     const cur = cells[id];
     const clear = cur && (!brush.subjectKey || cur.subjectId === brush.subjectKey);
@@ -159,6 +202,8 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
       return;
     }
     setError("");
+    setStatusMsg("");
+    setSelectedRule(null);
     setDiscard(false);
     setCells((all) => {
       const next = { ...all };
@@ -175,6 +220,60 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
     });
   };
 
+  const saveRuleEdit = async (e) => {
+    e.preventDefault();
+    if (!selectedRule || ruleBusy) return;
+    setRuleBusy(true);
+    setError("");
+    setStatusMsg("");
+    try {
+      const payload = {
+        subjectId: ruleForm.subjectId,
+        classType: ruleForm.classType,
+        room: ruleForm.room.trim(),
+        professor: ruleForm.professor.trim(),
+      };
+      const res = await rulesApi.update(setupId, idOf(selectedRule), payload);
+      const updated = res?.rule || {
+        ...selectedRule,
+        ...payload,
+        subject: find(payload.subjectId) || selectedRule.subject,
+      };
+      setRulesState((prev) => prev.map((r) => (idOf(r) === idOf(selectedRule) ? updated : r)));
+      setSelectedRule(null);
+      setStatusMsg("Class updated.");
+      onDone?.(0, "Class updated.");
+    } catch (err) {
+      setError(errMsg(err, "Could not update class."));
+    } finally {
+      setRuleBusy(false);
+    }
+  };
+
+  const deleteExistingRule = async () => {
+    if (!selectedRule || ruleBusy) return;
+    const rid = idOf(selectedRule);
+    if (confirmDeleteId !== rid) {
+      setConfirmDeleteId(rid);
+      return;
+    }
+    setRuleBusy(true);
+    setError("");
+    setStatusMsg("");
+    try {
+      await rulesApi.remove(setupId, rid, true);
+      setRulesState((prev) => prev.filter((r) => idOf(r) !== rid));
+      setSelectedRule(null);
+      setConfirmDeleteId("");
+      setStatusMsg("Class deleted.");
+      onDone?.(0, "Class deleted.");
+    } catch (err) {
+      setError(errMsg(err, "Could not delete class."));
+    } finally {
+      setRuleBusy(false);
+    }
+  };
+
   // Closing with unsaved periods asks before discarding.
   const requestClose = () => {
     if (saving) return;
@@ -186,15 +285,25 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
     if (saving || !pending.length) return;
     setSaving(true);
     setError("");
+    setStatusMsg("");
     const left = { ...cells };
+    const added = [];
     const failed = [];
     let created = 0;
     for (const rule of pending) {
       const from = slotIndexOfTime(rule.startTime);
       const to = PERIODS.findIndex((p) => p[1] === rule.endTime);
       try {
-        await rulesApi.create(setupId, rule);
+        const res = await rulesApi.create(setupId, rule);
         created += 1;
+        added.push(
+          res?.rule || {
+            ...rule,
+            _id: res?._id || `tmp_${Date.now()}_${Math.random()}`,
+            subject: find(rule.subjectId),
+            isActive: true,
+          }
+        );
         for (let i = from; i <= to; i += 1) delete left[`${rule.weekday}-${i + 1}`];
       } catch (e) {
         failed.push(`${WEEKDAYS[rule.weekday]} ${t12(rule.startTime)}: ${errMsg(e, "could not be added")}`);
@@ -202,10 +311,14 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
     }
     // Only the classes that failed stay selected, so pressing add again cannot duplicate.
     setCells(left);
+    if (added.length) setRulesState((prev) => [...prev, ...added]);
     setSaving(false);
     if (created) onDone?.(created);
-    if (failed.length) setError(`${created} added. ${failed.join(" | ")}. Press Add classes to retry.`);
-    else onClose();
+    if (failed.length) {
+      setError(`${created} added. ${failed.join(" | ")}. Press Add classes to retry.`);
+    } else if (created) {
+      setStatusMsg(`Added ${created} class${created === 1 ? "" : "es"}. Keep editing or tap Close.`);
+    }
   };
 
   const details = [brush.room, brush.professor].filter(Boolean).join(" · ");
@@ -220,17 +333,23 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
     </div>
   ) : (
     <div className="space-y-2">
+      {statusMsg && <Alert type="success">{statusMsg}</Alert>}
       {error && <Alert type="error">{error}</Alert>}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="min-w-0" aria-live="polite">
           <p className="text-[13.5px] font-bold text-[color:var(--ink)]">
-            {blocks.length ? `${blocks.length} class${blocks.length === 1 ? "" : "es"}` : "Nothing selected"}
+            {blocks.length ? `${blocks.length} class${blocks.length === 1 ? "" : "es"}` : "Tap saved class to edit/delete"}
           </p>
           {blocks.length > 0 && <p className="text-[11.5px] text-[color:var(--muted)]">Counts as {total}</p>}
         </div>
-        <Button loading={saving} disabled={!blocks.length} onClick={save}>
-          <Check className="h-4 w-4" aria-hidden="true" />Add classes
-        </Button>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button variant="glass" onClick={requestClose} disabled={saving || ruleBusy}>
+            Close
+          </Button>
+          <Button loading={saving} disabled={!blocks.length || ruleBusy} onClick={save}>
+            <Check className="h-4 w-4" aria-hidden="true" />Add classes
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -305,6 +424,74 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
           </div>
         </div>
 
+        {/* inline editor for a tapped saved class */}
+        {selectedRule && (
+          <form onSubmit={saveRuleEdit} className="rounded-xl border border-[color:var(--accent)]/50 bg-[color:var(--inset)] p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[12.5px] font-bold text-[color:var(--ink)] truncate">
+                  Saved class · {WEEKDAYS[selectedRule.weekday]} {t12(selectedRule.startTime)}–{t12(selectedRule.endTime)}
+                </p>
+                <p className="text-[11px] text-[color:var(--muted)]">Edit details or delete this class</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setSelectedRule(null); setConfirmDeleteId(""); }}
+                aria-label="Close class editor"
+                className="p-1 rounded-lg text-[color:var(--muted)] hover:bg-[color:var(--surface)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <select
+                value={ruleForm.subjectId}
+                onChange={(e) => setRuleForm((f) => ({ ...f, subjectId: e.target.value }))}
+                aria-label="Subject"
+                className="h-9 px-2.5 rounded-lg border border-[color:var(--line)] bg-[color:var(--surface)] text-[12.5px] text-[color:var(--ink)]"
+              >
+                {activeSubjects.map((s) => (
+                  <option key={idOf(s)} value={idOf(s)}>{s.name}</option>
+                ))}
+              </select>
+              <select
+                value={ruleForm.classType}
+                onChange={(e) => setRuleForm((f) => ({ ...f, classType: e.target.value }))}
+                aria-label="Class type"
+                className="h-9 px-2.5 rounded-lg border border-[color:var(--line)] bg-[color:var(--surface)] text-[12.5px] text-[color:var(--ink)] capitalize"
+              >
+                {TYPES.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={ruleForm.room}
+                onChange={(e) => setRuleForm((f) => ({ ...f, room: e.target.value }))}
+                placeholder="Room"
+                className="h-9 px-2.5 rounded-lg border border-[color:var(--line)] bg-[color:var(--surface)] text-[12.5px] text-[color:var(--ink)]"
+              />
+              <input
+                type="text"
+                value={ruleForm.professor}
+                onChange={(e) => setRuleForm((f) => ({ ...f, professor: e.target.value }))}
+                placeholder="Professor"
+                className="h-9 px-2.5 rounded-lg border border-[color:var(--line)] bg-[color:var(--surface)] text-[12.5px] text-[color:var(--ink)]"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button type="button" size="sm" variant="danger" disabled={ruleBusy} onClick={deleteExistingRule}>
+                <Trash2 className="w-3.5 h-3.5" />
+                {confirmDeleteId === idOf(selectedRule) ? "Tap to confirm delete" : "Delete"}
+              </Button>
+              <Button type="submit" size="sm" loading={ruleBusy}>
+                <Pencil className="w-3.5 h-3.5" />
+                Save changes
+              </Button>
+            </div>
+          </form>
+        )}
+
         {/* narrow: one day at a time, like the app */}
         <div className="space-y-2 @xl:hidden">
           <div role="group" aria-label="Day" className="grid grid-cols-7 gap-0.5 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-1">
@@ -330,7 +517,7 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
           <div className="overflow-hidden rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)]">
             {PERIODS.map(([start, end], i) => {
               const s = slot(day, i);
-              const Icon = s.taken ? Lock : s.cell ? X : Plus;
+              const Icon = s.taken ? Pencil : s.cell ? X : Plus;
               return (
                 <Fragment key={start}>
                   {i === LUNCH_BEFORE && (
@@ -342,17 +529,17 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
                     type="button"
                     aria-label={s.label}
                     aria-pressed={Boolean(s.cell)}
-                    disabled={Boolean(s.taken) || saving}
+                    disabled={saving || ruleBusy}
                     onClick={() => tap(day, i)}
                     className={cx("relative flex h-12 w-full items-center gap-2 px-3 text-left disabled:cursor-not-allowed", FOCUS, i > 0 && "border-t border-[color:var(--line-soft)]", !s.cell && !s.taken && "hover:bg-[color:var(--inset)]")}
-                    style={s.cell ? { backgroundColor: tint(s.color, 14) } : undefined}
+                    style={s.cell ? { backgroundColor: tint(s.color, 14) } : s.taken ? { backgroundColor: tint(s.color, 10) } : undefined}
                   >
-                    {s.cell && <span aria-hidden="true" className="absolute inset-y-2 left-0 w-[3px] rounded-r-full" style={{ backgroundColor: s.color }} />}
+                    {(s.cell || s.taken) && <span aria-hidden="true" className="absolute inset-y-2 left-0 w-[3px] rounded-r-full" style={{ backgroundColor: s.color }} />}
                     <span className="w-[82px] shrink-0 whitespace-nowrap text-[11px] tabular-nums text-[color:var(--muted)]">{t12(start)} – {t12(end)}</span>
                     <span aria-hidden="true" className="h-4 w-[3px] shrink-0 rounded-full" style={{ backgroundColor: s.color || "var(--line)" }} />
-                    <span className={cx("min-w-0 flex-1 truncate text-[13px] font-semibold", s.cell ? "text-[color:var(--ink)]" : "text-[color:var(--muted)]")}>
-                      {s.key ? nameOf(s.key) : s.taken?.subjectName || "Free"}
-                      {s.cell ? ` · ${s.cell.classType}` : s.taken ? " · added" : ""}
+                    <span className={cx("min-w-0 flex-1 truncate text-[13px] font-semibold", s.cell || s.taken ? "text-[color:var(--ink)]" : "text-[color:var(--muted)]")}>
+                      {s.cell || s.taken ? `${nameOf(s.key, s.taken)} (${codeOf(s.key, s.taken)})` : "Free"}
+                      {s.cell ? ` · ${s.cell.classType}` : s.taken ? ` · ${s.taken.classType || "saved"}` : ""}
                     </span>
                     {s.units && (
                       <span className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold text-[color:var(--ink)]" style={{ backgroundColor: tint(s.color, 30) }}>
@@ -393,21 +580,21 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
                       type="button"
                       aria-label={s.label}
                       aria-pressed={Boolean(s.cell)}
-                      title={s.key ? nameOf(s.key) : s.label}
-                      disabled={Boolean(s.taken) || saving}
+                      title={s.cell || s.taken ? nameOf(s.key, s.taken) : s.label}
+                      disabled={saving || ruleBusy}
                       onClick={() => tap(d, i)}
                       className={cx(
                         "group relative flex h-11 min-w-0 flex-col items-center justify-center rounded-lg border px-0.5 text-[11px] font-bold transition-colors disabled:cursor-not-allowed",
                         FOCUS,
-                        s.cell ? "border-t-[3px] text-[color:var(--ink)]" : s.taken ? "border-dashed border-[color:var(--line)] text-[color:var(--muted)]" : "border-[color:var(--line-soft)] bg-[color:var(--surface)] text-[color:var(--faint)] hover:border-[color:var(--accent-soft)] hover:text-[color:var(--ink)]"
+                        s.cell ? "border-t-[3px] text-[color:var(--ink)]" : s.taken ? "border-t-[3px] border-dashed text-[color:var(--ink)]" : "border-[color:var(--line-soft)] bg-[color:var(--surface)] text-[color:var(--faint)] hover:border-[color:var(--accent-soft)] hover:text-[color:var(--ink)]"
                       )}
-                      style={s.cell ? { backgroundColor: tint(s.color, 18), borderColor: s.color } : undefined}
+                      style={s.cell ? { backgroundColor: tint(s.color, 18), borderColor: s.color } : s.taken ? { backgroundColor: tint(s.color, 10), borderColor: s.color } : undefined}
                     >
                       {s.cell || s.taken ? (
                         <>
-                          <span className="max-w-full truncate">{s.key ? codeOf(s.key) : "SET"}</span>
+                          <span className="max-w-full truncate">{codeOf(s.key, s.taken)}</span>
                           <span className="flex items-center gap-0.5 text-[9.5px] font-medium uppercase opacity-80">
-                            {s.taken && <Lock className="h-2.5 w-2.5" aria-hidden="true" />}
+                            {s.taken && <Pencil className="h-2.5 w-2.5" aria-hidden="true" />}
                             {(s.cell || s.taken).classType?.slice(0, 3) || "lec"}
                             {s.units > 1 && ` ${s.units}×`}
                           </span>

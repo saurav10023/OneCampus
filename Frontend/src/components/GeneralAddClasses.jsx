@@ -6,8 +6,8 @@ import {
   Clock,
   Coffee,
   Copy,
-  Lock,
   Minus,
+  Pencil,
   Plus,
   RotateCcw,
   Sparkles,
@@ -50,7 +50,10 @@ const t12 = (t) => {
 };
 const fmtDur = (mins) => (mins >= 60 ? (mins % 60 === 0 ? `${mins / 60}h` : `${(mins / 60).toFixed(1)}h`) : `${mins}m`);
 const idOf = (x) => x?._id || x?.id;
-const refOf = (r) => r.subject?._id || r.subject?.id || r.subjectId || r.subject;
+const refOf = (r) => {
+  const s = r?.subjectId ?? r?.subject;
+  return s && typeof s === "object" ? idOf(s) : s;
+};
 const dayName = (d) => WEEKDAYS[d].slice(0, 3);
 const todayIdx = () => new Date().getDay();
 const tint = (color, pct) => `color-mix(in srgb, ${color} ${pct}%, var(--surface))`;
@@ -157,9 +160,21 @@ export default function GeneralAddClasses({
   onDone,
 }) {
   const activeSubjects = subjects.filter((s) => !s.archivedAt && !s.isArchived);
-  const byId = Object.fromEntries(activeSubjects.map((s) => [idOf(s), s]));
-  const nameOf = (k) => byId[k]?.name || "";
-  const colorOf = (k) => byId[k]?.color || "var(--accent-soft)";
+  const byId = Object.fromEntries(activeSubjects.map((s) => [String(idOf(s)), s]));
+  const subjOfRule = (r) => {
+    if (!r) return null;
+    const rid = refOf(r);
+    const pop =
+      (r.subjectId && typeof r.subjectId === "object" ? r.subjectId : null) ||
+      (r.subject && typeof r.subject === "object" ? r.subject : null);
+    return (rid ? byId[String(rid)] : null) || pop;
+  };
+  const nameOf = (k, r) => byId[String(k)]?.name || subjOfRule(r)?.name || r?.subjectName || "";
+  const codeOf = (k, r) => {
+    const s = byId[String(k)] || subjOfRule(r);
+    return s?.code || shortName(s?.name || r?.subjectName || "");
+  };
+  const colorOf = (k, r) => byId[String(k)]?.color || subjOfRule(r)?.color || "var(--accent-soft)";
 
   const [slots, setSlots] = useState(() => loadSavedSlots(setupId));
   const [startAnchor, setStartAnchor] = useState(() => loadSavedSlots(setupId)[0]?.start || "09:00");
@@ -170,13 +185,23 @@ export default function GeneralAddClasses({
   const [brush, setBrush] = useState(BLANK_BRUSH);
   const [day, setDay] = useState(todayIdx());
   const [cells, setCells] = useState({}); // key: `${weekday}-${slotId}` -> brush
+  const [rulesState, setRulesState] = useState(existingRules);
+  const [selectedRule, setSelectedRule] = useState(null);
+  const [ruleForm, setRuleForm] = useState({ subjectId: "", classType: "lecture", room: "", professor: "" });
+  const [ruleBusy, setRuleBusy] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [copyFrom, setCopyFrom] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [statusMsg, setStatusMsg] = useState("");
   const [discard, setDiscard] = useState(false);
 
   const days = includeSun ? ALL_DAYS : BASE_DAYS;
+
+  useEffect(() => {
+    setRulesState(existingRules);
+  }, [existingRules]);
 
   useEffect(() => {
     if (!open) return;
@@ -184,7 +209,11 @@ export default function GeneralAddClasses({
     setSlots(loaded);
     setStartAnchor(loaded[0]?.start || "09:00");
     setCells({});
+    setRulesState(existingRules);
+    setSelectedRule(null);
+    setConfirmDeleteId("");
     setError("");
+    setStatusMsg("");
     setDiscard(false);
     setDay(todayIdx());
     setBrush((b) => (b.subjectKey && byId[b.subjectKey] ? b : { ...BLANK_BRUSH, subjectKey: idOf(activeSubjects[0]) || "" }));
@@ -245,7 +274,7 @@ export default function GeneralAddClasses({
   };
 
   const existingBySlot = useMemo(() => {
-    const live = existingRules.filter((r) => r.isActive !== false);
+    const live = rulesState.filter((r) => r.isActive !== false);
     const map = {};
     for (const d of ALL_DAYS) {
       for (const s of slots) {
@@ -254,12 +283,28 @@ export default function GeneralAddClasses({
       }
     }
     return map;
-  }, [existingRules, slots]);
+  }, [rulesState, slots]);
 
   const toggleCell = (d, s) => {
-    if (s.isBreak || existingBySlot[`${d}-${s.id}`]) return;
+    if (s.isBreak || saving || ruleBusy) return;
+    const occupied = existingBySlot[`${d}-${s.id}`];
+    if (occupied) {
+      setSelectedRule(occupied);
+      setRuleForm({
+        subjectId: String(refOf(occupied) || ""),
+        classType: occupied.classType || "lecture",
+        room: occupied.room || "",
+        professor: occupied.professor || "",
+      });
+      setConfirmDeleteId("");
+      setError("");
+      setStatusMsg("");
+      return;
+    }
     const key = `${d}-${s.id}`;
     setError("");
+    setStatusMsg("");
+    setSelectedRule(null);
     setCells((prev) => {
       if (prev[key]) {
         const next = { ...prev };
@@ -272,6 +317,60 @@ export default function GeneralAddClasses({
       }
       return { ...prev, [key]: { ...brush } };
     });
+  };
+
+  const saveRuleEdit = async (e) => {
+    e.preventDefault();
+    if (!selectedRule || ruleBusy) return;
+    setRuleBusy(true);
+    setError("");
+    setStatusMsg("");
+    try {
+      const payload = {
+        subjectId: ruleForm.subjectId,
+        classType: ruleForm.classType,
+        room: ruleForm.room.trim(),
+        professor: ruleForm.professor.trim(),
+      };
+      const res = await rulesApi.update(setupId, idOf(selectedRule), payload);
+      const updated = res?.rule || {
+        ...selectedRule,
+        ...payload,
+        subject: byId[payload.subjectId] || selectedRule.subject,
+      };
+      setRulesState((prev) => prev.map((r) => (idOf(r) === idOf(selectedRule) ? updated : r)));
+      setSelectedRule(null);
+      setStatusMsg("Class updated.");
+      onDone?.(0, "Class updated.");
+    } catch (err) {
+      setError(errMsg(err, "Could not update class."));
+    } finally {
+      setRuleBusy(false);
+    }
+  };
+
+  const deleteExistingRule = async () => {
+    if (!selectedRule || ruleBusy) return;
+    const rid = idOf(selectedRule);
+    if (confirmDeleteId !== rid) {
+      setConfirmDeleteId(rid);
+      return;
+    }
+    setRuleBusy(true);
+    setError("");
+    setStatusMsg("");
+    try {
+      await rulesApi.remove(setupId, rid, true);
+      setRulesState((prev) => prev.filter((r) => idOf(r) !== rid));
+      setSelectedRule(null);
+      setConfirmDeleteId("");
+      setStatusMsg("Class deleted.");
+      onDone?.(0, "Class deleted.");
+    } catch (err) {
+      setError(errMsg(err, "Could not delete class."));
+    } finally {
+      setRuleBusy(false);
+    }
   };
 
   const copyDayTo = (fromDay, toDay) => {
@@ -351,7 +450,9 @@ export default function GeneralAddClasses({
     if (saving || !pendingRules.length) return;
     setSaving(true);
     setError("");
+    setStatusMsg("");
     const left = { ...cells };
+    const added = [];
     const failed = [];
     let created = 0;
 
@@ -360,8 +461,16 @@ export default function GeneralAddClasses({
       if (!payload.room) delete payload.room;
       if (!payload.professor) delete payload.professor;
       try {
-        await rulesApi.create(setupId, payload);
+        const res = await rulesApi.create(setupId, payload);
         created += 1;
+        added.push(
+          res?.rule || {
+            ...payload,
+            _id: res?._id || `tmp_${Date.now()}_${Math.random()}`,
+            subject: byId[payload.subjectId],
+            isActive: true,
+          }
+        );
         for (const sid of _slotIds) delete left[`${item.weekday}-${sid}`];
       } catch (e) {
         failed.push(`${dayName(item.weekday)} ${t12(item.startTime)}: ${errMsg(e, "could not add")}`);
@@ -369,10 +478,14 @@ export default function GeneralAddClasses({
     }
 
     setCells(left);
+    if (added.length) setRulesState((prev) => [...prev, ...added]);
     setSaving(false);
     if (created) onDone?.(created);
-    if (failed.length) setError(`${created} added. ${failed.join(" | ")}. Press Add classes to retry.`);
-    else onClose();
+    if (failed.length) {
+      setError(`${created} added. ${failed.join(" | ")}. Press Add classes to retry.`);
+    } else if (created) {
+      setStatusMsg(`Added ${created} class${created === 1 ? "" : "es"}. Keep editing or tap Close.`);
+    }
   };
 
   const footer = discard ? (
@@ -385,17 +498,23 @@ export default function GeneralAddClasses({
     </div>
   ) : (
     <div className="space-y-2">
+      {statusMsg && <Alert type="success">{statusMsg}</Alert>}
       {error && <Alert type="error">{error}</Alert>}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="min-w-0" aria-live="polite">
           <p className="text-[13.5px] font-bold text-[color:var(--ink)]">
-            {pendingRules.length ? `${pendingRules.length} class${pendingRules.length === 1 ? "" : "es"}` : "Tap slots to paint"}
+            {pendingRules.length ? `${pendingRules.length} class${pendingRules.length === 1 ? "" : "es"}` : "Tap saved class to edit/delete"}
           </p>
           {pendingRules.length > 0 && <p className="text-[11.5px] text-[color:var(--muted)]">Counts as {totalUnits} unit{totalUnits === 1 ? "" : "s"}</p>}
         </div>
-        <Button loading={saving} disabled={!pendingRules.length} onClick={save}>
-          <Check className="h-4 w-4" aria-hidden="true" />Add classes
-        </Button>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button variant="glass" onClick={requestClose} disabled={saving || ruleBusy}>
+            Close
+          </Button>
+          <Button loading={saving} disabled={!pendingRules.length || ruleBusy} onClick={save}>
+            <Check className="h-4 w-4" aria-hidden="true" />Add classes
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -664,6 +783,74 @@ export default function GeneralAddClasses({
           )}
         </div>
 
+        {/* Inline editor for a tapped saved class */}
+        {selectedRule && (
+          <form onSubmit={saveRuleEdit} className="rounded-xl border border-[color:var(--accent)]/50 bg-[color:var(--inset)] p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[12.5px] font-bold text-[color:var(--ink)] truncate">
+                  Saved class · {WEEKDAYS[selectedRule.weekday]} {t12(selectedRule.startTime)}–{t12(selectedRule.endTime)}
+                </p>
+                <p className="text-[11px] text-[color:var(--muted)]">Edit details or delete this class</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setSelectedRule(null); setConfirmDeleteId(""); }}
+                aria-label="Close class editor"
+                className="p-1 rounded-lg text-[color:var(--muted)] hover:bg-[color:var(--surface)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <select
+                value={ruleForm.subjectId}
+                onChange={(e) => setRuleForm((f) => ({ ...f, subjectId: e.target.value }))}
+                aria-label="Subject"
+                className="h-9 px-2.5 rounded-lg border border-[color:var(--line)] bg-[color:var(--surface)] text-[12.5px] text-[color:var(--ink)]"
+              >
+                {activeSubjects.map((s) => (
+                  <option key={idOf(s)} value={idOf(s)}>{s.name}</option>
+                ))}
+              </select>
+              <select
+                value={ruleForm.classType}
+                onChange={(e) => setRuleForm((f) => ({ ...f, classType: e.target.value }))}
+                aria-label="Class type"
+                className="h-9 px-2.5 rounded-lg border border-[color:var(--line)] bg-[color:var(--surface)] text-[12.5px] text-[color:var(--ink)] capitalize"
+              >
+                {TYPES.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={ruleForm.room}
+                onChange={(e) => setRuleForm((f) => ({ ...f, room: e.target.value }))}
+                placeholder="Room"
+                className="h-9 px-2.5 rounded-lg border border-[color:var(--line)] bg-[color:var(--surface)] text-[12.5px] text-[color:var(--ink)]"
+              />
+              <input
+                type="text"
+                value={ruleForm.professor}
+                onChange={(e) => setRuleForm((f) => ({ ...f, professor: e.target.value }))}
+                placeholder="Professor"
+                className="h-9 px-2.5 rounded-lg border border-[color:var(--line)] bg-[color:var(--surface)] text-[12.5px] text-[color:var(--ink)]"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button type="button" size="sm" variant="danger" disabled={ruleBusy} onClick={deleteExistingRule}>
+                <Trash2 className="w-3.5 h-3.5" />
+                {confirmDeleteId === idOf(selectedRule) ? "Tap to confirm delete" : "Delete"}
+              </Button>
+              <Button type="submit" size="sm" loading={ruleBusy}>
+                <Pencil className="w-3.5 h-3.5" />
+                Save changes
+              </Button>
+            </div>
+          </form>
+        )}
+
         {/* Step 3: Time-Proportional Grid */}
         {slots.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[color:var(--line)] p-6 text-center text-[13px] text-[color:var(--muted)]">
@@ -715,18 +902,26 @@ export default function GeneralAddClasses({
                   }
                   const occupied = existingBySlot[`${day}-${s.id}`];
                   const painted = cells[`${day}-${s.id}`];
-                  const bg = painted ? tint(colorOf(painted.subjectKey), 18) : undefined;
+                  const occColor = occupied ? colorOf(refOf(occupied), occupied) : null;
+                  const bg = painted
+                    ? tint(colorOf(painted.subjectKey), 18)
+                    : occupied
+                      ? tint(occColor, 10)
+                      : undefined;
                   return (
                     <button
                       key={s.id}
                       type="button"
-                      disabled={Boolean(occupied)}
+                      disabled={saving || ruleBusy}
                       onClick={() => toggleCell(day, s)}
-                      style={{ minHeight: `${minH}px`, ...(bg ? { background: bg, borderColor: colorOf(painted.subjectKey) } : {}) }}
+                      style={{
+                        minHeight: `${minH}px`,
+                        ...(bg ? { background: bg, borderColor: painted ? colorOf(painted.subjectKey) : occColor } : {}),
+                      }}
                       className={cx(
                         "w-full rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-left transition-all",
                         occupied
-                          ? "border-[color:var(--line-soft)] bg-[color:var(--inset)] opacity-60 cursor-not-allowed"
+                          ? "border-dashed border-2 hover:brightness-95"
                           : painted
                             ? "border-2"
                             : "border-[color:var(--line)] bg-[color:var(--surface)] hover:border-[color:var(--accent)]"
@@ -738,14 +933,14 @@ export default function GeneralAddClasses({
                         </p>
                         <p className="text-[13.5px] font-bold text-[color:var(--ink)] truncate">
                           {occupied
-                            ? occupied.subject?.name || "Occupied"
+                            ? `${nameOf(refOf(occupied), occupied) || "Saved class"} (${codeOf(refOf(occupied), occupied)}) · ${occupied.classType || "lecture"}`
                             : painted
-                              ? `${nameOf(painted.subjectKey)} (${painted.classType})`
+                              ? `${nameOf(painted.subjectKey)} (${codeOf(painted.subjectKey)}) · ${painted.classType}`
                               : "Tap to assign"}
                         </p>
                       </div>
                       {occupied ? (
-                        <Lock className="w-4 h-4 text-[color:var(--muted)] shrink-0" />
+                        <Pencil className="w-4 h-4 text-[color:var(--muted)] shrink-0" />
                       ) : painted ? (
                         <X className="w-4 h-4 text-[color:var(--muted)] shrink-0" />
                       ) : (
@@ -792,34 +987,43 @@ export default function GeneralAddClasses({
                       {days.map((d) => {
                         const occupied = existingBySlot[`${d}-${s.id}`];
                         const painted = cells[`${d}-${s.id}`];
-                        const bg = painted ? tint(colorOf(painted.subjectKey), 18) : undefined;
+                        const occColor = occupied ? colorOf(refOf(occupied), occupied) : null;
+                        const bg = painted
+                          ? tint(colorOf(painted.subjectKey), 18)
+                          : occupied
+                            ? tint(occColor, 10)
+                            : undefined;
                         return (
                           <button
                             key={d}
                             type="button"
-                            disabled={Boolean(occupied)}
+                            disabled={saving || ruleBusy}
                             onClick={() => toggleCell(d, s)}
-                            style={bg ? { background: bg } : undefined}
+                            title={occupied ? nameOf(refOf(occupied), occupied) : painted ? nameOf(painted.subjectKey) : undefined}
+                            style={bg ? { background: bg, ...(occupied ? { borderTop: `2px dashed ${occColor}` } : { borderTop: `2px solid ${colorOf(painted.subjectKey)}` }) } : undefined}
                             className={cx(
                               "border-l border-[color:var(--line-soft)] px-1.5 py-1 flex flex-col items-center justify-center text-center transition-colors",
                               occupied
-                                ? "bg-[color:var(--inset)] opacity-55 cursor-not-allowed"
+                                ? "font-semibold text-[color:var(--ink)] hover:brightness-95"
                                 : painted
                                   ? "font-semibold text-[color:var(--ink)]"
                                   : "hover:bg-[color:var(--inset)] text-[color:var(--muted)]"
                             )}
                           >
                             {occupied ? (
-                              <span className="text-[11px] truncate max-w-full flex items-center gap-1">
-                                <Lock className="w-3 h-3 shrink-0" />
-                                {shortName(occupied.subject?.name)}
-                              </span>
+                              <>
+                                <span className="text-[11.5px] font-bold leading-tight truncate max-w-full flex items-center gap-1">
+                                  <Pencil className="w-2.5 h-2.5 shrink-0 opacity-75" />
+                                  {codeOf(refOf(occupied), occupied)}
+                                </span>
+                                <span className="text-[9.5px] uppercase text-[color:var(--muted)]">{occupied.classType?.slice(0, 3) || "lec"}</span>
+                              </>
                             ) : painted ? (
                               <>
                                 <span className="text-[11.5px] font-bold leading-tight truncate max-w-full">
-                                  {shortName(nameOf(painted.subjectKey))}
+                                  {codeOf(painted.subjectKey)}
                                 </span>
-                                <span className="text-[10px] capitalize text-[color:var(--muted)]">{painted.classType}</span>
+                                <span className="text-[9.5px] uppercase text-[color:var(--muted)]">{painted.classType?.slice(0, 3) || "lec"}</span>
                               </>
                             ) : (
                               <Plus className="w-3.5 h-3.5 opacity-35" />

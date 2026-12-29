@@ -20,9 +20,9 @@ const Layout = () => {
       </a>
 
       <Navbar />
-      <main id="main" tabIndex={-1} className="relative z-10 flex-1 focus:outline-none">
+      <main id="main" tabIndex={-1} className="relative z-10 flex-1 w-full min-w-0 focus:outline-none">
         <Suspense fallback={<PageLoader message={routeLoadingMessage(pathname)} />}>
-          <div key={pathname} className="ba-page-enter">
+          <div key={pathname} className="ba-page-enter w-full min-w-0">
             <Outlet />
           </div>
         </Suspense>
