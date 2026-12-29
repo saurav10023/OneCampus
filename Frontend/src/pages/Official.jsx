@@ -262,6 +262,24 @@ const Official = () => {
 
   if (authLoading) return <div className="of max-w-5xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 pt-6 sm:pt-10"><style>{css}</style><Skeleton /></div>;
 
+  if (user?.campusMode === "general") {
+    return (
+      <div className="of max-w-3xl mx-auto px-3 min-[380px]:px-3.5 sm:px-6 pt-6 sm:pt-10 pb-[calc(4rem+env(safe-area-inset-bottom))] sm:pb-24">
+        <style>{css}</style>
+        <Card className="p-5 sm:p-6 space-y-4">
+          <h1 className="text-[22px] sm:text-[26px] font-semibold tracking-tight text-[color:var(--ink)]">Shared setups</h1>
+          <p className="text-[14px] text-[color:var(--muted)] leading-relaxed">
+            Official CR Schedules are exclusively for BIT Mesra. For your college, you can join a classmate&apos;s timetable in one click using Shared Setups.
+          </p>
+          <div className="flex flex-wrap gap-2.5">
+            <Link to="/shared" className={btnPrimary}>Browse &amp; join by code</Link>
+            <Link to={ROUTES.home} className={btn}>Back to home</Link>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
   const { setup, status, joined, updates, optOuts, loading, error, noSetup } = st;
   const sid = setup?._id;
   const schedule = status?.schedule ?? status?.officialSchedule;

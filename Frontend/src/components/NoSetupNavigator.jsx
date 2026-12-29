@@ -91,7 +91,9 @@ export default function NoSetupNavigator({
           Icon: BookOpen,
           iconBox: "bg-[color:var(--brand-bg)] border-[color:var(--brand-line)] text-[color:var(--accent-soft)]",
           title: contextLabel ? `${contextLabel} needs a setup` : "No active semester setup",
-          body: "Your daily classes, timetable, and attendance percentage all run from an active semester setup. Create your setup in under a minute — or connect to your CR's official schedule.",
+          body: user?.campusMode === "general"
+            ? "Your daily classes, timetable, and attendance percentage all run from an active setup. Create your setup in under a minute — or copy a classmate's shared timetable."
+            : "Your daily classes, timetable, and attendance percentage all run from an active semester setup. Create your setup in under a minute — or connect to your CR's official schedule.",
           primaryLabel: "Create new setup",
           PrimaryIcon: Plus,
           primaryTo: "/onboarding/setup",

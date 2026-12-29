@@ -1,4 +1,5 @@
 import { Bell, CalendarDays, CheckCheck, Clock, Coffee, MapPin, Sparkles, Sun, Target } from "lucide-react";
+import { useAuth } from "../../context/AuthContext";
 import { cx } from "../Ui";
 import { collectDayHolidays, isWeekendIso } from "../HolidayBanner";
 import { Glass, LOOKAHEAD, addDays, dayName, fmtShort, local, mins, toIso } from "./Shared";
@@ -6,6 +7,8 @@ import { Glass, LOOKAHEAD, addDays, dayName, fmtShort, local, mins, toIso } from
 /* Hero: what's next, a segmented progress bar for today, and three quiet stats.
    The only colour that varies is the subject accent (a thin bar and the progress segment). */
 export default function NextUpHero({ vm }) {
+  const { user } = useAuth();
+  const isGeneral = !vm?.demo && user?.campusMode === "general";
   const { today, att, official, target, days, events = [] } = vm;
   const list = today?.classes || [];
   const next = today?.nextClass || list.find((c) => c.status === "pending");
@@ -44,8 +47,11 @@ export default function NextUpHero({ vm }) {
       tile: good ? "bg-[color:var(--ok-bg)] text-[color:var(--ok-icon)]" : "bg-[color:var(--warn-bg)] text-[color:var(--warn-icon)]", vc: good ? "text-[color:var(--ok-fg)]" : "text-[color:var(--warn-fg)]" },
     { k: "Marked", v: `${done}/${counted.length}`, s: toGo ? `${toGo} to go` : counted.length ? "all done" : "no classes", Icon: CheckCheck,
       tile: "bg-[color:var(--info-bg)] text-[color:var(--info-icon)]", vc: "text-[color:var(--ink)]" },
-    { k: "Updates", v: official.unread, s: official.joined ? "unread" : "not joined", Icon: Bell,
-      tile: "bg-[color:var(--brand-bg)] text-[color:var(--accent-soft)]", vc: "text-[color:var(--ink)]" },
+    isGeneral
+      ? { k: "Classes", v: `${att?.att ?? 0}/${att?.held ?? 0}`, s: "attended", Icon: CalendarDays,
+          tile: "bg-[color:var(--brand-bg)] text-[color:var(--accent-soft)]", vc: "text-[color:var(--ink)]" }
+      : { k: "Updates", v: official.unread, s: official.joined ? "unread" : "not joined", Icon: Bell,
+          tile: "bg-[color:var(--brand-bg)] text-[color:var(--accent-soft)]", vc: "text-[color:var(--ink)]" },
   ];
 
   const nextId = next?.id;

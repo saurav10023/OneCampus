@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronUp, Link2 } from "lucide-react";
 import { officialApi } from "../api/endpoints";
+import { useAuth } from "../context/AuthContext";
 import { Card, Modal, cx } from "./Ui";
 import OfficialJoin from "./OfficialJoin";
 
 const OfficialConnectPrompt = ({ setup, onJoined, className }) => {
+  const { user } = useAuth();
+  const isGeneral = user?.campusMode === "general";
   const setupId = setup?._id;
   const linked = Boolean(setup?.officialScheduleId || setup?.officialSchedule);
   const [schedules, setSchedules] = useState([]);
@@ -12,7 +15,7 @@ const OfficialConnectPrompt = ({ setup, onJoined, className }) => {
   const [openModal, setOpenModal] = useState(false);
 
   useEffect(() => {
-    if (!setupId || linked) return undefined;
+    if (isGeneral || !setupId || linked) return undefined;
     let alive = true;
     officialApi
       .schedules(setupId)
@@ -25,10 +28,10 @@ const OfficialConnectPrompt = ({ setup, onJoined, className }) => {
     return () => {
       alive = false;
     };
-  }, [setupId, linked]);
+  }, [isGeneral, setupId, linked]);
 
-  const activeSchedules = !setupId || linked ? [] : schedules;
-  if (!setupId || linked || activeSchedules.length === 0) return null;
+  const activeSchedules = isGeneral || !setupId || linked ? [] : schedules;
+  if (isGeneral || !setupId || linked || activeSchedules.length === 0) return null;
 
   const first = activeSchedules[0];
   const label = [first.branch, first.section && `Sec ${first.section}`, first.semesterLabel, first.academicYear]

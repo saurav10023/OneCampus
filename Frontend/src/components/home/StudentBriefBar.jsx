@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "../../context/AuthContext";
 import {
   AlertTriangle,
   ArrowRight,
@@ -55,6 +56,12 @@ const COUNT_BG = {
 };
 
 export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
+  const { user } = useAuth();
+  const isGeneral = !vm?.demo && user?.campusMode === "general";
+  const visibleTabs = useMemo(
+    () => (isGeneral ? TABS.filter((t) => t.key !== "updates") : TABS),
+    [isGeneral]
+  );
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState("all");
   const [bulkBusy, setBulkBusy] = useState("");
@@ -122,9 +129,9 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
       })
       .sort((a, b) => a.startDate.localeCompare(b.startDate));
 
-    const unreadUpdates = vm?.official?.unread || 0;
-    const updates = vm?.official?.updates || [];
-    const joinable = !vm?.official?.joined ? vm?.official?.joinable : null;
+    const unreadUpdates = isGeneral ? 0 : vm?.official?.unread || 0;
+    const updates = isGeneral ? [] : vm?.official?.updates || [];
+    const joinable = isGeneral ? null : !vm?.official?.joined ? vm?.official?.joinable : null;
 
     const badges = [];
     if (critical.length) badges.push({ key: "att", label: "Critical", count: critical.length, tone: "red" });
@@ -278,7 +285,7 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
       <Modal open={open} onClose={() => setOpen(false)} title="Student Brief" size="xl">
         <div className="space-y-4">
           <div className="flex gap-1.5 overflow-x-auto pb-1 oc-noscroll">
-            {TABS.map((t) => {
+            {visibleTabs.map((t) => {
               const on = tab === t.key;
               return (
                 <button

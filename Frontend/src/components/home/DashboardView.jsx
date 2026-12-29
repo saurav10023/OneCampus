@@ -1,3 +1,5 @@
+import { useAuth } from "../../context/AuthContext";
+import { cx } from "../Ui";
 import { Card, toIso } from "./Shared";
 import StudentBriefBar from "./StudentBriefBar";
 import ScheduleCard from "./ScheduleCard";
@@ -17,6 +19,9 @@ export default function DashboardView({
   markFocusSignal = 0,
   markHighlighted = false,
 }) {
+  const { user } = useAuth();
+  const isGeneral = !vm?.demo && user?.campusMode === "general";
+
   return (
     <div className="space-y-3 sm:space-y-4">
       <StudentBriefBar vm={vm} note={note} onBulkMark={onBulkMark} onReadAll={onReadAll} />
@@ -50,9 +55,9 @@ export default function DashboardView({
 
       {vm.week?.length > 0 && <WeekCard week={vm.week} demo={vm.demo} />}
 
-      <div className="grid md:grid-cols-2 gap-3 sm:gap-4 [&>*]:min-w-0">
+      <div className={cx("grid gap-3 sm:gap-4 [&>*]:min-w-0", !isGeneral && "md:grid-cols-2")}>
         <EventsCard events={vm.events || []} today={vm.today?.date || toIso(new Date())} demo={vm.demo} />
-        <OfficialCard official={vm.official} onReadAll={onReadAll} demo={vm.demo} />
+        {!isGeneral && <OfficialCard official={vm.official} onReadAll={onReadAll} demo={vm.demo} />}
       </div>
     </div>
   );
