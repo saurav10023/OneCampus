@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Ban, CalendarRange, Check, ChevronDown, ClipboardCheck, Coffee, GraduationCap, Info, Pencil, Plus, Sparkles, Sun, Trash2 } from "lucide-react";
+import { Ban, CalendarRange, Check, ChevronDown, ClipboardCheck, Coffee, GraduationCap, ImagePlus, Info, Pencil, Plus, Sparkles, Sun, Trash2 } from "lucide-react";
 import { eventsApi, errMsg, toDateInput } from "../../api/endpoints";
 import { getCached, isSameSnapshot, setCached } from "../../lib/appCache";
 import { isNetworkOfflineError } from "../../lib/offlineQueue";
@@ -152,7 +152,7 @@ const Group = ({ title, count, hint, open, onToggle, children }) => (
 
 /* ---------- tab ---------- */
 
-const CalendarTab = ({ setupId, readOnly }) => {
+const CalendarTab = ({ setupId, readOnly, onImport }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const cachedEv = readOnly ? null : getCached(`setup:${setupId}:rawEvents`)?.value || null;
   const [events, setEvents] = useState(() => cachedEv || []);
@@ -376,9 +376,16 @@ const CalendarTab = ({ setupId, readOnly }) => {
           })}
         </div>
         {!readOnly && (
-          <Button size="sm" onClick={() => openForm(null)} aria-label="Add event" className="shrink-0">
-            <Plus className="w-4 h-4" aria-hidden="true" /><span className="hidden sm:inline">Add event</span>
-          </Button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onImport && (
+              <Button size="sm" variant="glass" onClick={onImport} aria-label="Import from image" className="shrink-0">
+                <ImagePlus className="w-4 h-4" aria-hidden="true" /><span className="hidden sm:inline">Import image</span>
+              </Button>
+            )}
+            <Button size="sm" onClick={() => openForm(null)} aria-label="Add event" className="shrink-0">
+              <Plus className="w-4 h-4" aria-hidden="true" /><span className="hidden sm:inline">Add event</span>
+            </Button>
+          </div>
         )}
       </div>
 

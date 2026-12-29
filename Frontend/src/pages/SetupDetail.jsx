@@ -393,7 +393,7 @@ const SetupDetail = () => {
         <FadeIn key={`${tab}-${importKey}`}>
           {tab === "subjects" && <SubjectsTab setupId={setupId} readOnly={readOnly} />}
           {tab === "classes" && <ClassesTab setupId={setupId} setup={setup} readOnly={readOnly} />}
-          {tab === "calendar" && <CalendarTab setupId={setupId} readOnly={readOnly} />}
+          {tab === "calendar" && <CalendarTab setupId={setupId} readOnly={readOnly} onImport={!readOnly ? () => setImportBetaOpen(true) : undefined} />}
           {tab === "official" && (
             <OfficialJoin
               setupId={setupId}

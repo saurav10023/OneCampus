@@ -511,7 +511,7 @@ const CRSchedule = () => {
         {/* key={importKey} remounts the panel after an import so it reloads its data */}
         {tab === "subjects" && <SubjectsPanel key={importKey} scheduleId={scheduleId} readOnly={archived} onChanged={changed} />}
         {tab === "rules" && <OfficialRules key={importKey} schedule={schedule} scheduleId={scheduleId} readOnly={archived} onChanged={changed} />}
-        {tab === "items" && <ItemsPanel key={importKey} schedule={schedule} scheduleId={scheduleId} readOnly={archived} onChanged={changed} />}
+        {tab === "items" && <ItemsPanel key={importKey} schedule={schedule} scheduleId={scheduleId} readOnly={archived} onChanged={changed} onImport={!archived ? () => setImportBetaOpen(true) : undefined} />}
         {tab === "students" && <StudentsPanel schedule={schedule} scheduleId={scheduleId} version={version} onCountLoaded={handleStudentsCountLoaded} />}
         {tab === "history" && <HistoryPanel scheduleId={scheduleId} isAdmin={isAdmin} readOnly={archived} version={version} onChanged={changed} />}
       </div>

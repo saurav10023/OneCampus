@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarRange, ChevronDown, Eye, Plus } from "lucide-react";
+import { CalendarRange, ChevronDown, Eye, ImagePlus, Plus } from "lucide-react";
 import { officialSchedulesApi, errMsg, toDateInput } from "../../api/endpoints";
 import { getCached, isSameSnapshot, setCached } from "../../lib/appCache";
 import { isNetworkOfflineError } from "../../lib/offlineQueue";
@@ -82,7 +82,7 @@ const Group = ({ id, title, tone, count, next, chips, open, onToggle, children }
   </Card>
 );
 
-const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged }) => {
+const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged, onImport }) => {
   const scheduleId = scheduleIdProp || idOf(schedule);
 
   const cachedItems = getCached(`crSchedule:${scheduleId}:items`)?.value || null;
@@ -325,6 +325,11 @@ const ItemsPanel = ({ schedule, scheduleId: scheduleIdProp, readOnly, onChanged 
             <button type="button" onClick={() => setAll(!allOpen)} className={cx("min-h-11 sm:min-h-9 px-3 text-[13px] font-medium text-indigo-600 hover:underline rounded-lg", FOCUS)}>
               {allOpen ? "Collapse all" : "Expand all"}
             </button>
+          )}
+          {!readOnly && onImport && (
+            <Button size="sm" variant="glass" className="shrink-0" onClick={onImport} aria-label="Import from image">
+              <ImagePlus className="w-4 h-4" aria-hidden="true" />Import<span className="hidden sm:inline"> image</span>
+            </Button>
           )}
           {!readOnly && <Button size="sm" className="shrink-0" onClick={() => open(null)}><Plus className="w-4 h-4" />Add<span className="hidden sm:inline"> item</span></Button>}
         </div>
