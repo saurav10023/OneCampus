@@ -18,7 +18,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { attendanceApi, errMsg, getCachedSetupOverview, occurrencesApi } from "../api/endpoints";
+import { attendanceApi, errMsg, eventsApi, getCachedSetupOverview, occurrencesApi } from "../api/endpoints";
 import { normAttendance, normOcc } from "../api/home";
 import { getCached, isSameSnapshot, setCached } from "../lib/appCache";
 import {
@@ -34,6 +34,7 @@ import { adviceOf, round1, shiftCounts, statusDelta } from "../lib/attendance";
 import { addDays, dayLabel, isVisibleClass, todayInZone } from "../lib/dates";
 import { useRemainingClasses } from "../lib/useRemainingClasses";
 import { AttendanceClassRow, AdviceLine, MarkButtons, projectAttendance } from "../components/AttendanceClassRow";
+import HolidayBanner, { FreeDayBanner, collectDayHolidays, isWeekendIso } from "../components/HolidayBanner";
 import OfficialConnectPrompt from "../components/OfficialConnectPrompt";
 import SetupEndedPrompt from "../components/SetupEndedPrompt";
 import SyncStatusPill from "../components/SyncStatusPill";
@@ -95,8 +96,10 @@ export default function Dashboard() {
   const [backlog, setBacklog] = useState(() => extraSnap?.backlog || []);
   const [cancelledUpcoming, setCancelledUpcoming] = useState(() => extraSnap?.cancelledUpcoming || []);
   const [rangeCache, setRangeCache] = useState(() => extraSnap?.recentDays || {});
+  const [events, setEvents] = useState(() => extraSnap?.events || []);
   const [dayOffset, setDayOffset] = useState(0);
   const [showTomorrow, setShowTomorrow] = useState(false);
+  const [showTodayHolidayClasses, setShowTodayHolidayClasses] = useState(false);
 
   const [loading, setLoading] = useState(() => !today && !att);
   const [syncing, setSyncing] = useState(false);
@@ -156,11 +159,12 @@ export default function Dashboard() {
         const backFrom = addDays(todayIso, -7);
         const futTo = addDays(todayIso, 14);
 
-        const [tRes, tomRes, aRes, rangeRes] = await Promise.allSettled([
+        const [tRes, tomRes, aRes, rangeRes, evRes] = await Promise.allSettled([
           occurrencesApi.today(setupId),
           occurrencesApi.today(setupId, tomIso),
           attendanceApi.overview(setupId, false),
           occurrencesApi.range(setupId, { from: backFrom, to: futTo }),
+          eventsApi.list(setupId),
         ]);
 
         if (!aliveRef.current) return;
@@ -182,6 +186,17 @@ export default function Dashboard() {
         if (aRes.status === "fulfilled" && aRes.value) {
           const nextAtt = normAttendance(aRes.value, target);
           setAtt((prev) => (isSameSnapshot(prev, nextAtt) ? prev : nextAtt));
+        }
+
+        let nextEvents = events;
+        if (evRes.status === "fulfilled" && Array.isArray(evRes.value)) {
+          nextEvents = evRes.value.map((e) => ({
+            ...e,
+            id: e._id || e.id,
+            startDate: String(e.startDate || "").slice(0, 10),
+            endDate: String(e.endDate || e.startDate || "").slice(0, 10),
+          }));
+          setEvents((prev) => (isSameSnapshot(prev, nextEvents) ? prev : nextEvents));
         }
 
         if (rangeRes.status === "fulfilled") {
@@ -235,6 +250,7 @@ export default function Dashboard() {
               backlog: nextBacklog,
               cancelledUpcoming: nextCancelled,
               recentDays,
+              events: nextEvents,
             },
             { persist: true }
           );
@@ -451,6 +467,23 @@ export default function Dashboard() {
 
   const browseIso = isoUtc(new Date(new Date(`${todayIso}T00:00:00Z`).getTime() + dayOffset * DAY_MS));
   const browseClasses = rangeCache[browseIso] || [];
+  const todayHolidays = useMemo(
+    () => collectDayHolidays(events, todayIso, today?.classes || []),
+    [events, todayIso, today?.classes]
+  );
+  const allTodayHolidayCancelled =
+    todayHolidays.length > 0 &&
+    (today?.classes?.length || 0) > 0 &&
+    today.classes.every((c) => c.status === "cancelled");
+  const tomorrowIso = tomorrow?.date || addDays(todayIso, 1);
+  const tomorrowHolidays = useMemo(
+    () => collectDayHolidays(events, tomorrowIso, tomorrow?.classes || []),
+    [events, tomorrowIso, tomorrow?.classes]
+  );
+  const browseHolidays = useMemo(
+    () => collectDayHolidays(events, browseIso, browseClasses),
+    [events, browseIso, browseClasses]
+  );
 
   const inspectLive = inspect
     ? [...(today?.classes || []), ...(tomorrow?.classes || []), ...browseClasses].find((x) => x.id === inspect.id) || inspect
@@ -596,13 +629,22 @@ export default function Dashboard() {
                   )}
                 </div>
 
+                <HolidayBanner
+                  holidays={todayHolidays}
+                  cancelledCount={allTodayHolidayCancelled ? today.classes.length : 0}
+                  showClasses={showTodayHolidayClasses}
+                  onToggleClasses={
+                    allTodayHolidayCancelled
+                      ? () => setShowTodayHolidayClasses((v) => !v)
+                      : undefined
+                  }
+                />
+
                 {!today || today.classes.length === 0 ? (
-                  <EmptyState
-                    icon={CalendarClock}
-                    title="No classes today"
-                    text="Enjoy the break — check tomorrow or browse other days on the right."
-                  />
-                ) : (
+                  todayHolidays.length === 0 && (
+                    <FreeDayBanner isToday isWeekend={isWeekendIso(todayIso)} />
+                  )
+                ) : (!allTodayHolidayCancelled || showTodayHolidayClasses) && (
                   <div className="space-y-2.5">
                     {today.classes.map((c) => {
                       const subj = bySubject[String(c.subjectId ?? "")];
@@ -697,8 +739,11 @@ export default function Dashboard() {
 
                 {showTomorrow && (
                   <div className="mt-3 pt-3 border-t border-[color:var(--line-soft)] space-y-2.5">
+                    <HolidayBanner holidays={tomorrowHolidays} compact />
                     {!tomorrow?.classes?.length ? (
-                      <p className="text-[13px] text-[color:var(--muted)]">Nothing scheduled for tomorrow.</p>
+                      tomorrowHolidays.length === 0 && (
+                        <FreeDayBanner compact label="Tomorrow" isWeekend={isWeekendIso(tomorrowIso)} />
+                      )
                     ) : (
                       tomorrow.classes.map((c) => {
                         const subj = bySubject[String(c.subjectId ?? "")];
@@ -743,8 +788,12 @@ export default function Dashboard() {
                   className="w-full accent-[color:var(--accent)] cursor-pointer"
                 />
 
+                <HolidayBanner holidays={browseHolidays} compact />
+
                 {browseClasses.length === 0 ? (
-                  <p className="text-[13px] text-[color:var(--muted)]">No classes on this day.</p>
+                  browseHolidays.length === 0 && (
+                    <FreeDayBanner compact isWeekend={isWeekendIso(browseIso)} />
+                  )
                 ) : (
                   <div className="space-y-2">
                     {browseClasses.slice(0, 5).map((c) => (

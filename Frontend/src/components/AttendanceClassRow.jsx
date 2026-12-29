@@ -1,5 +1,6 @@
-import { Ban, Check, HelpCircle, Lock, Minus, X } from "lucide-react";
+import { Ban, Check, HelpCircle, Lock, Minus, Sun, X } from "lucide-react";
 import { afterAttend, afterSkip, round1, statusDelta } from "../lib/attendance";
+import { isHolidayClass } from "./HolidayBanner";
 import { cx } from "./Ui";
 
 export const projectAttendance = (advice, c) => {
@@ -183,8 +184,13 @@ export const AttendanceClassRow = ({
   const locked = Boolean(c.lock?.locked);
   const lockReason = c.lock?.reason;
   const cancelled = c.status === "cancelled";
+  const holidayCancelled = isHolidayClass(c);
   const proj = projectAttendance(advice, c);
-  const note = c.cancelledBy?.title ? `Cancelled by ${c.cancelledBy.title}` : c.reason || lockReason;
+  const note = holidayCancelled
+    ? `Off for ${c.cancelledBy?.title || c.reason || "Holiday"}`
+    : c.cancelledBy?.title
+      ? `Cancelled by ${c.cancelledBy.title}`
+      : c.reason || lockReason;
   const adviceVisible = showAdvice && advice && !cancelled;
 
   const edgeColor =
@@ -192,9 +198,11 @@ export const AttendanceClassRow = ({
       ? "var(--ok-solid)"
       : c.status === "absent"
         ? "var(--bad-solid)"
-        : cancelled
-          ? "var(--faint)"
-          : c.color || "var(--accent-soft)";
+        : holidayCancelled
+          ? "var(--warn-solid)"
+          : cancelled
+            ? "var(--faint)"
+            : c.color || "var(--accent-soft)";
 
   const metaParts = [
     c.code,
@@ -224,9 +232,11 @@ export const AttendanceClassRow = ({
         onInspect && "cursor-pointer hover:border-[color:var(--line-strong)]",
         isNext
           ? "bg-[color:var(--surface)] border-[color:var(--brand-ring)] sh-card"
-          : cancelled
-            ? "bg-[color:var(--inset)]/70 border-[color:var(--line-soft)] opacity-85"
-            : "bg-[color:var(--surface)] border-[color:var(--line)] sh-card"
+          : holidayCancelled
+            ? "bg-amber-500/[0.06] border-amber-500/25"
+            : cancelled
+              ? "bg-[color:var(--inset)]/70 border-[color:var(--line-soft)] opacity-85"
+              : "bg-[color:var(--surface)] border-[color:var(--line)] sh-card"
       )}
     >
       <span
@@ -253,12 +263,17 @@ export const AttendanceClassRow = ({
                   Extra class
                 </Badge>
               )}
-              {cancelled && (
+              {holidayCancelled ? (
+                <Badge className="bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300">
+                  <Sun className="w-3 h-3" aria-hidden="true" />
+                  Holiday
+                </Badge>
+              ) : cancelled ? (
                 <Badge className={NEUTRAL_BADGE}>
                   <Ban className="w-3 h-3" aria-hidden="true" />
                   Cancelled
                 </Badge>
-              )}
+              ) : null}
               {locked && (
                 <Badge className={NEUTRAL_BADGE}>
                   <Lock className="w-3 h-3" aria-hidden="true" />
@@ -280,7 +295,7 @@ export const AttendanceClassRow = ({
               )}
             </div>
 
-            <h4 className={cx("text-[14.5px] sm:text-[15.5px] font-bold text-[color:var(--ink)] mt-0.5 leading-snug line-clamp-2", cancelled && "line-through opacity-75")}>
+            <h4 className={cx("text-[14.5px] sm:text-[15.5px] font-bold text-[color:var(--ink)] mt-0.5 leading-snug line-clamp-2", cancelled && !holidayCancelled && "line-through opacity-75", holidayCancelled && "opacity-85")}>
               {c.name}
             </h4>
             {metaParts.length > 0 && (

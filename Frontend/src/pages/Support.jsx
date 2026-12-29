@@ -17,7 +17,7 @@ const FAQS = [
   },
   {
     q: "What happens if I match my college ERP attendance?",
-    a: "Matching ERP stores the exact offset between BitAttend and your college portal as extra class units so both percentages match immediately. If you backfill old classes afterwards, run Match ERP again.",
+    a: "Matching ERP stores the exact offset between BitAttend and your college portal as extra class units so both percentages match immediately. If you backfill old classes afterwards, run Correct attendance again.",
   },
   {
     q: "How does 'Don't count' differ from 'Absent'?",

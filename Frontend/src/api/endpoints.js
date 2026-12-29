@@ -569,8 +569,8 @@ export const publicationsApi = {
     invalidateSetupCache();
     return res;
   },
-  copyByCode: async (code) => {
-    const res = unwrap(await API.post(`${V1}/publications/code/${encodeURIComponent(code)}/copy`));
+  copyByCode: async (code, body = {}) => {
+    const res = unwrap(await API.post(`${V1}/publications/code/${encodeURIComponent(code)}/copy`, body));
     invalidateSetupCache();
     return res;
   },

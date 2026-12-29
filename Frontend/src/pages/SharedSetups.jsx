@@ -83,6 +83,7 @@ const SharedSetups = () => {
   const [preview, setPreview] = useState(null); // { publication, myCopy }
   const [previewLoading, setPreviewLoading] = useState(false);
   const [copyBusy, setCopyBusy] = useState(false);
+  const [copyNeedsArchive, setCopyNeedsArchive] = useState(false);
   const [rateBusy, setRateBusy] = useState(false);
   const [copiedKey, setCopiedKey] = useState("");
 
@@ -159,6 +160,7 @@ const SharedSetups = () => {
     if (!code) return;
     setCodeBusy(true);
     setPreviewLoading(true);
+    setCopyNeedsArchive(false);
     setError("");
     try {
       const data = await publicationsApi.getByCode(code);
@@ -177,6 +179,7 @@ const SharedSetups = () => {
 
   const openById = async (id) => {
     setPreviewLoading(true);
+    setCopyNeedsArchive(false);
     setError("");
     try {
       const data = await publicationsApi.get(id);
@@ -188,25 +191,33 @@ const SharedSetups = () => {
     }
   };
 
-  const handleCopySetup = async (pub) => {
+  const handleCopySetup = async (pub, { archivePrevious = false } = {}) => {
     setCopyBusy(true);
+    setCopyNeedsArchive(false);
     setError("");
     try {
-      const res = await publicationsApi.copyByCode(pub.shareCode || pub._id);
+      const res = await publicationsApi.copyByCode(pub.shareCode || pub._id, {
+        archivePrevious,
+        activate: true,
+      });
       const created = pick(res, "setup");
-      if (created?._id && !user?.activeSetupId) {
+      if (created?._id && (!user?.activeSetupId || archivePrevious || user?.campusMode === "general")) {
         await setupsApi.activate(created._id).catch(() => {});
       }
       await refreshUser().catch(() => {});
       setPreview(null);
-      flash("Setup copied! It is now in your Setups.");
+      flash(archivePrevious ? "Previous setup archived and new setup copied!" : "Setup copied and activated!");
       if (created?._id) {
         navigate(`/setups/${created._id}`);
       } else {
         navigate("/setups");
       }
     } catch (e) {
-      setError(errMsg(e, "Could not copy this setup."));
+      const msg = errMsg(e, "Could not copy this setup.");
+      if (e?.response?.status === 409 && /archive it first|already have an active setup/i.test(msg)) {
+        setCopyNeedsArchive(true);
+      }
+      setError(msg);
     } finally {
       setCopyBusy(false);
     }
@@ -745,14 +756,25 @@ const SharedSetups = () => {
                   ) : isOwn ? (
                     <p className="text-[13px] text-[color:var(--muted)]">This is your own published setup.</p>
                   ) : (
-                    <div className="flex gap-2 sm:justify-end">
+                    <div className="flex flex-wrap gap-2 sm:justify-end">
                       <Button variant="glass" className="flex-1 sm:flex-none min-h-11" onClick={closePreview}>
                         Cancel
                       </Button>
-                      <Button className="flex-[2] sm:flex-none min-h-11" disabled={copyBusy} onClick={() => handleCopySetup(pub)}>
-                        <Download className="w-4 h-4" />
-                        {copyBusy ? "Copying..." : "Copy to my setups"}
-                      </Button>
+                      {copyNeedsArchive ? (
+                        <Button
+                          className="flex-[2] sm:flex-none min-h-11"
+                          disabled={copyBusy}
+                          onClick={() => handleCopySetup(pub, { archivePrevious: true })}
+                        >
+                          <Download className="w-4 h-4" />
+                          {copyBusy ? "Replacing..." : "Archive previous & Copy"}
+                        </Button>
+                      ) : (
+                        <Button className="flex-[2] sm:flex-none min-h-11" disabled={copyBusy} onClick={() => handleCopySetup(pub)}>
+                          <Download className="w-4 h-4" />
+                          {copyBusy ? "Copying..." : "Copy to my setups"}
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>

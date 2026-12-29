@@ -10,10 +10,12 @@ import {
   Lock,
   MapPin,
   RefreshCw,
+  Sun,
   User,
 } from "lucide-react";
 import { Alert, Badge, Button, Modal, cx } from "../Ui";
 import { AttendanceClassRow, AdviceLine, MarkButtons, projectAttendance } from "../AttendanceClassRow";
+import HolidayBanner, { FreeDayBanner, collectDayHolidays, isHolidayEvent, isWeekendIso } from "../HolidayBanner";
 import { adviceOf } from "../../lib/attendance";
 import { Card, MAX_OFF, ROUTES, addDays, dayName, fmtLong, fmtShort, local, mins, toIso } from "./Shared";
 
@@ -44,10 +46,12 @@ export default function ScheduleCard({
   const [calMonth, setCalMonth] = useState(() => new Date(`${todayIso.slice(0, 7)}-01T00:00:00`));
   const [inspect, setInspect] = useState(null);
   const [overrideTarget, setOverrideTarget] = useState(null);
+  const [showHolidayClasses, setShowHolidayClasses] = useState(false);
   const rowRefs = useRef({});
 
   useEffect(() => {
     setSelectedIso(todayIso);
+    setShowHolidayClasses(false);
   }, [todayIso]);
 
   const lastFocusSignalRef = useRef(0);
@@ -102,6 +106,7 @@ export default function ScheduleCard({
   const pickDay = useCallback(
     async (iso) => {
       setSelectedIso(iso);
+      setShowHolidayClasses(false);
       setLoadErr("");
       if (dayMap.has(iso) || !onLoadDay) return;
       setLoadingIso(iso);
@@ -132,6 +137,17 @@ export default function ScheduleCard({
       ),
     [events, selectedIso]
   );
+
+  const dayHolidays = useMemo(
+    () => collectDayHolidays(events, selectedIso, classes),
+    [events, selectedIso, classes]
+  );
+  const otherDayEvents = useMemo(
+    () => dayEvents.filter((e) => !isHolidayEvent(e)),
+    [dayEvents]
+  );
+  const allHolidayCancelled =
+    dayHolidays.length > 0 && classes.length > 0 && classes.every((c) => c.status === "cancelled");
 
   const [nowMin, setNowMin] = useState(() => {
     const d = new Date();
@@ -272,6 +288,20 @@ export default function ScheduleCard({
             const tod = iso === todayIso;
             const dayData = dayMap.get(iso);
             const hasCls = (dayData?.classes || []).some((c) => c.status !== "cancelled");
+            const hasHoliday =
+              events.some(
+                (e) =>
+                  isHolidayEvent(e) &&
+                  e.startDate <= iso &&
+                  (e.endDate || e.startDate) >= iso
+              ) ||
+              (dayData?.classes || []).some(
+                (c) =>
+                  c.status === "cancelled" &&
+                  (c.cancelledBy?.type === "holiday" ||
+                    c.cancelledBy?.type === "break" ||
+                    /holiday/i.test(c.cancelledBy?.title || c.reason || ""))
+              );
             return (
               <button
                 key={iso}
@@ -280,47 +310,57 @@ export default function ScheduleCard({
                 className={cx(
                   "rounded-xl py-2 px-1 flex flex-col items-center justify-center border transition-all",
                   on
-                    ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white shadow-sm dark:bg-[#F4F4F5] dark:border-[#F4F4F5] dark:text-[#111113]"
-                    : tod
-                      ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-ring)] text-[color:var(--ink)]"
-                      : "bg-[color:var(--inset)] border-[color:var(--line-soft)] text-[color:var(--body)] hover:border-[color:var(--line-strong)]"
+                    ? hasHoliday
+                      ? "bg-amber-500 border-amber-500 text-white shadow-sm"
+                      : "bg-[color:var(--accent)] border-[color:var(--accent)] text-white shadow-sm dark:bg-[#F4F4F5] dark:border-[#F4F4F5] dark:text-[#111113]"
+                    : hasHoliday
+                      ? "bg-amber-500/12 border-amber-500/35 text-amber-800 dark:text-amber-200 hover:border-amber-500/60"
+                      : tod
+                        ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-ring)] text-[color:var(--ink)]"
+                        : "bg-[color:var(--inset)] border-[color:var(--line-soft)] text-[color:var(--body)] hover:border-[color:var(--line-strong)]"
                 )}
               >
-                <span className={cx("text-[10.5px] font-bold uppercase", on ? "opacity-80" : "text-[color:var(--muted)]")}>
+                <span className={cx("text-[10.5px] font-bold uppercase", on ? "opacity-80" : hasHoliday ? "text-amber-700 dark:text-amber-300" : "text-[color:var(--muted)]")}>
                   {WEEKDAYS[idx]}
                 </span>
                 <span className="text-[14px] font-bold tabular-nums mt-0.5">{Number(iso.slice(8, 10))}</span>
-                <span
-                  aria-hidden="true"
-                  className={cx(
-                    "w-1.5 h-1.5 rounded-full mt-1",
-                    hasCls
-                      ? on
-                        ? "bg-current"
-                        : "bg-[color:var(--accent-soft)]"
-                      : "bg-transparent"
-                  )}
-                />
+                {hasHoliday ? (
+                  <Sun aria-hidden="true" className={cx("w-3 h-3 mt-0.5", on ? "text-white" : "text-amber-500 dark:text-amber-300")} />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className={cx(
+                      "w-1.5 h-1.5 rounded-full mt-1",
+                      hasCls
+                        ? on
+                          ? "bg-current"
+                          : "bg-[color:var(--accent-soft)]"
+                        : "bg-transparent"
+                    )}
+                  />
+                )}
               </button>
             );
           })}
         </div>
 
-        {dayEvents.length > 0 && (
+        <HolidayBanner
+          holidays={dayHolidays}
+          cancelledCount={allHolidayCancelled ? classes.length : 0}
+          showClasses={showHolidayClasses}
+          onToggleClasses={allHolidayCancelled ? () => setShowHolidayClasses((v) => !v) : undefined}
+        />
+
+        {otherDayEvents.length > 0 && (
           <div className="space-y-1.5">
-            {dayEvents.map((ev) => (
+            {otherDayEvents.map((ev) => (
               <div
                 key={ev.id}
-                className={cx(
-                  "rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-[13px]",
-                  ev.type === "holiday"
-                    ? "bg-[color:var(--bad-bg)] border-[color:var(--bad-line)] text-[color:var(--bad-fg)]"
-                    : "bg-[color:var(--brand-bg)] border-[color:var(--brand-line)] text-[color:var(--brand-fg)]"
-                )}
+                className="rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-[13px] bg-[color:var(--brand-bg)] border-[color:var(--brand-line)] text-[color:var(--brand-fg)]"
               >
                 <BellRing className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="font-semibold">{ev.title}</span>
-                <Badge tone={ev.type === "holiday" ? "red" : "brand"} className="ml-auto capitalize">
+                <Badge tone="brand" className="ml-auto capitalize">
                   {ev.type}
                 </Badge>
               </div>
@@ -335,15 +375,10 @@ export default function ScheduleCard({
             <RefreshCw className="w-4 h-4 animate-spin" /> Loading classes…
           </div>
         ) : classes.length === 0 ? (
-          <div className="rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] p-6 text-center space-y-1.5">
-            <p className="text-[14.5px] font-bold text-[color:var(--ink)]">No classes scheduled</p>
-            <p className="text-[13px] text-[color:var(--muted)]">
-              {dayEvents.some((e) => e.type === "holiday")
-                ? "Marked as a holiday on your calendar."
-                : "Enjoy the free day or check another date above."}
-            </p>
-          </div>
-        ) : (
+          dayHolidays.length === 0 && (
+            <FreeDayBanner isToday={isToday} isWeekend={isWeekendIso(selectedIso)} />
+          )
+        ) : (!allHolidayCancelled || showHolidayClasses) && (
           <div className="space-y-2.5">
             {classes.map((c) => {
               const subj = bySubject[String(c.subjectId ?? "")];

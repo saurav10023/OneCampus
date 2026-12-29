@@ -166,15 +166,15 @@ export const FEATURES = [
   {
     id: "match-erp",
     category: "daily",
-    title: "Match College ERP Attendance",
+    title: "Correct Attendance",
     description: "Adjust attended/held totals to match your college ERP portal counts.",
-    location: "Setup → Classes → Match ERP",
+    location: "Attendance / Setup → Correct Attendance",
     icon: RefreshCw,
     needsSetup: true,
     setupPath: (id) => `/setups/${id}?tab=classes&action=match`,
     fallbackTo: "/attendance",
     auth: true,
-    keywords: ["erp", "college portal", "match", "offset", "extra classes", "sync counts", "adjust"],
+    keywords: ["correct attendance", "erp", "college portal", "match", "offset", "extra classes", "sync counts", "adjust"],
   },
   {
     id: "attendance-archived",

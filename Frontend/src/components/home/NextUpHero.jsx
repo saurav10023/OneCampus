@@ -1,16 +1,20 @@
-import { Bell, CalendarDays, CheckCheck, Clock, MapPin, Target } from "lucide-react";
+import { Bell, CalendarDays, CheckCheck, Clock, Coffee, MapPin, Sparkles, Sun, Target } from "lucide-react";
 import { cx } from "../Ui";
+import { collectDayHolidays, isWeekendIso } from "../HolidayBanner";
 import { Glass, LOOKAHEAD, addDays, dayName, fmtShort, local, mins, toIso } from "./Shared";
 
 /* Hero: what's next, a segmented progress bar for today, and three quiet stats.
    The only colour that varies is the subject accent (a thin bar and the progress segment). */
 export default function NextUpHero({ vm }) {
-  const { today, att, official, target, days } = vm;
+  const { today, att, official, target, days, events = [] } = vm;
   const list = today?.classes || [];
   const next = today?.nextClass || list.find((c) => c.status === "pending");
   const counted = list.filter((c) => c.status !== "cancelled" && c.status !== "not_counted");
   const done = counted.filter((c) => c.status !== "pending").length;
   const toGo = counted.length - done;
+  const todayHolidays = collectDayHolidays(events, today?.date || "", list);
+  const isHolidayToday = !next && counted.length === 0 && todayHolidays.length > 0;
+  const isFreeDayToday = !next && counted.length === 0 && !isHolidayToday;
   const left = next && today?.now ? mins(next.start) - mins(today.now) : null;
   const when = left == null || left <= 0 ? "Up next today" : `Starts in ${left >= 60 ? `${Math.floor(left / 60)}h ${left % 60}m` : `${left} min`}`;
 
@@ -26,7 +30,13 @@ export default function NextUpHero({ vm }) {
   }
   const aheadLabel = ahead ? (ahead.o === 1 ? "Tomorrow" : dayName(ahead.date, "long")) : "";
   const hero = next || ahead?.c;
-  const accent = /^#[0-9a-f]{6}$/i.test(hero?.color || "") ? hero.color : "var(--accent)";
+  const accent = isHolidayToday
+    ? "#F59E0B"
+    : isFreeDayToday && !ahead
+      ? "#0EA5E9"
+      : /^#[0-9a-f]{6}$/i.test(hero?.color || "")
+        ? hero.color
+        : "var(--accent)";
   const good = (att?.pct ?? 0) >= target;
 
   const stats = [
@@ -46,22 +56,78 @@ export default function NextUpHero({ vm }) {
       <span aria-hidden="true" className="absolute left-0 inset-y-0 w-[3px]" style={{ background: accent }} />
 
       <div className="relative min-w-0">
-        <p className={cx("inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12px] font-medium", next ? "bg-[color:var(--brand-bg)] text-[color:var(--brand-fg)]" : "bg-[color:var(--inset)] text-[color:var(--ink)]")}>
-          <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full" style={{ background: accent }} />
-          {next ? when : ahead ? `Next class, ${aheadLabel}` : "You're all done"}
-        </p>
+        {isHolidayToday ? (
+          <>
+            <p className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300">
+              <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+              {todayHolidays.every((h) => h.type === "break") ? "Academic break today" : "Holiday today"}
+              <Sparkles className="w-3 h-3" aria-hidden="true" />
+            </p>
+            <p className="text-[21px] min-[380px]:text-[23px] sm:text-[32px] lg:text-[40px] font-semibold tracking-[-0.02em] leading-[1.12] text-[color:var(--ink)] mt-2 sm:mt-3 break-words">
+              {todayHolidays.map((h) => h.title).filter(Boolean).join(" · ") || "Holiday"}
+            </p>
+            <p className="text-[13.5px] sm:text-[14px] text-[color:var(--body)] mt-2">
+              No regular classes count against your attendance today.
+            </p>
+            {ahead && (
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--inset)] px-3 py-1.5 text-[12.5px] font-medium text-[color:var(--ink)]">
+                  <CalendarDays className="w-3.5 h-3.5 text-[color:var(--muted)]" aria-hidden="true" />
+                  Next: {ahead.c.name} · {aheadLabel} {ahead.c.start}
+                </span>
+              </div>
+            )}
+          </>
+        ) : isFreeDayToday ? (
+          <>
+            <p className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold bg-sky-500/15 border border-sky-500/25 text-sky-700 dark:text-sky-300">
+              <Coffee className="w-3.5 h-3.5" aria-hidden="true" />
+              {isWeekendIso(today?.date) ? "Weekend · No classes today" : "Free day · No classes today"}
+            </p>
+            <p className="text-[21px] min-[380px]:text-[23px] sm:text-[32px] lg:text-[40px] font-semibold tracking-[-0.02em] leading-[1.12] text-[color:var(--ink)] mt-2 sm:mt-3 break-words">
+              {ahead ? hero.name : "No classes today"}
+            </p>
+            {ahead ? (
+              <div className="mt-2.5 sm:mt-3 flex flex-wrap gap-1.5 sm:gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--inset)] px-3 py-1.5 text-[13px] font-medium text-[color:var(--ink)]">
+                  <CalendarDays className="w-4 h-4 text-[color:var(--muted)]" aria-hidden="true" />
+                  Up next {aheadLabel} · {ahead.c.start} to {ahead.c.end}
+                </span>
+                {ahead.c.room && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--inset)] px-3 py-1.5 text-[13px] font-medium text-[color:var(--ink)]">
+                    <MapPin className="w-4 h-4 text-[color:var(--muted)]" aria-hidden="true" />
+                    {ahead.c.room}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <p className="text-[14px] text-[color:var(--body)] mt-2.5">
+                {isWeekendIso(today?.date)
+                  ? "Enjoy your weekend — nothing scheduled on your timetable."
+                  : "Your schedule is clear today. Enjoy the break."}
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            <p className={cx("inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12px] font-medium", next ? "bg-[color:var(--brand-bg)] text-[color:var(--brand-fg)]" : "bg-[color:var(--inset)] text-[color:var(--ink)]")}>
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full" style={{ background: accent }} />
+              {next ? when : ahead ? `Next class, ${aheadLabel}` : "You're all done"}
+            </p>
 
-        <p className="text-[21px] min-[380px]:text-[23px] sm:text-[32px] lg:text-[40px] font-semibold tracking-[-0.02em] leading-[1.12] text-[color:var(--ink)] mt-2 sm:mt-3 break-words">
-          {hero ? hero.name : "No more classes today"}
-        </p>
+            <p className="text-[21px] min-[380px]:text-[23px] sm:text-[32px] lg:text-[40px] font-semibold tracking-[-0.02em] leading-[1.12] text-[color:var(--ink)] mt-2 sm:mt-3 break-words">
+              {hero ? hero.name : "No more classes today"}
+            </p>
 
-        {hero ? (
-          <div className="mt-2.5 sm:mt-3 flex flex-wrap gap-1.5 sm:gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--inset)] px-3 py-1.5 text-[13px] font-medium text-[color:var(--ink)] tabular-nums"><Clock className="w-4 h-4 text-[color:var(--muted)]" aria-hidden="true" />{hero.start} to {hero.end}</span>
-            {hero.room && <span className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--inset)] px-3 py-1.5 text-[13px] font-medium text-[color:var(--ink)]"><MapPin className="w-4 h-4 text-[color:var(--muted)]" aria-hidden="true" />{hero.room}</span>}
-            {!next && ahead && <span className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--inset)] px-3 py-1.5 text-[13px] font-medium text-[color:var(--ink)]"><CalendarDays className="w-4 h-4 text-[color:var(--muted)]" aria-hidden="true" />{fmtShort(ahead.date)}</span>}
-          </div>
-        ) : <p className="text-[14px] text-[color:var(--muted)] mt-3">Nothing scheduled in the next two weeks.</p>}
+            {hero ? (
+              <div className="mt-2.5 sm:mt-3 flex flex-wrap gap-1.5 sm:gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--inset)] px-3 py-1.5 text-[13px] font-medium text-[color:var(--ink)] tabular-nums"><Clock className="w-4 h-4 text-[color:var(--muted)]" aria-hidden="true" />{hero.start} to {hero.end}</span>
+                {hero.room && <span className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--inset)] px-3 py-1.5 text-[13px] font-medium text-[color:var(--ink)]"><MapPin className="w-4 h-4 text-[color:var(--muted)]" aria-hidden="true" />{hero.room}</span>}
+                {!next && ahead && <span className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--inset)] px-3 py-1.5 text-[13px] font-medium text-[color:var(--ink)]"><CalendarDays className="w-4 h-4 text-[color:var(--muted)]" aria-hidden="true" />{fmtShort(ahead.date)}</span>}
+              </div>
+            ) : <p className="text-[14px] text-[color:var(--muted)] mt-3">Nothing scheduled in the next two weeks.</p>}
+          </>
+        )}
 
         {counted.length > 0 && (
           <div className="mt-3 sm:mt-4 max-w-md" role="img" aria-label={`${done} of ${counted.length} classes marked today`}>

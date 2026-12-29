@@ -442,7 +442,7 @@ const Attendance = () => {
           <div className="mt-3 pt-3 border-t border-[color:var(--line-soft)] space-y-3">
             {erpSubjects.length > 0 && (
               <Alert type="warning">
-                Note: {erpSubjects.length} subject{erpSubjects.length === 1 ? " uses" : "s use"} college ERP matching adjustments. If you also backfill old dates manually, re-run &quot;Match college ERP&quot; afterwards to stay aligned.
+                Note: {erpSubjects.length} subject{erpSubjects.length === 1 ? " uses" : "s use"} college ERP matching adjustments. If you also backfill old dates manually, re-run &quot;Correct attendance&quot; afterwards to stay aligned.
               </Alert>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -577,7 +577,7 @@ const Attendance = () => {
                               <Calculator className="h-4 w-4" />Plan
                             </Button>
                             <Button size="sm" variant="ghost" onClick={() => openErp(r)}>
-                              <RefreshCw className="h-4 w-4" />Match college ERP
+                              <RefreshCw className="h-4 w-4" />Correct attendance
                             </Button>
                           </div>
                         )}
@@ -604,7 +604,7 @@ const Attendance = () => {
         />
       </div>
 
-      <Modal open={Boolean(erp)} onClose={() => !erpBusy && setErp(null)} title={`Match college ERP: ${erp?.name || ""}`}>
+      <Modal open={Boolean(erp)} onClose={() => !erpBusy && setErp(null)} title={`Correct attendance: ${erp?.name || ""}`}>
         <form onSubmit={matchErp} className="@container min-w-0 space-y-4">
           <p className="text-[13.5px] text-[color:var(--muted)]">Enter the numbers your college portal shows. We add the difference as extra classes so both match.</p>
           <Alert type="error">{erpError}</Alert>

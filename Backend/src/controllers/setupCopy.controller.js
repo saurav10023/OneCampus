@@ -3,22 +3,96 @@ import asyncHandler from '../utils/asyncHandler.js';
 import ApiError from '../utils/ApiError.js';
 import ApiResponse from '../utils/ApiResponse.js';
 import {User} from '../models/user.model.js';
+import Setup from '../models/TimeTable/setup.model.js';
+import Subject from '../models/TimeTable/subject.model.js';
+import RecurringRule from '../models/TimeTable/recurringRule.model.js';
 import Occurrence from '../models/Schedule/occurrence.model.js';
 import OccurrenceStatus from '../models/Attendance/occurrenceStatus.model.js';
 import SharedPublication from '../models/Sharing/sharedPublication.model.js';
 import SetupCopy from '../models/Sharing/setupCopy.model.js';
 import { createSetupFromSnapshot, applyRatingDelta } from '../services/sharing.service.js';
 import { purgeSetupData } from '../services/setup.service.js';
-import { ATTENDANCE_STATUS, MIN_RECORDED_CLASSES_TO_RATE } from '../utils/constants.js';
-import { normalizeScopePart } from '../utils/scopeKey.js';
+import { ATTENDANCE_STATUS, MIN_RECORDED_CLASSES_TO_RATE, SETUP_STATUS } from '../utils/constants.js';
+import { buildScopeKey, normalizeScopePart } from '../utils/scopeKey.js';
+import { clearSetupCache } from '../middlewares/setup.middleware.js';
+import { clearUserCache } from '../middlewares/auth.middleware.js';
 
 const collegeKeyOf = (user) => (user.college ? normalizeScopePart(user.college) : null);
 
 const performCopy = async ({ publication, req, res }) => {
   const userId = req.user._id;
+  const archivePrevious = Boolean(req.body?.archivePrevious);
 
   if (String(publication.publisherId) === String(userId)) {
     throw new ApiError(400, 'You cannot copy your own setup');
+  }
+
+  // Handle stale SetupCopy records if the user previously deleted their copied setup
+  const existingCopy = await SetupCopy.findOne({
+    userId,
+    publicationId: publication._id,
+  });
+  if (existingCopy) {
+    const existingLocalSetup = await Setup.exists({ _id: existingCopy.localSetupId });
+    if (existingLocalSetup) {
+      throw new ApiError(409, 'You already have a copy of this setup');
+    }
+    await SetupCopy.deleteOne({ _id: existingCopy._id });
+  }
+
+  // Resolve conflicting active setup for the same scopeKey seamlessly
+  const snapSetup = publication.snapshot?.setup || {};
+  const incomingScopeKey = buildScopeKey({
+    academicYear: snapSetup.academicYear,
+    semesterLabel: snapSetup.semesterLabel,
+    branch: snapSetup.branch,
+    section: snapSetup.section,
+  });
+
+  let replacedActiveSetup = false;
+  if (incomingScopeKey) {
+    const conflict = await Setup.findOne({
+      ownerId: userId,
+      scopeKey: incomingScopeKey,
+      status: SETUP_STATUS.ACTIVE,
+    });
+    if (conflict) {
+      const [subjectCount, ruleCount] = await Promise.all([
+        Subject.countDocuments({ setupId: conflict._id }),
+        RecurringRule.countDocuments({ setupId: conflict._id }),
+      ]);
+
+      const isEmptyOnboardingPlaceholder = subjectCount === 0 && ruleCount === 0;
+      if (isEmptyOnboardingPlaceholder) {
+        await purgeSetupData(conflict._id);
+        await clearSetupCache(conflict._id);
+        if (String(req.user.activeSetupId) === String(conflict._id)) {
+          await User.updateOne({ _id: userId }, { $unset: { activeSetupId: 1 } });
+          replacedActiveSetup = true;
+        }
+      } else if (archivePrevious) {
+        await Setup.updateOne(
+          { _id: conflict._id },
+          {
+            $set: {
+              status: SETUP_STATUS.ARCHIVED,
+              archivedAt: new Date(),
+              archivedReason: 'replaced_by_shared_copy',
+            },
+          }
+        );
+        await clearSetupCache(conflict._id);
+        if (String(req.user.activeSetupId) === String(conflict._id)) {
+          await User.updateOne({ _id: userId }, { $unset: { activeSetupId: 1 } });
+          replacedActiveSetup = true;
+        }
+      } else {
+        throw new ApiError(
+          409,
+          'You already have an active setup for this academic year, semester, branch and section. Archive it first.'
+        );
+      }
+    }
   }
 
   const localSetupId = new mongoose.Types.ObjectId();
@@ -44,10 +118,17 @@ const performCopy = async ({ publication, req, res }) => {
       publicationId: publication._id,
     });
 
-    await User.updateOne(
-      { _id: userId, activeSetupId: null },
-      { $set: { activeSetupId: setup._id } }
-    );
+    if (
+      !req.user.activeSetupId ||
+      replacedActiveSetup ||
+      (req.body?.activate !== false && req.user.campusMode === 'general')
+    ) {
+      await User.updateOne(
+        { _id: userId },
+        { $set: { activeSetupId: setup._id } }
+      );
+      clearUserCache(userId);
+    }
 
     await SharedPublication.updateOne(
       { _id: publication._id },
@@ -64,6 +145,7 @@ const performCopy = async ({ publication, req, res }) => {
       { _id: userId, activeSetupId: localSetupId },
       { $unset: { activeSetupId: 1 } }
     );
+    clearUserCache(userId);
     if (error?.code === 11000) {
       throw new ApiError(409, 'You already have an active setup for this academic year, semester, branch and section. Archive it first.');
     }

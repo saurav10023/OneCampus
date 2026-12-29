@@ -88,6 +88,24 @@ const Onboarding = () => {
 
       {step === 0 && (
         <>
+          {user?.campusMode === "general" && (
+            <div className="mb-3 rounded-2xl border border-indigo-500/25 bg-indigo-500/10 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <div>
+                <p className="text-[13.5px] font-semibold text-[color:var(--ink)]">
+                  Already have a classmate&apos;s share code or link?
+                </p>
+                <p className="text-[12.5px] text-[color:var(--muted)]">
+                  Skip manual setup and copy their timetable in one click.
+                </p>
+              </div>
+              <Link
+                to="/shared"
+                className="shrink-0 inline-flex items-center justify-center min-h-10 px-3.5 rounded-xl bg-[color:var(--accent)] text-white text-[13px] font-semibold"
+              >
+                Join by code / search
+              </Link>
+            </div>
+          )}
           <Alert type="error" className="mb-3">{error}</Alert>
           {user?.campusMode === "general" ? (
             <GeneralSetupForm

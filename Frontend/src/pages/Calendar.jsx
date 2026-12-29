@@ -12,6 +12,7 @@ import { isNetworkOfflineError } from "../lib/offlineQueue";
 import { adviceOf, round1 } from "../lib/attendance";
 import { isVisibleClass, todayInZone } from "../lib/dates";
 import { AttendanceClassRow, projectAttendance } from "../components/AttendanceClassRow";
+import HolidayBanner, { FreeDayBanner, collectDayHolidays, isHolidayClass, isHolidayEvent, isWeekendIso } from "../components/HolidayBanner";
 import { Alert, Badge, Button, Card, Field, Modal, PageHeader, cx } from "../components/Ui";
 import { SkeletonCards } from "../components/Ux";
 import SetupEndedPrompt from "../components/SetupEndedPrompt";
@@ -123,6 +124,10 @@ export default function Calendar() {
     m: Number(initialDate.slice(5, 7)) - 1,
   }));
   const [selected, setSelected] = useState(initialDate);
+  const [showHolidayClasses, setShowHolidayClasses] = useState(false);
+  useEffect(() => {
+    setShowHolidayClasses(false);
+  }, [selected]);
   const [view, setView] = useState(() => {
     const v = searchParams.get("view");
     return VIEWS.some((x) => x.key === v) ? v : "month";
@@ -403,33 +408,42 @@ export default function Calendar() {
   const dayClasses = classesForDay(selected);
   const dayEvents = eventsForDay(selected);
 
-  const renderDayDetail = () => (
-    <div className="space-y-4">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="text-[12px] font-semibold text-[color:var(--accent-soft)]">
-            {selected === today ? "Today" : at(F_WEEKDAY, selected)}
-          </p>
-          <h3 className="text-[19px] font-bold text-[color:var(--ink)]">{at(F_LONG, selected)}</h3>
-        </div>
-        <Button size="sm" variant="glass" onClick={() => openNewEvent(selected)}>
-          <Plus className="w-3.5 h-3.5" /> Event
-        </Button>
-      </div>
+  const renderDayDetail = () => {
+    const dayHolidays = collectDayHolidays(events, selected, dayClasses);
+    const holidayActions = dayEvents.filter((e) => isHolidayEvent(e) && (e.draft || !e.official));
+    const otherDayEvents = dayEvents.filter((e) => !isHolidayEvent(e));
+    const allHolidayCancelled =
+      dayHolidays.length > 0 &&
+      dayClasses.length > 0 &&
+      dayClasses.every((c) => c.status === "cancelled");
 
-      {dayEvents.length > 0 && (
-        <div className="space-y-2">
-          {dayEvents.map((ev) => {
-            const t = evTone(ev);
-            const EvIcon = t.icon;
-            return (
-              <div key={ev.id} className={cx("rounded-2xl border p-3 space-y-2", t.pill)}>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <EvIcon className="w-4 h-4 shrink-0" />
-                    <span className="text-[13.5px] font-bold truncate">{ev.title}</span>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
+    return (
+      <div className="space-y-4">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="text-[12px] font-semibold text-[color:var(--accent-soft)]">
+              {selected === today ? "Today" : at(F_WEEKDAY, selected)}
+            </p>
+            <h3 className="text-[19px] font-bold text-[color:var(--ink)]">{at(F_LONG, selected)}</h3>
+          </div>
+          <Button size="sm" variant="glass" onClick={() => openNewEvent(selected)}>
+            <Plus className="w-3.5 h-3.5" /> Event
+          </Button>
+        </div>
+
+        <HolidayBanner
+          holidays={dayHolidays}
+          cancelledCount={allHolidayCancelled ? dayClasses.length : 0}
+          showClasses={showHolidayClasses}
+          onToggleClasses={
+            allHolidayCancelled ? () => setShowHolidayClasses((v) => !v) : undefined
+          }
+          footer={
+            holidayActions.length > 0 ? (
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                {holidayActions.map((ev) => (
+                  <div key={ev.id} className="inline-flex items-center gap-1 rounded-xl bg-[color:var(--surface)]/75 border border-amber-500/25 px-2 py-1 text-[11.5px]">
+                    {holidayActions.length > 1 && <span className="font-semibold text-[color:var(--ink)] max-w-[120px] truncate">{ev.title}</span>}
                     {ev.draft && (
                       <button type="button" onClick={() => confirmDraft(ev.id)} className="h-6 px-2 rounded-lg bg-[color:var(--accent)] text-white text-[11px] font-semibold">
                         Confirm
@@ -442,56 +456,98 @@ export default function Calendar() {
                           onClick={() =>
                             setEventModal({ mode: "edit", id: ev.id, title: ev.title, type: ev.type, startDate: ev.start, endDate: ev.end, affectsClasses: ev.affectsClasses })
                           }
-                          aria-label="Edit event"
-                          className="w-7 h-7 rounded-lg hover:bg-black/10 flex items-center justify-center"
+                          aria-label={`Edit ${ev.title}`}
+                          className="w-6 h-6 rounded-lg hover:bg-black/10 flex items-center justify-center text-[color:var(--ink)]"
                         >
-                          <Pencil className="w-3.5 h-3.5" />
+                          <Pencil className="w-3 h-3" />
                         </button>
-                        <button type="button" onClick={() => deleteEvent(ev.id)} aria-label="Delete event" className="w-7 h-7 rounded-lg hover:bg-black/10 flex items-center justify-center">
-                          <Trash2 className="w-3.5 h-3.5" />
+                        <button type="button" onClick={() => deleteEvent(ev.id)} aria-label={`Delete ${ev.title}`} className="w-6 h-6 rounded-lg hover:bg-black/10 flex items-center justify-center text-[color:var(--bad-fg)]">
+                          <Trash2 className="w-3 h-3" />
                         </button>
                       </>
                     )}
                   </div>
-                </div>
-                <p className="text-[11.5px] opacity-85">
-                  {t.label} · {ev.start === ev.end ? at(F_DM, ev.start) : `${at(F_DM, ev.start)} – ${at(F_DM, ev.end)}`}
-                  {ev.draft ? " · Unconfirmed draft" : ""}
-                </p>
+                ))}
               </div>
-            );
-          })}
-        </div>
-      )}
+            ) : null
+          }
+        />
 
-      <div className="space-y-2.5">
-        <p className="text-[13px] font-semibold text-[color:var(--muted)]">Classes ({dayClasses.length})</p>
-        {dayClasses.length === 0 ? (
-          <div className="rounded-2xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] p-5 text-center">
-            <p className="text-[13.5px] font-semibold text-[color:var(--ink)]">No classes on this day</p>
-            <p className="text-[12px] text-[color:var(--muted)] mt-0.5">Pick another date to see its classes.</p>
-          </div>
-        ) : (
-          dayClasses.map((c) => {
-            const subj = bySubject[String(c.subjectId ?? "")];
-            const adv = subj ? adviceOf(subj, target, c.attendanceUnits || 1) : null;
-            const hasErp = erpSet.has(String(c.subjectId ?? ""));
-            return (
-              <div key={c.id} className="space-y-1">
-                {hasErp && selected < today && (
-                  <p className="text-[11.5px] text-[color:var(--warn-fg)] px-1 flex items-center gap-1">
-                    <AlertCircle className="w-3 h-3 shrink-0" />
-                    ERP-matched subject — manual backfill may shift your extra-class offset.
+        {otherDayEvents.length > 0 && (
+          <div className="space-y-2">
+            {otherDayEvents.map((ev) => {
+              const t = evTone(ev);
+              const EvIcon = t.icon;
+              return (
+                <div key={ev.id} className={cx("rounded-2xl border p-3 space-y-2", t.pill)}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <EvIcon className="w-4 h-4 shrink-0" />
+                      <span className="text-[13.5px] font-bold truncate">{ev.title}</span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {ev.draft && (
+                        <button type="button" onClick={() => confirmDraft(ev.id)} className="h-6 px-2 rounded-lg bg-[color:var(--accent)] text-white text-[11px] font-semibold">
+                          Confirm
+                        </button>
+                      )}
+                      {!ev.official && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEventModal({ mode: "edit", id: ev.id, title: ev.title, type: ev.type, startDate: ev.start, endDate: ev.end, affectsClasses: ev.affectsClasses })
+                            }
+                            aria-label="Edit event"
+                            className="w-7 h-7 rounded-lg hover:bg-black/10 flex items-center justify-center"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button type="button" onClick={() => deleteEvent(ev.id)} aria-label="Delete event" className="w-7 h-7 rounded-lg hover:bg-black/10 flex items-center justify-center">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-[11.5px] opacity-85">
+                    {t.label} · {ev.start === ev.end ? at(F_DM, ev.start) : `${at(F_DM, ev.start)} – ${at(F_DM, ev.end)}`}
+                    {ev.draft ? " · Unconfirmed draft" : ""}
                   </p>
-                )}
-                <AttendanceClassRow c={c} advice={adv} busy={busyId === c.id} onMark={handleMark} />
-              </div>
-            );
-          })
+                </div>
+              );
+            })}
+          </div>
         )}
+
+        <div className="space-y-2.5">
+          <p className="text-[13px] font-semibold text-[color:var(--muted)]">Classes ({dayClasses.length})</p>
+          {dayClasses.length === 0 ? (
+            dayHolidays.length === 0 && (
+              <FreeDayBanner isToday={selected === today} isWeekend={isWeekendIso(selected)} />
+            )
+          ) : (!allHolidayCancelled || showHolidayClasses) && (
+            dayClasses.map((c) => {
+              const subj = bySubject[String(c.subjectId ?? "")];
+              const adv = subj ? adviceOf(subj, target, c.attendanceUnits || 1) : null;
+              const hasErp = erpSet.has(String(c.subjectId ?? ""));
+              return (
+                <div key={c.id} className="space-y-1">
+                  {hasErp && selected < today && (
+                    <p className="text-[11.5px] text-[color:var(--warn-fg)] px-1 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      ERP-matched subject — manual backfill may shift your extra-class offset.
+                    </p>
+                  )}
+                  <AttendanceClassRow c={c} advice={adv} busy={busyId === c.id} onMark={handleMark} />
+                </div>
+              );
+            })
+          )}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const overrideSubject = overrideTarget?.c ? bySubject[String(overrideTarget.c.subjectId ?? "")] : null;
   const overrideAdvice = overrideSubject
@@ -621,7 +677,11 @@ export default function Calendar() {
                     const isT = iso === today;
                     const dayEv = eventsForDay(iso);
                     const dayCl = classesForDay(iso);
-                    const hasUnmarked = dayCl.some((c) => c.status === "pending" && iso <= today && !c.lock?.locked);
+                    const hasHoliday =
+                      dayEv.some((e) => isHolidayEvent(e)) ||
+                      (dayCl.length > 0 && dayCl.every((c) => isHolidayClass(c)));
+                    const activeDayCl = hasHoliday ? [] : dayCl.filter((c) => c.status !== "cancelled");
+                    const hasUnmarked = activeDayCl.some((c) => c.status === "pending" && iso <= today && !c.lock?.locked);
 
                     return (
                       <button
@@ -632,29 +692,50 @@ export default function Calendar() {
                         className={cx(
                           "rounded-xl border p-1.5 sm:p-2 flex flex-col items-start justify-between text-left transition-all relative overflow-hidden",
                           isSel
-                            ? "bg-[color:var(--brand-bg)] border-[color:var(--accent-soft)] ring-1 ring-[color:var(--accent-soft)]"
-                            : isT
-                              ? "bg-[color:var(--surface)] border-[color:var(--brand-ring)]"
-                              : "bg-[color:var(--inset)]/70 border-[color:var(--line-soft)] hover:border-[color:var(--line-strong)]",
+                            ? hasHoliday
+                              ? "bg-amber-500/18 border-amber-500 ring-1 ring-amber-500/70"
+                              : "bg-[color:var(--brand-bg)] border-[color:var(--accent-soft)] ring-1 ring-[color:var(--accent-soft)]"
+                            : hasHoliday
+                              ? "bg-amber-500/12 border-amber-500/35 hover:border-amber-500/60"
+                              : isT
+                                ? "bg-[color:var(--surface)] border-[color:var(--brand-ring)]"
+                                : "bg-[color:var(--inset)]/70 border-[color:var(--line-soft)] hover:border-[color:var(--line-strong)]",
                           !inMonth && "opacity-45"
                         )}
                       >
                         <div className="w-full flex items-center justify-between gap-1">
-                          <span className={cx("text-[12.5px] sm:text-[13.5px] font-bold tabular-nums", isT ? "text-[color:var(--accent-soft)]" : "text-[color:var(--ink)]")}>
+                          <span className={cx("text-[12.5px] sm:text-[13.5px] font-bold tabular-nums", hasHoliday ? "text-amber-700 dark:text-amber-300" : isT ? "text-[color:var(--accent-soft)]" : "text-[color:var(--ink)]")}>
                             {Number(iso.slice(8, 10))}
                           </span>
-                          {hasUnmarked && <span className="w-2 h-2 rounded-full bg-[color:var(--warn-solid)]" title="Unmarked classes" />}
+                          {hasHoliday ? (
+                            <Sun className="w-3.5 h-3.5 text-amber-500 dark:text-amber-300 shrink-0" aria-label="Holiday" />
+                          ) : hasUnmarked ? (
+                            <span className="w-2 h-2 rounded-full bg-[color:var(--warn-solid)]" title="Unmarked classes" />
+                          ) : null}
                         </div>
 
                         <div className="w-full space-y-0.5 mt-1">
                           {dayEv.slice(0, 2).map((e) => (
-                            <div key={e.id} className={cx("truncate rounded px-1 py-0.5 text-[10.5px] font-semibold border hidden sm:block", evTone(e).pill)}>
+                            <div
+                              key={e.id}
+                              className={cx(
+                                "truncate rounded px-1 py-0.5 text-[10.5px] font-semibold border hidden sm:block",
+                                isHolidayEvent(e)
+                                  ? "bg-amber-500/15 border-amber-500/35 text-amber-800 dark:text-amber-200"
+                                  : evTone(e).pill
+                              )}
+                            >
                               {e.title}
                             </div>
                           ))}
+                          {hasHoliday && (
+                            <span className="block sm:hidden truncate rounded px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-amber-500/20 text-amber-800 dark:text-amber-200 text-center">
+                              Off
+                            </span>
+                          )}
                           <div className="flex flex-wrap items-center gap-0.5">
-                            {dayEv.length > 0 && <span className={cx("w-1.5 h-1.5 rounded-full sm:hidden", evTone(dayEv[0]).dot)} />}
-                            {dayCl.slice(0, 4).map((c) => (
+                            {!hasHoliday && dayEv.length > 0 && <span className={cx("w-1.5 h-1.5 rounded-full sm:hidden", evTone(dayEv[0]).dot)} />}
+                            {activeDayCl.slice(0, 4).map((c) => (
                               <span
                                 key={c.id}
                                 className="w-1.5 h-1.5 rounded-full"
@@ -668,8 +749,8 @@ export default function Calendar() {
                                 }}
                               />
                             ))}
-                            {dayCl.length > 0 && (
-                              <span className="text-[10.5px] font-semibold text-[color:var(--muted)] ml-auto hidden sm:inline tabular-nums">{dayCl.length}c</span>
+                            {activeDayCl.length > 0 && (
+                              <span className="text-[10.5px] font-semibold text-[color:var(--muted)] ml-auto hidden sm:inline tabular-nums">{activeDayCl.length}c</span>
                             )}
                           </div>
                         </div>
@@ -685,24 +766,36 @@ export default function Calendar() {
                 <div className="min-w-[640px]">
                   <div className="grid grid-cols-[54px_repeat(7,minmax(0,1fr))] gap-1 mb-2">
                     <div />
-                    {weekDates.map((iso) => (
-                      <button
-                        key={iso}
-                        type="button"
-                        onClick={() => selectDate(iso, true)}
-                        className={cx(
-                          "rounded-xl py-2 text-center border transition-colors",
-                          iso === selected
-                            ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
-                            : iso === today
-                              ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-ring)] text-[color:var(--brand-fg)]"
-                              : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--ink)]"
-                        )}
-                      >
-                        <div className="text-[11px] font-bold">{at(F_WEEKDAY, iso)}</div>
-                        <div className="text-[15px] font-bold tabular-nums">{Number(iso.slice(8, 10))}</div>
-                      </button>
-                    ))}
+                    {weekDates.map((iso) => {
+                      const hasHoliday =
+                        eventsForDay(iso).some((e) => isHolidayEvent(e)) ||
+                        (classesForDay(iso).length > 0 && classesForDay(iso).every((c) => isHolidayClass(c)));
+                      return (
+                        <button
+                          key={iso}
+                          type="button"
+                          onClick={() => selectDate(iso, true)}
+                          className={cx(
+                            "rounded-xl py-2 text-center border transition-colors",
+                            iso === selected
+                              ? hasHoliday
+                                ? "bg-amber-500 border-amber-500 text-white"
+                                : "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
+                              : hasHoliday
+                                ? "bg-amber-500/12 border-amber-500/35 text-amber-800 dark:text-amber-200"
+                                : iso === today
+                                  ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-ring)] text-[color:var(--brand-fg)]"
+                                  : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--ink)]"
+                          )}
+                        >
+                          <div className="text-[11px] font-bold flex items-center justify-center gap-1">
+                            {at(F_WEEKDAY, iso)}
+                            {hasHoliday && <Sun className="w-3 h-3" aria-hidden="true" />}
+                          </div>
+                          <div className="text-[15px] font-bold tabular-nums">{Number(iso.slice(8, 10))}</div>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <div className="relative grid grid-cols-[54px_repeat(7,minmax(0,1fr))] gap-1">
@@ -716,12 +809,38 @@ export default function Calendar() {
 
                     {weekDates.map((iso) => {
                       const pxPerHr = Math.round(46 * zoom);
+                      const wEv = eventsForDay(iso).filter((e) => isHolidayEvent(e));
+                      const wCl = classesForDay(iso);
+                      const hasHoliday = wEv.length > 0 || (wCl.length > 0 && wCl.every((c) => isHolidayClass(c)));
+                      const allOff = hasHoliday && wCl.every((c) => c.status === "cancelled");
                       return (
-                        <div key={iso} className="relative rounded-xl bg-[color:var(--inset)]/60 border border-[color:var(--line-soft)]" style={{ height: `${HOURS.length * pxPerHr}px` }}>
+                        <div
+                          key={iso}
+                          className={cx(
+                            "relative rounded-xl border",
+                            hasHoliday
+                              ? "bg-amber-500/[0.08] border-amber-500/30"
+                              : "bg-[color:var(--inset)]/60 border-[color:var(--line-soft)]"
+                          )}
+                          style={{ height: `${HOURS.length * pxPerHr}px` }}
+                        >
                           {HOURS.map((h, idx) => (
                             <div key={h} className="absolute inset-x-0 border-t border-[color:var(--line-soft)]" style={{ top: `${idx * pxPerHr}px` }} />
                           ))}
-                          {classesForDay(iso).map((c) => {
+                          {allOff ? (
+                            <button
+                              type="button"
+                              onClick={() => selectDate(iso, true)}
+                              className="absolute inset-x-1 top-2 rounded-xl bg-amber-500/15 border border-amber-500/35 px-2 py-2 text-left"
+                            >
+                              <p className="text-[11px] font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1">
+                                <Sun className="w-3 h-3 shrink-0" /> Holiday
+                              </p>
+                              <p className="text-[10.5px] text-amber-700/90 dark:text-amber-300/90 truncate mt-0.5">
+                                {wEv[0]?.title || "Day off"}
+                              </p>
+                            </button>
+                          ) : wCl.map((c) => {
                             const sm = mins(c.start);
                             const em = c.end ? mins(c.end) : sm + 60;
                             const top = Math.max(0, ((sm - 480) / 60) * pxPerHr);
