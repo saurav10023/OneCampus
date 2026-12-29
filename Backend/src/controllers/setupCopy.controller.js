@@ -14,21 +14,11 @@ import { normalizeScopePart } from '../utils/scopeKey.js';
 
 const collegeKeyOf = (user) => (user.college ? normalizeScopePart(user.college) : null);
 
-const copyPublication = asyncHandler(async (req, res) => {
+const performCopy = async ({ publication, req, res }) => {
   const userId = req.user._id;
-
-  const publication = await SharedPublication.findOne({
-    _id: req.params.publicationId,
-    status: 'published',
-  }).select('+snapshot');
-  if (!publication) throw new ApiError(404, 'Publication not found');
 
   if (String(publication.publisherId) === String(userId)) {
     throw new ApiError(400, 'You cannot copy your own setup');
-  }
-  const myCollege = collegeKeyOf(req.user);
-  if (myCollege && myCollege !== publication.collegeId) {
-    throw new ApiError(403, 'This setup belongs to a different college');
   }
 
   const localSetupId = new mongoose.Types.ObjectId();
@@ -79,6 +69,39 @@ const copyPublication = asyncHandler(async (req, res) => {
     }
     throw error;
   }
+};
+
+const copyPublication = asyncHandler(async (req, res) => {
+  const publication = await SharedPublication.findOne({
+    _id: req.params.publicationId,
+    status: 'published',
+  }).select('+snapshot');
+  if (!publication) throw new ApiError(404, 'Publication not found');
+
+  const myCollege = collegeKeyOf(req.user);
+  const allowCross = req.user.campusMode === 'general' || req.body?.allowCrossCollege === true;
+  if (!allowCross && myCollege && myCollege !== publication.collegeId) {
+    throw new ApiError(403, 'This setup belongs to a different college');
+  }
+
+  return performCopy({ publication, req, res });
+});
+
+const copyPublicationByCode = asyncHandler(async (req, res) => {
+  const raw = String(req.params.code || '').trim();
+  if (!raw) throw new ApiError(400, 'Share code is required');
+
+  const query = mongoose.isValidObjectId(raw)
+    ? { $or: [{ _id: raw }, { shareCode: raw.toUpperCase() }] }
+    : { shareCode: raw.toUpperCase() };
+
+  const publication = await SharedPublication.findOne({
+    ...query,
+    status: 'published',
+  }).select('+snapshot');
+  if (!publication) throw new ApiError(404, 'No shared setup found for that code or link');
+
+  return performCopy({ publication, req, res });
 });
 
 const getMyCopies = asyncHandler(async (req, res) => {
@@ -132,4 +155,4 @@ const rateCopy = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, { rating: req.body.rating }, 'Rating saved'));
 });
 
-export { copyPublication, getMyCopies, rateCopy };
+export { copyPublication, copyPublicationByCode, getMyCopies, rateCopy };

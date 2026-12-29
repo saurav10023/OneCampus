@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   registerUser, loginUser, logoutUser, getCurrentUser, updateCurrentUser,
   changePassword, requestAccountDeletion, adminDeleteUser, manageUserRole,
+  getRegisteredColleges,
 } from '../controllers/user.controller.js';
 import { verifyJWT } from '../middlewares/auth.middleware.js';
 import { authorizeRoles } from '../middlewares/authorizeRoles.middleware.js';
@@ -11,6 +12,7 @@ import { uploadAvatar } from '../middlewares/multer.middleware.js';
 const router = Router();
 
 // Public
+router.route('/colleges').get(getRegisteredColleges);
 router.route('/register').post(registerLimiter, registerUser);
 router.route('/login').post(loginLimiter, loginUser);
 router.route('/logout').post(logoutUser);

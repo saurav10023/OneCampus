@@ -4,6 +4,8 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import {
     BRANCHES,
+    CAMPUS_MODES,
+    DEFAULT_CAMPUS_MODE,
     DEFAULT_COLLEGE,
     SECTIONS,
     SESSION_DAYS,
@@ -65,6 +67,12 @@ const userSchema = new Schema(
             minlength: [8, "Password must be at least 8 characters"],
             select: false
         },
+        // "bit_mesra" keeps strict BIT Mesra college/branch/section rules; "general" allows any college.
+        campusMode: {
+            type: String,
+            enum: CAMPUS_MODES,
+            default: DEFAULT_CAMPUS_MODE
+        },
         // TODO (lifecycle Section 3): replace `college` with a required `collegeId` and read the
         // branch and section lists from CollegeAcademicConfig instead of the placeholder
         // BRANCHES / SECTIONS constants. Until then these three fields stay as they are.
@@ -75,21 +83,46 @@ const userSchema = new Schema(
             default: DEFAULT_COLLEGE,
             set: (v) => resolveCollege(v) ?? (typeof v === "string" ? v.trim() : v),
             validate: {
-                validator: (v) => resolveCollege(v) !== null,
-                message: "Unknown college. Choose one from the list"
+                validator: function (v) {
+                    if (this.campusMode === "general") {
+                        return typeof v === "string" && v.trim().length >= 2 && v.trim().length <= 120;
+                    }
+                    return resolveCollege(v) !== null;
+                },
+                message: function () {
+                    return this.campusMode === "general"
+                        ? "College name must be 2-120 characters"
+                        : "Unknown college. Choose one from the list";
+                }
             }
         },
         branch: {
             type: String,
             required: [true, "Branch is required"],
             trim: true,
-            enum: { values: BRANCHES, message: "{VALUE} is not a valid branch" }
+            validate: {
+                validator: function (v) {
+                    if (this.campusMode === "general") {
+                        return typeof v === "string" && v.trim().length >= 1 && v.trim().length <= 60;
+                    }
+                    return BRANCHES.includes(v);
+                },
+                message: "{VALUE} is not a valid branch"
+            }
         },
         section: {
             type: String,
             required: [true, "Section is required"],
             trim: true,
-            enum: { values: SECTIONS, message: "{VALUE} is not a valid section" }
+            validate: {
+                validator: function (v) {
+                    if (this.campusMode === "general") {
+                        return typeof v === "string" && v.trim().length >= 1 && v.trim().length <= 30;
+                    }
+                    return SECTIONS.includes(v);
+                },
+                message: "{VALUE} is not a valid section"
+            }
         },
         rollNo: {
             type: String,

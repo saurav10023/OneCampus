@@ -6,18 +6,23 @@ import {
   listPublications,
   getMyPublications,
   getPublicationById,
+  getPublicationFacets,
+  getPublicationByCode,
   refreshPublication,
   unpublishPublication,
 } from '../controllers/sharedPublication.controller.js';
-import { copyPublication } from '../controllers/setupCopy.controller.js';
+import { copyPublication, copyPublicationByCode } from '../controllers/setupCopy.controller.js';
 
 const router = Router();
 
 router.use(verifyJWT);
 
 router.get('/', validateListQuery, listPublications);
-// Must stay above /:publicationId or "mine" would be read as an id
+// Must stay above /:publicationId or "mine", "facets", "code" would be read as an id
+router.get('/facets', getPublicationFacets);
 router.get('/mine', getMyPublications);
+router.get('/code/:code', getPublicationByCode);
+router.post('/code/:code/copy', copyPublicationByCode);
 
 const withId = validateObjectIdParam('publicationId');
 

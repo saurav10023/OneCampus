@@ -57,9 +57,11 @@ const validateListQuery = (req, _res, next) => {
   req.validatedQuery = {
     q: cleanString(req.query.q),
     branch: cleanString(req.query.branch),
+    section: cleanString(req.query.section),
     semesterLabel: cleanString(req.query.semesterLabel),
     academicYear: cleanString(req.query.academicYear),
     collegeId: cleanString(req.query.collegeId),
+    allColleges: req.query.allColleges === 'true' || req.query.allColleges === '1',
     sort,
     page,
     limit,

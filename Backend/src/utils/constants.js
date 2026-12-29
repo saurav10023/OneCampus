@@ -12,6 +12,9 @@
 // Account-level role on User. The per-class permission is SCHEDULE_ROLE below.
 export const USER_ROLES = ["student", "cr", "moderator", "admin"];
 
+export const CAMPUS_MODES = Object.freeze(["bit_mesra", "general"]);
+export const DEFAULT_CAMPUS_MODE = "bit_mesra";
+
 export const DEFAULT_COLLEGE = "BIT Mesra, Ranchi";
 
 // TEMPORARY. Branch and section lists now live in CollegeAcademicConfig (Spec §4.1),

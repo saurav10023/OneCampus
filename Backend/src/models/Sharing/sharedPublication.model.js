@@ -1,4 +1,15 @@
+import crypto from 'crypto';
 import mongoose, { Schema } from 'mongoose';
+
+const SHARE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const generateShareCode = (len = 6) => {
+  const bytes = crypto.randomBytes(len);
+  let out = '';
+  for (let i = 0; i < len; i++) {
+    out += SHARE_CODE_ALPHABET[bytes[i] % SHARE_CODE_ALPHABET.length];
+  }
+  return out;
+};
 
 const sharedPublicationSchema = new Schema(
   {
@@ -16,6 +27,14 @@ const sharedPublicationSchema = new Schema(
 
     // Search fields, copied from the snapshot so listing never has to read it
     collegeId: { type: String, required: true, trim: true },
+    collegeName: { type: String, trim: true },
+    shareCode: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      unique: true,
+      sparse: true,
+    },
     branch: { type: String, trim: true },
     semesterLabel: { type: String, trim: true },
     academicYear: { type: String, trim: true },
@@ -75,6 +94,12 @@ sharedPublicationSchema.index(
     },
   }
 );
+
+sharedPublicationSchema.pre('validate', function () {
+  if (!this.shareCode) {
+    this.shareCode = generateShareCode(6);
+  }
+});
 
 const SharedPublication = mongoose.model('SharedPublication', sharedPublicationSchema);
 

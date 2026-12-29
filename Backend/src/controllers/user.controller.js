@@ -7,6 +7,8 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import {
     ACCOUNT_DELETION_GRACE_DAYS,
+    CAMPUS_MODES,
+    DEFAULT_CAMPUS_MODE,
     USER_ROLES
 } from "../utils/constants.js";
 import { baseCookieOptions, loginCookieOptions } from "../utils/cookies.js";
@@ -57,6 +59,7 @@ const registerUser = asyncHandler(async (req, res) => {
         username,
         mobile,
         password,
+        campusMode,
         college,
         branch,
         section,
@@ -65,8 +68,16 @@ const registerUser = asyncHandler(async (req, res) => {
         avatar
     } = req.body || {};
 
+    if (campusMode !== undefined && (!isString(campusMode) || !CAMPUS_MODES.includes(campusMode))) {
+        throw new ApiError(400, "Invalid campusMode");
+    }
+    const resolvedCampusMode = campusMode || DEFAULT_CAMPUS_MODE;
+
     // typeof checks also block object payloads like { "$gt": "" }
     const requiredText = { fullName, username, mobile, branch, section };
+    if (resolvedCampusMode === "general") {
+        requiredText.college = college;
+    }
     for (const [key, value] of Object.entries(requiredText)) {
         if (!isString(value) || !value.trim()) {
             throw new ApiError(400, `${key} is required`);
@@ -88,6 +99,7 @@ const registerUser = asyncHandler(async (req, res) => {
         username,
         mobile,
         password,
+        campusMode: resolvedCampusMode,
         branch,
         section,
         role: "student",
@@ -329,6 +341,14 @@ const updateCurrentUser = asyncHandler(async (req, res) => {
             hasChanges = true;
         }
 
+        if (updates.college !== undefined && user.campusMode === "general") {
+            if (!isString(updates.college) || !updates.college.trim()) {
+                throw new ApiError(400, "college cannot be empty");
+            }
+            user.college = updates.college;
+            hasChanges = true;
+        }
+
         if (updates.rollNo !== undefined) {
             if (updates.rollNo !== null && !isString(updates.rollNo)) {
                 throw new ApiError(400, "rollNo must be a string");
@@ -526,6 +546,29 @@ const manageUserRole = asyncHandler(async (req, res) => {
         .json(new ApiResponse(200, updatedUser, "User role updated successfully"));
 });
 
+// ---- PUBLIC COLLEGES LIST ----
+// Returns distinct non-BIT college names added by general-mode users so future users can pick them.
+const getRegisteredColleges = asyncHandler(async (_req, res) => {
+    const raw = await User.distinct("college", {
+        campusMode: "general",
+        isDeleted: { $ne: true },
+        college: { $exists: true, $ne: "" },
+    });
+
+    const seen = new Map();
+    for (const entry of raw) {
+        const name = typeof entry === "string" ? entry.trim() : "";
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (!seen.has(key)) seen.set(key, name);
+    }
+
+    const colleges = [...seen.values()].sort((a, b) => a.localeCompare(b));
+    return res
+        .status(200)
+        .json(new ApiResponse(200, { colleges }, "Colleges fetched successfully"));
+});
+
 export {
     registerUser,
     loginUser,
@@ -535,5 +578,6 @@ export {
     changePassword,
     requestAccountDeletion,
     adminDeleteUser,
-    manageUserRole
+    manageUserRole,
+    getRegisteredColleges
 };
