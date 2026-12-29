@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { AlertTriangle, Archive, ChevronDown, Lock, Pencil, SlidersHorizontal, Trash2 } from "lucide-react";
-import { setupsApi, errMsg, pick, toDateInput } from "../../api/endpoints";
+import { AlertTriangle, Archive, Check, ChevronDown, Copy, Lock, Pencil, RefreshCw, Share2, SlidersHorizontal, Trash2 } from "lucide-react";
+import { publicationsApi, setupsApi, errMsg, pick, toDateInput } from "../../api/endpoints";
 import { useAuth } from "../../context/AuthContext";
 import { Alert, Button, Card, Warnings, cx } from "../../components/Ui";
 import SetupForm from "../../components/SetupForm";
+import GeneralSetupForm from "../../components/GeneralSetupForm";
 import DeleteSetupModal from "../../components/DeleteSetupModal";
 import { ConfirmDialog, FadeIn, Skeleton } from "../../components/Ux";
 
@@ -50,7 +51,7 @@ const SectionTitle = ({ icon: Icon, title, text, tone = "indigo" }) => (
 const SettingsTab = ({ setup, onUpdated, readOnly }) => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -65,11 +66,95 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
   const [archiveError, setArchiveError] = useState("");
   const [dangerOpen, setDangerOpen] = useState(false);
 
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareError, setShareError] = useState("");
+  const [pubInfo, setPubInfo] = useState(null);
+  const [copiedShare, setCopiedShare] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    if (setup.publishedAs) {
+      publicationsApi
+        .get(setup.publishedAs)
+        .then((d) => alive && setPubInfo(d?.publication || null))
+        .catch(() => {});
+    } else {
+      setPubInfo(null);
+    }
+    return () => {
+      alive = false;
+    };
+  }, [setup.publishedAs]);
+
+  const publishForSharing = async () => {
+    setShareBusy(true);
+    setShareError("");
+    try {
+      const pub = await publicationsApi.publish(setup._id, { title: setup.name });
+      setPubInfo(pub);
+      onUpdated?.();
+    } catch (e) {
+      setShareError(errMsg(e, "Could not publish setup for sharing"));
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const refreshShared = async () => {
+    if (!pubInfo?._id) return;
+    setShareBusy(true);
+    setShareError("");
+    try {
+      const pub = await publicationsApi.refresh(pubInfo._id);
+      setPubInfo(pub);
+    } catch (e) {
+      setShareError(errMsg(e, "Could not refresh shared setup"));
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const unpublishShared = async () => {
+    if (!pubInfo?._id) return;
+    setShareBusy(true);
+    setShareError("");
+    try {
+      await publicationsApi.unpublish(pubInfo._id);
+      setPubInfo(null);
+      onUpdated?.();
+    } catch (e) {
+      setShareError(errMsg(e, "Could not unpublish setup"));
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const copyShareValue = async (key, value) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedShare(key);
+      setTimeout(() => setCopiedShare(""), 1800);
+    } catch {
+      /* ignore */
+    }
+  };
+
   const detailsRef = useRef(null);
+  const shareRef = useRef(null);
   const dangerRef = useRef(null);
 
   useEffect(() => {
-    if (searchParams.get("section") !== "danger") return undefined;
+    const sec = searchParams.get("section");
+    if (sec === "share") {
+      requestAnimationFrame(() => {
+        shareRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      const next = new URLSearchParams(searchParams);
+      next.delete("section");
+      setSearchParams(next, { replace: true });
+      return undefined;
+    }
+    if (sec !== "danger") return undefined;
     setDangerOpen(true);
     const id = requestAnimationFrame(() => {
       dangerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -225,10 +310,69 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
               </Alert>
             )}
 
-            <SetupForm initial={setup} submitLabel="Save changes" loading={saving} disabled={readOnly} onSubmit={save} />
+            {user?.campusMode === "general" ? (
+              <GeneralSetupForm initial={setup} submitLabel="Save changes" loading={saving} disabled={readOnly} onSubmit={save} />
+            ) : (
+              <SetupForm initial={setup} submitLabel="Save changes" loading={saving} disabled={readOnly} onSubmit={save} />
+            )}
           </div>
         </Card>
       </div>
+
+      {/* ---------- share with classmates ---------- */}
+      {!readOnly && !setup.sourcePublicationId && (
+        <div ref={shareRef} id="share-setup" tabIndex={-1} className="scroll-mt-20 focus:outline-none">
+          <Card className="p-4 sm:p-6">
+          <SectionTitle
+            icon={Share2}
+            title="Share with classmates"
+            text="Publish your subjects and weekly timetable (never your attendance) so classmates can join by code, link, or search."
+          />
+          {shareError && <Alert type="error" className="mb-3">{shareError}</Alert>}
+          {pubInfo ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {pubInfo.shareCode && (
+                  <Button
+                    size="sm"
+                    variant="glass"
+                    onClick={() => copyShareValue("code", pubInfo.shareCode)}
+                  >
+                    {copiedShare === "code" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    Code: {pubInfo.shareCode}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="glass"
+                  onClick={() =>
+                    copyShareValue("link", `${window.location.origin}/shared/${pubInfo.shareCode || pubInfo._id}`)
+                  }
+                >
+                  {copiedShare === "link" ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                  Copy share link
+                </Button>
+                <Button size="sm" variant="glass" disabled={shareBusy} onClick={refreshShared}>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Refresh snapshot
+                </Button>
+                <Button size="sm" variant="danger" disabled={shareBusy} onClick={unpublishShared}>
+                  Unpublish
+                </Button>
+              </div>
+              <p className="text-[12px] text-[color:var(--muted)]">
+                Copied by {pubInfo.usedByCount || 0} student{pubInfo.usedByCount === 1 ? "" : "s"}.
+              </p>
+            </div>
+          ) : (
+            <Button variant="glass" disabled={shareBusy} onClick={publishForSharing}>
+              <Share2 className="w-4 h-4" aria-hidden="true" />
+              {shareBusy ? "Publishing..." : "Publish & get share code"}
+            </Button>
+          )}
+          </Card>
+        </div>
+      )}
 
       {/* ---------- archive (when active) ---------- */}
       {!readOnly && (

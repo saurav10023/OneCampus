@@ -832,7 +832,7 @@ export default function Calendar() {
           </div>
 
           {view !== "day" && (
-            <div className="hidden lg:block lg:col-span-4 sticky top-6">
+            <div className="hidden lg:block lg:col-span-4 min-w-0 sticky top-6">
               <Card className="p-4 sm:p-5">{renderDayDetail()}</Card>
             </div>
           )}

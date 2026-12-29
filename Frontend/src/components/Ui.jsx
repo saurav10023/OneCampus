@@ -10,9 +10,9 @@ const FOCUS =
   "focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)] focus-visible:ring-offset-1";
 
 const inputCls =
-  "w-full h-11 px-3.5 rounded-xl bg-[color:var(--inset)] dark:bg-[rgba(255,255,255,0.06)] border border-[color:var(--line)] " +
+  "w-full h-11 px-3.5 rounded-xl bg-[color:var(--inset)] dark:bg-[#131926] border border-[color:var(--line)] " +
   "text-[16px] sm:text-[14px] min-w-0 text-[color:var(--ink)] placeholder:text-[color:var(--faint)] transition-colors " +
-  "hover:border-[color:var(--line-strong)] focus:outline-none focus:bg-[color:var(--surface)] dark:focus:bg-[rgba(255,255,255,0.09)] focus:border-[color:var(--ring)] focus:ring-2 focus:ring-[color:var(--accent-tint)] disabled:opacity-60 disabled:bg-[color:var(--inset)] " +
+  "hover:border-[color:var(--line-strong)] focus:outline-none focus:bg-[color:var(--surface)] dark:focus:bg-[#182030] focus:border-[color:var(--ring)] focus:ring-2 focus:ring-[color:var(--accent-tint)] disabled:opacity-60 disabled:bg-[color:var(--inset)] " +
   "aria-[invalid=true]:border-[color:var(--bad-line)] aria-[invalid=true]:ring-2 aria-[invalid=true]:ring-rose-400/20";
 
 export const Card = ({ className, children, ...rest }) => (
@@ -195,7 +195,7 @@ export const Modal = ({ open, onClose, title, children, footer, size = "lg" }) =
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cx(
-          "oc-glass relative w-full flex flex-col max-h-[92dvh] sm:max-h-[90vh] rounded-t-[26px] rounded-b-none sm:rounded-[26px] sh-pop focus:outline-none",
+          "relative w-full flex flex-col max-h-[92dvh] sm:max-h-[90vh] rounded-t-[26px] rounded-b-none sm:rounded-[26px] bg-[color:var(--surface)] dark:bg-[#0D111A] border border-[color:var(--line)] dark:border-white/15 sh-pop focus:outline-none",
           size === "xl" ? "sm:max-w-2xl" : size === "2xl" ? "sm:max-w-4xl" : "sm:max-w-lg"
         )}
       >
@@ -213,7 +213,7 @@ export const Modal = ({ open, onClose, title, children, footer, size = "lg" }) =
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 py-4">{children}</div>
         {footer && (
-          <div className="shrink-0 border-t border-[color:var(--line-soft)] bg-[color:var(--surface)]/80 px-5 sm:px-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-b-[26px]">
+          <div className="shrink-0 border-t border-[color:var(--line-soft)] bg-[color:var(--surface)] dark:bg-[#0D111A] px-5 sm:px-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-b-[26px]">
             {footer}
           </div>
         )}

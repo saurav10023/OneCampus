@@ -23,6 +23,8 @@ import { getCached, isSameSnapshot, setCached } from "../../lib/appCache";
 import { isNetworkOfflineError } from "../../lib/offlineQueue";
 import { WEEKDAYS } from "../../lib/dates";
 import BitAddClasses from "../../components/BitAddClasses";
+import GeneralAddClasses from "../../components/GeneralAddClasses";
+import { useAuth } from "../../context/AuthContext";
 import { Alert, Badge, Button, Card, EmptyState, Field, PageSpinner, cx } from "../../components/Ui";
 import { FormLabel, FormModal, focusFirstInvalid, shortOf, useNoteDialog } from "../../components/FormKit";
 
@@ -69,9 +71,9 @@ const IconBtn = ({ label, danger, children, ...rest }) => (
     aria-label={label}
     title={label}
     className={cx(
-      "w-10 h-10 rounded-xl flex items-center justify-center transition-colors",
+      "w-11 h-11 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center transition-colors",
       FOCUS,
-      danger ? "text-rose-600 hover:bg-rose-50" : "text-[color:var(--muted)] hover:bg-[color:var(--inset)] hover:text-[color:var(--ink)]"
+      danger ? "text-rose-500 hover:bg-rose-500/10" : "text-[color:var(--muted)] hover:bg-[color:var(--inset)] hover:text-[color:var(--ink)]"
     )}
     {...rest}
   >
@@ -103,7 +105,7 @@ const Seg = ({ value, onChange, items }) => (
         aria-pressed={value === it.key}
         onClick={() => onChange(it.key)}
         className={cx(
-          "h-8 px-3.5 rounded-lg text-[13px] font-medium transition-colors",
+          "h-9 px-3.5 rounded-lg text-[13px] font-medium transition-colors",
           FOCUS,
           value === it.key ? "text-white bg-[#4F46E5]" : "text-[color:var(--body)] hover:bg-[color:var(--surface)] hover:text-[color:var(--ink)]"
         )}
@@ -120,8 +122,8 @@ const Row = ({ r, subj, lead, readOnly, isNow, onEdit, onToggle, onDelete }) => 
   return (
     <div
       className={cx(
-        "flex items-center gap-3 rounded-xl border px-3 sm:px-4 py-2.5",
-        isNow ? "border-indigo-200 bg-indigo-50/60" : "border-transparent bg-[color:var(--inset)]",
+        "flex min-w-0 flex-wrap items-center gap-x-3 rounded-xl border px-3 py-2 min-[480px]:flex-nowrap",
+        isNow ? "border-indigo-500/40 bg-indigo-500/10" : "border-transparent bg-[color:var(--inset)]",
         off && "opacity-60"
       )}
     >
@@ -133,10 +135,10 @@ const Row = ({ r, subj, lead, readOnly, isNow, onEdit, onToggle, onDelete }) => 
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {lead === "subject" ? (
-            <>
+            <div className="flex min-w-0 items-center gap-2">
               <Dot color={subj.color} />
-              <p className="text-[14.5px] font-semibold text-[color:var(--ink)]">{subj.name}</p>
-            </>
+              <p className="min-w-0 break-words text-[14.5px] font-semibold text-[color:var(--ink)]">{subj.name}</p>
+            </div>
           ) : (
             <p className="text-[14.5px] font-semibold text-[color:var(--ink)]">{WEEKDAYS[r.weekday]}</p>
           )}
@@ -148,7 +150,7 @@ const Row = ({ r, subj, lead, readOnly, isNow, onEdit, onToggle, onDelete }) => 
         <p className="text-[12.5px] text-[color:var(--muted)] mt-0.5 break-words">{[fmtDur(durOf(r)), ...meta].join(" · ")}</p>
       </div>
       {!readOnly && (
-        <div className="flex items-center shrink-0 -mr-1.5">
+        <div className="-mr-1.5 flex w-full shrink-0 items-center justify-end max-[479px]:-mb-1.5 max-[479px]:-mt-1.5 min-[480px]:w-auto">
           {!off && (
             <IconBtn label="Edit class" onClick={() => onEdit(r)}>
               <Pencil className="w-4 h-4" aria-hidden="true" />
@@ -174,7 +176,7 @@ const Group = ({ id, title, dot, today, count, hours, badges, open, onToggle, ch
       onClick={onToggle}
       aria-expanded={open}
       aria-controls={id}
-      className="w-full flex items-center gap-3 px-4 sm:px-5 py-3.5 text-left hover:bg-[#F5F6FA]/70 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-400"
+      className="w-full flex items-center gap-3 px-3 sm:px-4 py-3 text-left hover:bg-[color:var(--inset)] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-400"
     >
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -197,8 +199,8 @@ const Group = ({ id, title, dot, today, count, hours, badges, open, onToggle, ch
     </button>
     <div id={id} className={cx("grid transition-[grid-template-rows] duration-300 motion-reduce:transition-none", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
       <div className={cx("overflow-hidden", !open && "invisible")}>
-        <div className="px-3 sm:px-4 pb-3.5 pt-0.5 space-y-2 border-t border-[color:var(--line-soft)]">
-          <div className="pt-2.5 space-y-2">{children}</div>
+        <div className="px-2.5 sm:px-3 pb-3 pt-0.5 border-t border-[color:var(--line-soft)]">
+          <div className="pt-2.5 grid gap-2 grid-cols-[repeat(auto-fill,minmax(min(100%,23rem),1fr))]">{children}</div>
         </div>
       </div>
     </div>
@@ -209,7 +211,7 @@ const ExtraCard = ({ a, subj, readOnly, onEdit, onRemove }) => {
   const total = a.totalCount ?? (a.attendedCount || 0) + (a.missedCount || 0);
   const pct = total > 0 ? Math.round(((a.attendedCount || 0) / total) * 100) : null;
   return (
-    <div className="rounded-xl bg-[color:var(--inset)] px-4 py-3.5">
+    <div className="min-w-0 rounded-xl bg-[color:var(--inset)] px-3.5 py-3">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -247,6 +249,8 @@ const ExtraCard = ({ a, subj, readOnly, onEdit, onRemove }) => {
 /* ---------------- main ---------------- */
 
 const ClassesTab = ({ setupId, setup, readOnly }) => {
+  const { user } = useAuth();
+  const isGeneral = user?.campusMode === "general";
   const [searchParams, setSearchParams] = useSearchParams();
   const cachedSnap = readOnly ? null : getCached(`setup:${setupId}:classesTab`)?.value || null;
   const [rules, setRules] = useState(() => cachedSnap?.rules || (readOnly ? [] : getCached(`setup:${setupId}:rules`)?.value || []));
@@ -256,6 +260,8 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [bitOpen, setBitOpen] = useState(false);
+  const [customGridOpen, setCustomGridOpen] = useState(false);
+  const openGrid = () => (isGeneral ? setCustomGridOpen(true) : setBitOpen(true));
   const [ask, noteDialog] = useNoteDialog();
   const [view, setView] = useState("day"); // day | subject
   const [showArchived, setShowArchived] = useState(false);
@@ -334,7 +340,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
       setFormError("");
       setOverlapOk(false);
     } else if (action === "grid") {
-      setBitOpen(true);
+      openGrid();
     } else if (action === "match") {
       setMf({ subjectId: "", collegeAttended: "", collegeHeld: "", note: "" });
       setMErrors({});
@@ -745,7 +751,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
   const spot = stats.spot;
 
   return (
-    <div className="space-y-7 sm:space-y-8">
+    <div className="space-y-4">
       <Alert type="error">{error}</Alert>
       {notice && (
         <Alert type="success">
@@ -781,25 +787,40 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
 
       {stats.missing.length > 0 && active.length > 0 && !readOnly && (
         <Alert type="info">
-          No weekly class yet for {stats.missing.slice(0, 3).map((s) => s.name).join(", ")}
-          {stats.missing.length > 3 ? ` and ${stats.missing.length - 3} more` : ""}.
+          <span className="flex flex-wrap items-center gap-2">
+            <span>No weekly class yet. Tap to add:</span>
+            {stats.missing.slice(0, 6).map((m) => (
+              <button
+                key={idOf(m)}
+                type="button"
+                onClick={() => openRule(null, { subjectId: String(idOf(m)) })}
+                className={cx("inline-flex min-h-9 items-center gap-1 rounded-full border border-current px-3 text-[12.5px] font-semibold", FOCUS)}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                {m.name}
+              </button>
+            ))}
+            {stats.missing.length > 6 && <span>+{stats.missing.length - 6} more</span>}
+          </span>
         </Alert>
       )}
 
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
       {/* weekly classes */}
-      <section className="space-y-4" aria-labelledby="weekly-h">
+      <section className="min-w-0 space-y-3" aria-labelledby="weekly-h">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 id="weekly-h" className="text-[16px] sm:text-[17px] font-semibold text-[color:var(--ink)]">Weekly classes</h2>
             <p className="text-[13.5px] text-[color:var(--muted)]">Repeats every week for the whole semester.</p>
           </div>
           {!readOnly && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="glass" onClick={() => setBitOpen(true)} disabled={noSubjects}>
-                <Grid3X3 className="w-4 h-4 text-[color:var(--accent-soft)]" aria-hidden="true" />
-                BIT Format (Best)
+            <div className="grid w-full grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:flex sm:w-auto">
+              <Button size="sm" className="min-h-11 sm:min-h-9" onClick={openGrid} disabled={noSubjects}>
+                <Grid3X3 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                Add using grid
+                <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-bold uppercase">Best</span>
               </Button>
-              <Button size="sm" onClick={() => openRule(null)} disabled={noSubjects}>
+              <Button size="sm" variant="glass" className="min-h-11 sm:min-h-9" onClick={() => openRule(null)} disabled={noSubjects}>
                 <CalendarPlus className="w-4 h-4" aria-hidden="true" />Add class
               </Button>
             </div>
@@ -834,7 +855,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
             {groups.length === 0 ? (
               <EmptyState icon={Archive} title="Nothing to show" text="All your classes are archived. Show archived classes to restore them." />
             ) : (
-              <div className="space-y-2.5 sm:space-y-3">
+              <div className="space-y-2">
                 {groups.map((g) => (
                   <Group
                     key={`${view}-${g.key}`}
@@ -867,7 +888,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
                         onClick={() =>
                           openRule(null, view === "subject" ? { subjectId: String(g.key) } : undefined)
                         }
-                        className={cx("w-full h-10 rounded-xl border border-dashed border-[color:var(--line-strong)] text-[13px] font-medium text-indigo-600 hover:bg-indigo-50/60 hover:border-indigo-300 transition-colors flex items-center justify-center gap-1.5", FOCUS)}
+                        className={cx("col-span-full w-full h-11 sm:h-10 px-3 rounded-xl border border-dashed border-[color:var(--line-strong)] text-[13px] font-medium text-indigo-600 hover:bg-indigo-500/10 hover:border-indigo-400 transition-colors flex items-center justify-center gap-1.5", FOCUS)}
                       >
                         <Plus className="w-4 h-4" aria-hidden="true" />
                         {view === "subject" ? `Add another ${g.title} class` : "Add class"}
@@ -882,18 +903,18 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
       </section>
 
       {/* extra classes */}
-      <section className="space-y-4" aria-labelledby="extra-h">
+      <section className="min-w-0 space-y-3" aria-labelledby="extra-h">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 lg:w-full">
             <h2 id="extra-h" className="text-[16px] sm:text-[17px] font-semibold text-[color:var(--ink)]">Extra classes</h2>
             <p className="text-[13.5px] text-[color:var(--muted)] max-w-xl">Classes that aren't in your timetable, or an earlier balance, added to your attendance totals.</p>
           </div>
           {!readOnly && (
-            <div className="grid grid-cols-2 sm:flex gap-2 w-full sm:w-auto">
-              <Button variant="glass" size="sm" onClick={openMatch} disabled={noSubjects}>
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto lg:grid lg:w-full">
+              <Button variant="glass" size="sm" className="min-h-11 sm:min-h-9" onClick={openMatch} disabled={noSubjects}>
                 <Scale className="w-4 h-4" aria-hidden="true" />Match college
               </Button>
-              <Button size="sm" onClick={() => openExtra(null)} disabled={noSubjects}>
+              <Button size="sm" className="min-h-11 sm:min-h-9" onClick={() => openExtra(null)} disabled={noSubjects}>
                 <Plus className="w-4 h-4" aria-hidden="true" />Add extra
               </Button>
             </div>
@@ -903,13 +924,14 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         {extras.length === 0 ? (
           <EmptyState icon={Layers} title="No extra classes" text="Add them when your college counted classes that aren't in this app, or use Match college to sync with your portal." />
         ) : (
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))]">
             {extras.map((a) => (
               <ExtraCard key={refId(a.subjectId)} a={a} subj={subjOf(a.subjectId)} readOnly={readOnly} onEdit={openExtra} onRemove={removeExtra} />
             ))}
           </div>
         )}
       </section>
+      </div>
 
       {/* weekly modal */}
       <FormModal
@@ -1028,8 +1050,24 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         setupId={setupId}
         subjects={subjects}
         existingRules={rules}
+        onOpenCustomGrid={() => {
+          setBitOpen(false);
+          setCustomGridOpen(true);
+        }}
         onDone={(count) => {
           setNotice(`Added ${count} weekly class${count === 1 ? "" : "es"} from BIT Format Grid.`);
+          load();
+        }}
+      />
+
+      <GeneralAddClasses
+        open={customGridOpen}
+        onClose={() => setCustomGridOpen(false)}
+        setupId={setupId}
+        subjects={subjects}
+        existingRules={rules}
+        onDone={(count) => {
+          setNotice(`Added ${count} weekly class${count === 1 ? "" : "es"} from Custom Grid.`);
           load();
         }}
       />

@@ -3,18 +3,27 @@ import { Link, useSearchParams } from "react-router-dom";
 import { CalendarDays, Camera, ChevronDown, GraduationCap, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { changePassword } from "../api/axios";
-import { profileApi, errMsg } from "../api/endpoints";
+import { collegesApi, profileApi, errMsg } from "../api/endpoints";
 import { isBrowserOffline } from "../lib/offlineQueue";
-import { BRANCHES, SECTIONS, SECTION_HINT } from "../lib/academic";
+import {
+  BRANCHES,
+  GENERAL_PROGRAM_OPTIONS,
+  GENERAL_SECTION_OPTIONS,
+  POPULAR_COLLEGES,
+  SECTIONS,
+  SECTION_HINT,
+} from "../lib/academic";
+import SearchSelect from "../components/SearchSelect";
 import { Alert, Badge, Button, Card, Field, Modal, cx, fmtDate } from "../components/Ui";
 import SyncStatusPill from "../components/SyncStatusPill";
 
-// Fields PATCH /users/me accepts (college is not editable).
+// Fields PATCH /users/me accepts (`college` is editable for general-mode users only).
 const FIELDS = [
   { name: "fullName", label: "Full name", type: "text", placeholder: "Your name", required: true },
   { name: "username", label: "Username", type: "text", placeholder: "yourname", required: true },
   { name: "mobile", label: "Mobile number", type: "tel", placeholder: "9876543210", required: true, hint: "10-digit Indian mobile number" },
   { name: "email", label: "Email", type: "email", placeholder: "you@college.edu" },
+  { name: "college", label: "College", type: "text", placeholder: "Your college" },
   { name: "branch", label: "Branch", type: "text", placeholder: "CSE" },
   { name: "section", label: "Section", type: "text", placeholder: "A" },
   { name: "rollNo", label: "Roll number", type: "text", placeholder: "2023UGCS001" },
@@ -35,10 +44,35 @@ const CARD_PAD = "p-3.5 min-[380px]:p-4 sm:p-5";
 
 const Profile = () => {
   const { user, refreshUser, logout } = useAuth();
+  const isGeneral = user?.campusMode === "general";
   const [searchParams, setSearchParams] = useSearchParams();
   const fileRef = useRef(null);
   const pwRef = useRef(null);
   const dangerRef = useRef(null);
+
+  const [extraColleges, setExtraColleges] = useState([]);
+  useEffect(() => {
+    if (!isGeneral) return undefined;
+    let alive = true;
+    collegesApi
+      .list()
+      .then((list) => alive && setExtraColleges(list))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isGeneral]);
+
+  const collegeOptions = useMemo(() => {
+    const seen = new Map();
+    for (const c of [...extraColleges, ...POPULAR_COLLEGES]) {
+      const name = String(c || "").trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (!seen.has(key)) seen.set(key, name);
+    }
+    return [...seen.values()];
+  }, [extraColleges]);
 
   /* ---------------- profile form ---------------- */
   const base = useMemo(() => fromUser(user), [user]);
@@ -68,11 +102,12 @@ const Profile = () => {
   const changes = useMemo(() => {
     const out = {};
     FIELDS.forEach(({ name }) => {
-      const v = form[name].trim();
+      if (name === "college" && !isGeneral) return;
+      const v = (form[name] ?? "").trim();
       if (v !== base[name]) out[name] = v;
     });
     return out;
-  }, [form, base]);
+  }, [form, base, isGeneral]);
 
   const dirty = Object.keys(changes).length > 0 || Boolean(avatarFile) || removeAvatar;
 
@@ -365,12 +400,54 @@ const Profile = () => {
 
               <div className={cx(grid, "border-t border-[color:var(--line-soft)] pt-4")}>
                 <p className={groupTitle}>Academic</p>
-                <div className="min-w-0 sm:col-span-2">
-                  <Field label="College" value={user?.college || ""} disabled readOnly hint="Your college cannot be changed here." />
-                </div>
-                {field("rollNo", "sm:col-span-2")}
-                {choices("branch", "Branch", BRANCHES)}
-                {choices("section", "Section", SECTIONS, SECTION_HINT)}
+                {isGeneral ? (
+                  <>
+                    <div className="min-w-0 sm:col-span-2">
+                      <SearchSelect
+                        label="College / University"
+                        value={form.college}
+                        onChange={(v) => setForm((f) => ({ ...f, college: v }))}
+                        options={collegeOptions}
+                        placeholder="Search or enter your college / university"
+                        searchPlaceholder="Search college or type your college..."
+                        allowCustom
+                        required
+                      />
+                    </div>
+                    {field("rollNo", "sm:col-span-2")}
+                    <div className="min-w-0">
+                      <SearchSelect
+                        label="Degree / Branch"
+                        value={form.branch}
+                        onChange={(v) => setForm((f) => ({ ...f, branch: v }))}
+                        options={GENERAL_PROGRAM_OPTIONS}
+                        placeholder="Select degree or branch"
+                        searchPlaceholder="Search B.Tech, MBBS, BBA, BCA, B.Com..."
+                        required
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <SearchSelect
+                        label="Section / Batch"
+                        value={form.section}
+                        onChange={(v) => setForm((f) => ({ ...f, section: v }))}
+                        options={GENERAL_SECTION_OPTIONS}
+                        placeholder="Select section or batch"
+                        searchPlaceholder="Search A-Z, Batch 1-6, G1-G6, None..."
+                        required
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="min-w-0 sm:col-span-2">
+                      <Field label="College" value={user?.college || ""} disabled readOnly hint="Your college cannot be changed here." />
+                    </div>
+                    {field("rollNo", "sm:col-span-2")}
+                    {choices("branch", "Branch", BRANCHES)}
+                    {choices("section", "Section", SECTIONS, SECTION_HINT)}
+                  </>
+                )}
               </div>
 
               {/* stays in view while there is something to save or read */}

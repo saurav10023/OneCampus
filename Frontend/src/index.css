@@ -30,7 +30,7 @@
   /* surfaces */
   --page: #F2F5FA;
   --surface: #FFFFFF;
-  --glass: rgba(255, 255, 255, 0.88);
+  --glass: rgba(255, 255, 255, 0.94);
   --inset: #F1F5F9;
   --raised: #F8FAFC;
   --hover: #EEF2F8;
@@ -225,8 +225,8 @@
 }
 
 :root.dark .oc-glass {
-  background: rgba(14, 17, 26, 0.72);
-  border-color: rgba(255, 255, 255, 0.11);
+  background: rgba(14, 17, 26, 0.90);
+  border-color: rgba(255, 255, 255, 0.13);
   border-top-color: rgba(255, 255, 255, 0.22);
 }
 

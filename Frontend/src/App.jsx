@@ -10,6 +10,7 @@ import { startOfflinePrefetchLoop } from "./lib/offlinePrefetch";
 import {
   OnboardingPage,
   SetupDetailPage,
+  SharedSetupsPage,
   CRStudioPage,
   CRSchedulePage,
   OfficialPage,
@@ -67,6 +68,8 @@ const App = () => {
           {/* logged in */}
           <Route element={<ProtectedRoute />}>
             <Route path="/onboarding/setup" element={<OnboardingPage />} />
+            <Route path="/shared" element={<SharedSetupsPage />} />
+            <Route path="/shared/:codeOrId" element={<SharedSetupsPage />} />
             <Route path="/setups" element={<Setups />} />
             <Route path="/setups/:setupId" element={<SetupDetailPage />} />
             <Route path="/profile" element={<Profile />} />

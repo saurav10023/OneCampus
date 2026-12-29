@@ -53,7 +53,7 @@ export const Tabs = ({ items, value, onChange, size = "md", className, label = "
     role="tablist"
     aria-label={label}
     className={cx(
-      "oc-noscroll flex gap-1 rounded-2xl bg-[color:var(--inset)] dark:bg-[rgba(255,255,255,0.05)] border border-[color:var(--line)] overflow-x-auto max-w-full",
+      "oc-noscroll flex gap-1 rounded-2xl bg-[color:var(--inset)] dark:bg-[#111622] border border-[color:var(--line)] overflow-x-auto max-w-full",
       size === "sm" ? "p-1" : "p-1.5",
       className
     )}

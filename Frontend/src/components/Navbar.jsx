@@ -22,6 +22,7 @@ import {
   Monitor,
   Moon,
   Search,
+  Share2,
   Sun,
   User,
   UserPlus,
@@ -39,12 +40,13 @@ const NAV = [
   { to: "/", label: "Home", hint: "Overview and daily brief", icon: Home },
   { to: "/dashboard", label: "Today", hint: "Mark today's classes", icon: LayoutDashboard, auth: true },
   { to: "/attendance", label: "Attendance", hint: "Percentages and skip calculator", icon: BarChart3, auth: true },
+  { to: "/timetable", label: "Timetable", hint: "Weekly schedule & classes", icon: CalendarDays, auth: true },
   { to: "/calendar", label: "Calendar", hint: "Holidays, exams and events", icon: CalendarRange, auth: true },
-  { to: "/timetable", label: "Timetable", hint: "Weekly classes", icon: CalendarDays, auth: true },
-  { to: "/setups", label: "Setups", hint: "Subjects, calendar, official sync", icon: Layers, auth: true, more: true },
-  { to: "/cr-studio", label: "CR Studio", hint: "Publish your class timetable", icon: Megaphone, auth: true, more: true },
-  { to: "/explore", label: "All features", hint: "Every page & tool by category", icon: Compass, more: true },
-  { to: "/support", label: "Support", hint: "Help & FAQs", icon: LifeBuoy, more: true },
+  { to: "/setups", label: "Setups", hint: "Semesters, subjects & settings", icon: Layers, auth: true, more: true },
+  { to: "/shared", label: "Shared Setups", hint: "Join by code or browse timetables", icon: Share2, auth: true, more: true },
+  { to: "/cr-studio", label: "CR Studio", hint: "Publish official BIT Mesra schedules", icon: Megaphone, auth: true, more: true, bitOnly: true },
+  { to: "/explore", label: "All Features", hint: "Every page & tool by category", icon: Compass, more: true },
+  { to: "/support", label: "Help & Support", hint: "Guides & FAQs", icon: LifeBuoy, more: true },
 ];
 
 const MODES = [
@@ -188,9 +190,12 @@ const Navbar = () => {
   const closeRef = useRef(null);
   const menuBtnRef = useRef(null);
   const drawerRef = useRef(null);
+  const scrollRef = useRef(null);
+  const [moreBelow, setMoreBelow] = useState(false);
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
 
-  const links = NAV.filter((l) => !l.auth || user);
+  const isGeneral = user?.campusMode === "general";
+  const links = NAV.filter((l) => (!l.auth || user) && (!l.bitOnly || !isGeneral));
   // Guests only have two links, so show both inline instead of hiding one under "More".
   const barLinks = user ? links.filter((l) => !l.more) : links;
   const moreLinks = user ? links.filter((l) => l.more) : [];
@@ -271,6 +276,23 @@ const Navbar = () => {
       document.body.style.overflow = prev;
       opener?.focus();
     };
+  }, [menuOpen]);
+
+  // Tracks whether the drawer has content below the visible area
+  const checkMore = () => {
+    const el = scrollRef.current;
+    if (el) setMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+  };
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const el = scrollRef.current;
+    el.scrollTop = 0;
+    checkMore();
+    const observer = new ResizeObserver(checkMore); // rotation, resize, account loading in
+    observer.observe(el);
+    observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
   }, [menuOpen]);
 
   const handleLogout = async () => {
@@ -378,7 +400,8 @@ const Navbar = () => {
   );
 
   /* ---------- drawer body (small screens <1024px) ---------- */
-  const drawerLink = (l) => {
+  // `wide` items take a whole row; the others sit two in a row
+  const drawerLink = (l, wide) => {
     const active = isActive(l);
     const Icon = l.icon;
     return (
@@ -391,21 +414,23 @@ const Navbar = () => {
         onClick={() => setMenuOpen(false)}
         aria-current={active ? "page" : undefined}
         className={cx(
-          "flex items-center gap-3 px-2.5 py-2.5 [@media(max-height:500px)]:py-1.5 rounded-2xl transition-colors border",
+          "flex min-w-0 gap-2.5 p-2.5 [@media(max-height:500px)]:py-1.5 rounded-2xl transition-colors border",
+          wide ? "items-center min-[340px]:col-span-2" : "grid grid-cols-[auto_minmax(0,1fr)] content-start items-center gap-x-2 gap-y-1.5",
           active
             ? "bg-[color:var(--brand-bg)] border-[color:var(--brand-line)]"
-            : "border-transparent hover:bg-[color:var(--inset)] active:bg-[color:var(--line-soft)]",
+            : "border-[color:var(--line-soft)] hover:bg-[color:var(--inset)] active:bg-[color:var(--line-soft)]",
           FOCUS
         )}
       >
-        <span className={cx("w-9 h-9 rounded-xl flex items-center justify-center shrink-0", active ? "bg-[color:var(--surface)] text-[color:var(--accent-soft)] sh-card" : "bg-[color:var(--inset)] text-[color:var(--body)]")}>
-          <Icon className="w-[18px] h-[18px]" aria-hidden="true" />
+        <span className={cx(wide ? "w-9 h-9" : "w-7 h-7", "rounded-xl flex items-center justify-center shrink-0", active ? "bg-[color:var(--surface)] text-[color:var(--accent-soft)] sh-card" : "bg-[color:var(--inset)] text-[color:var(--body)]")}>
+          <Icon className={wide ? "w-[18px] h-[18px]" : "w-4 h-4"} aria-hidden="true" />
         </span>
-        <span className="flex-1 min-w-0">
-          <span className={cx("block text-[15px] font-semibold leading-tight", active ? "text-[color:var(--brand-fg)]" : "text-[color:var(--ink)]")}>{l.label}</span>
-          <span className="block text-[12px] leading-tight mt-0.5 text-[color:var(--muted)] truncate [@media(max-height:500px)]:hidden">{l.hint}</span>
+        {/* in a tile, `contents` lets the label sit beside the icon and the hint span the full width */}
+        <span className={wide ? "flex-1 min-w-0" : "contents"}>
+          <span className={cx("block text-[14px] font-semibold leading-tight", !wide && "[overflow-wrap:anywhere]", active ? "text-[color:var(--brand-fg)]" : "text-[color:var(--ink)]")}>{l.label}</span>
+          <span className={cx("block text-[11.5px] leading-snug text-[color:var(--muted)] [@media(max-height:500px)]:hidden", wide ? "mt-0.5" : "col-span-2")}>{l.hint}</span>
         </span>
-        <ChevronRight className={cx("w-4 h-4 shrink-0", active ? "text-[color:var(--brand-dot)]" : "text-[color:var(--faint)]")} aria-hidden="true" />
+        {wide && <ChevronRight className={cx("w-4 h-4 shrink-0", active ? "text-[color:var(--brand-dot)]" : "text-[color:var(--faint)]")} aria-hidden="true" />}
       </Link>
     );
   };
@@ -419,9 +444,14 @@ const Navbar = () => {
     <div className="flex flex-col gap-4">
       <nav className="flex flex-col gap-4" aria-label="Site pages">
         {drawerGroups.map((g) => (
-          <div key={g.title} className="flex flex-col gap-1">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[color:var(--muted)] px-1 mb-0.5">{g.title}</p>
-            {g.items.map(drawerLink)}
+          <div key={g.title} className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-1.5">
+            <p className="min-[340px]:col-span-2 text-[11px] font-bold uppercase tracking-wider text-[color:var(--muted)] px-1">{g.title}</p>
+            {g.items.map((l, i) => {
+              // With an odd count, one item spans the row so there is no empty gap:
+              // the first of "Pages" (Home), the last of "More"
+              const odd = g.items.length % 2 === 1;
+              return drawerLink(l, odd && i === (g.title === "Pages" ? 0 : g.items.length - 1));
+            })}
           </div>
         ))}
       </nav>
@@ -441,7 +471,7 @@ const Navbar = () => {
                 <p className="text-[12px] text-[color:var(--muted)] capitalize">{role}</p>
               </div>
             </div>
-            <div className="p-1.5 border-t border-[color:var(--line)]">
+            <div className="grid grid-cols-2 gap-1 p-1.5 border-t border-[color:var(--line)]">
               <Link to="/profile" onClick={() => setMenuOpen(false)} className={cx(MENU_ITEM, "text-[color:var(--ink)] hover:bg-[color:var(--surface)]")}>
                 <User className="w-4 h-4" aria-hidden="true" />Your account
               </Link>
@@ -571,7 +601,7 @@ const Navbar = () => {
         <div onClick={() => setMenuOpen(false)} className={cx("absolute inset-0 bg-[color:var(--overlay)] backdrop-blur-sm transition-opacity duration-[420ms]", menuOpen ? "opacity-100" : "opacity-0")} />
         <aside
           className={cx(
-            "oc-glass absolute right-2 w-[88%] max-w-sm rounded-[28px] sh-pop flex flex-col overflow-hidden transition-transform duration-[420ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+            "oc-glass absolute right-2 w-[92%] max-w-sm rounded-[28px] sh-pop flex flex-col overflow-hidden transition-transform duration-[420ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
             menuOpen ? "translate-x-0" : "translate-x-[110%]"
           )}
           style={{ top: "calc(8px + env(safe-area-inset-top, 0px))", bottom: "calc(8px + env(safe-area-inset-bottom, 0px))" }}
@@ -588,7 +618,29 @@ const Navbar = () => {
               <X className="w-[18px] h-[18px]" aria-hidden="true" />
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">{renderMenu()}</div>
+          <div className="relative flex-1 min-h-0">
+            <div
+              ref={scrollRef}
+              onScroll={checkMore}
+              className={cx(
+                "h-full overflow-y-auto overscroll-contain px-3 py-3",
+                // fade the bottom edge while there is more to see (works in both themes)
+                moreBelow && "[mask-image:linear-gradient(to_bottom,black_calc(100%-72px),transparent)]"
+              )}
+            >
+              {renderMenu()}
+            </div>
+            {moreBelow && (
+              <button
+                type="button"
+                onClick={() => scrollRef.current?.scrollBy({ top: scrollRef.current.clientHeight * 0.7, behavior: "smooth" })}
+                className={cx("absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5 h-9 px-4 rounded-full border border-[color:var(--line)] bg-[color:var(--surface)] sh-pop text-[12.5px] font-semibold text-[color:var(--ink)] whitespace-nowrap", FOCUS)}
+              >
+                More below
+                <ChevronDown className="w-4 h-4 animate-bounce motion-reduce:animate-none" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </aside>
       </div>
 

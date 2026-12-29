@@ -158,7 +158,7 @@ const QuickSearchModal = ({ open, onClose }) => {
         aria-hidden="true"
       />
 
-      <div className="oc-glass relative w-full max-w-2xl rounded-[24px] sh-pop overflow-hidden flex flex-col max-h-[86dvh] sm:max-h-[78vh]">
+      <div className="relative w-full max-w-2xl rounded-[24px] bg-[color:var(--surface)] dark:bg-[#0D111A] border border-[color:var(--line)] dark:border-white/15 sh-pop overflow-hidden flex flex-col max-h-[86dvh] sm:max-h-[78vh]">
         {/* Search input header */}
         <div className="flex items-center gap-2.5 px-3.5 sm:px-4 h-14 border-b border-[color:var(--line-soft)] shrink-0">
           <Search className="w-[18px] h-[18px] text-[color:var(--accent-soft)] shrink-0" aria-hidden="true" />

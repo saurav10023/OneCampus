@@ -366,10 +366,10 @@ const Official = () => {
               </Card>
 
               <div className="grid lg:grid-cols-12 gap-2.5 sm:gap-4 items-start">
-                <div className="lg:col-span-8">
+                <div className="lg:col-span-8 min-w-0">
                   <Inbox key={searchParams.get("tab") || "all"} updates={updates} setupId={sid} run={run} busy={busy} wantedTab={searchParams.get("tab")} />
                 </div>
-                <div ref={hiddenRef} className="lg:col-span-4 scroll-mt-20">
+                <div ref={hiddenRef} className="lg:col-span-4 min-w-0 scroll-mt-20">
                   <Card className="p-3.5 min-[380px]:p-4 sm:p-5">
                     <button type="button" aria-expanded={hiddenOpen} onClick={() => setHiddenOpen((v) => !v)} className={cx("w-full flex items-center justify-between gap-3 text-left rounded-lg", FOCUS)}>
                       <span className="text-[16px] font-semibold text-[color:var(--ink)]">Hidden by you <span className="text-[color:var(--muted)] font-normal tabular-nums">{optOuts.length}</span></span>

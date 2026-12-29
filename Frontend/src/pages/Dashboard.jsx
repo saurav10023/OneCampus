@@ -462,7 +462,7 @@ export default function Dashboard() {
   const inspectProj = inspectAdvice && inspectLive ? projectAttendance(inspectAdvice, inspectLive) : null;
 
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5">
+    <div className="max-w-6xl mx-auto w-full min-w-0 overflow-x-hidden px-3 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-4 sm:space-y-5">
       <PageHeader
         title="Today"
         subtitle={`${setup.name} · Target ${target}%`}
@@ -479,7 +479,7 @@ export default function Dashboard() {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to={`/setups/${setupId}`}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--surface)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--inset)] transition-colors"
+              className="inline-flex items-center gap-1.5 h-10 px-3 sm:px-4 rounded-xl bg-[color:var(--surface)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--inset)] transition-colors"
             >
               <SlidersHorizontal className="w-4 h-4 text-[color:var(--muted)]" />
               Setup
@@ -505,22 +505,24 @@ export default function Dashboard() {
           {/* Top Summary Grid: Overall Ring + Critical Alerts */}
           {att && (
             <Card className="p-4 sm:p-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                  <Ring
-                    value={att.pct ?? 0}
-                    size={88}
-                    stroke={8}
-                    tone={att.pct == null ? "neutral" : att.pct >= target ? "green" : "amber"}
-                    target={target}
-                  >
-                    <span className="text-[18px] font-bold text-[color:var(--ink)] tabular-nums">
-                      {att.pct == null ? "–" : `${round1(att.pct)}%`}
-                    </span>
-                  </Ring>
-                  <div>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
+                <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                  <div className="shrink-0">
+                    <Ring
+                      value={att.pct ?? 0}
+                      size={88}
+                      stroke={8}
+                      tone={att.pct == null ? "neutral" : att.pct >= target ? "green" : "amber"}
+                      target={target}
+                    >
+                      <span className="text-[18px] font-bold text-[color:var(--ink)] tabular-nums">
+                        {att.pct == null ? "–" : `${round1(att.pct)}%`}
+                      </span>
+                    </Ring>
+                  </div>
+                  <div className="min-w-0">
                     <p className="text-[12px] font-bold uppercase tracking-wider text-[color:var(--muted)]">Overall attendance</p>
-                    <p className="text-[20px] font-bold text-[color:var(--ink)] tabular-nums mt-0.5">
+                    <p className="text-[19px] sm:text-[20px] font-bold text-[color:var(--ink)] tabular-nums mt-0.5">
                       {att.att ?? 0} / {att.held ?? 0} units
                     </p>
                     <p className="text-[12.5px] text-[color:var(--muted)] mt-0.5">
@@ -536,10 +538,10 @@ export default function Dashboard() {
                 {criticalSubjects.length > 0 ? (
                   <Link
                     to="/attendance"
-                    className="rounded-2xl bg-[color:var(--bad-bg)] border border-[color:var(--bad-line)] px-4 py-3 flex items-center gap-3 hover:brightness-95 transition-all"
+                    className="min-w-0 max-w-full sm:max-w-xs rounded-2xl bg-[color:var(--bad-bg)] border border-[color:var(--bad-line)] px-4 py-3 flex items-center gap-3 hover:brightness-95 transition-all"
                   >
                     <AlertTriangle className="w-5 h-5 text-[color:var(--bad-icon)] shrink-0" />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="text-[13.5px] font-bold text-[color:var(--bad-fg)]">
                         {criticalSubjects.length} subject{criticalSubjects.length === 1 ? "" : "s"} below {target}%
                       </p>
@@ -550,7 +552,7 @@ export default function Dashboard() {
                     <ArrowRight className="w-4 h-4 text-[color:var(--bad-fg)] shrink-0" />
                   </Link>
                 ) : (
-                  <div className="rounded-2xl bg-[color:var(--ok-bg)] border border-[color:var(--ok-line)] px-4 py-3 flex items-center gap-2.5 text-[color:var(--ok-ink)]">
+                  <div className="min-w-0 rounded-2xl bg-[color:var(--ok-bg)] border border-[color:var(--ok-line)] px-4 py-3 flex items-center gap-2.5 text-[color:var(--ok-ink)]">
                     <ShieldCheck className="w-5 h-5 text-[color:var(--ok-icon)] shrink-0" />
                     <span className="text-[13.5px] font-semibold">All active subjects on track</span>
                   </div>
@@ -560,12 +562,12 @@ export default function Dashboard() {
           )}
 
           {/* Main 2-column grid on desktop: Today + Backlog/Tomorrow/Browse */}
-          <div className="grid lg:grid-cols-12 gap-5 items-start">
+          <div className="grid lg:grid-cols-12 gap-4 sm:gap-5 items-start">
             {/* Left: Today's classes + bulk catchup */}
-            <div ref={todaySectionRef} className="lg:col-span-7 space-y-4 scroll-mt-24">
-              <Card className="p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
+            <div ref={todaySectionRef} className="lg:col-span-7 min-w-0 space-y-4 scroll-mt-24">
+              <Card className="p-3.5 sm:p-5 space-y-4 overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
                     <h2 className="text-[18px] font-bold text-[color:var(--ink)]">Today&apos;s classes</h2>
                     <p className="text-[12.5px] text-[color:var(--muted)]">{dayLabel(todayIso, true)}</p>
                   </div>
@@ -633,11 +635,11 @@ export default function Dashboard() {
             </div>
 
             {/* Right column: Unmarked backlog, Tomorrow, Browse 14 days, Coming up cancelled */}
-            <div className="lg:col-span-5 space-y-4">
+            <div className="lg:col-span-5 min-w-0 space-y-4">
               {/* Unmarked Backlog (last 7 days) */}
-              <Card className="p-4 sm:p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
+              <Card className="p-3.5 sm:p-5 space-y-3 overflow-hidden">
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
                     <h3 className="text-[16px] font-bold text-[color:var(--ink)]">Unmarked backlog</h3>
                     <p className="text-[12px] text-[color:var(--muted)]">Last 7 days</p>
                   </div>
@@ -720,9 +722,9 @@ export default function Dashboard() {
               </Card>
 
               {/* Browse 14 days */}
-              <Card className="p-4 sm:p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
+              <Card className="p-3.5 sm:p-5 space-y-3 overflow-hidden">
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
                     <h3 className="text-[16px] font-bold text-[color:var(--ink)]">Browse other days</h3>
                     <p className="text-[12px] text-[color:var(--muted)]">{dayLabel(browseIso, true)}</p>
                   </div>
@@ -757,7 +759,7 @@ export default function Dashboard() {
                             {c.start} – {c.end}{c.room ? ` · ${c.room}` : ""}
                           </p>
                         </div>
-                        <Badge tone={c.status === "present" ? "green" : c.status === "absent" ? "red" : "neutral"} className="capitalize">
+                        <Badge tone={c.status === "present" ? "green" : c.status === "absent" ? "red" : "neutral"} className="capitalize shrink-0">
                           {c.status || "pending"}
                         </Badge>
                       </div>
@@ -778,9 +780,9 @@ export default function Dashboard() {
                   </div>
                   <div className="space-y-2">
                     {cancelledUpcoming.map((c) => (
-                      <div key={c.id} className="rounded-xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] px-3 py-2 text-[12.5px]">
-                        <p className="font-semibold text-[color:var(--ink)]">{c.name}</p>
-                        <p className="text-[color:var(--muted)]">
+                      <div key={c.id} className="rounded-xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] px-3 py-2 text-[12.5px] min-w-0">
+                        <p className="font-semibold text-[color:var(--ink)] break-words">{c.name}</p>
+                        <p className="text-[color:var(--muted)] break-words">
                           {dayLabel(c.date)} · {c.start}
                           {c.cancelledBy?.title ? ` · ${c.cancelledBy.title}` : c.reason ? ` · ${c.reason}` : ""}
                         </p>

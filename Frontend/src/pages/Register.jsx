@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -6,7 +6,6 @@ import {
   AtSign,
   Building2,
   Check,
-  ChevronDown,
   Eye,
   EyeOff,
   GraduationCap,
@@ -18,8 +17,17 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useBackendWarmup } from "../api/warmup";
-import { errMsg } from "../api/endpoints";
-import { BRANCHES, BRANCH_LABELS, SECTIONS, SECTION_HINT, formatBranchLabel } from "../lib/academic";
+import { collegesApi, errMsg } from "../api/endpoints";
+import {
+  BRANCHES,
+  BRANCH_LABELS,
+  GENERAL_PROGRAM_OPTIONS,
+  GENERAL_SECTION_OPTIONS,
+  POPULAR_COLLEGES,
+  SECTIONS,
+  SECTION_HINT,
+} from "../lib/academic";
+import SearchSelect from "../components/SearchSelect";
 import { AuthHero, AuthInput, AuthServerStatus, AuthTabs, FadeIn, useShake, useSubmitElapsed } from "../components/AuthKit";
 import { Alert, Button, Card, cx } from "../components/Ui";
 
@@ -44,7 +52,35 @@ export default function Register() {
   const { shaking, shake } = useShake();
 
   const [step, setStep] = useState(0);
-  const [branchOpen, setBranchOpen] = useState(false);
+  const [campusMode, setCampusMode] = useState("bit_mesra");
+  const [extraColleges, setExtraColleges] = useState([]);
+
+  useEffect(() => {
+    let alive = true;
+    collegesApi
+      .list()
+      .then((list) => alive && setExtraColleges(list))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const collegeOptions = useMemo(() => {
+    const seen = new Map();
+    for (const c of [...extraColleges, ...POPULAR_COLLEGES]) {
+      const name = String(c || "").trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (!seen.has(key)) seen.set(key, name);
+    }
+    return [...seen.values()];
+  }, [extraColleges]);
+  const branchOptions = useMemo(
+    () => BRANCHES.map((b) => ({ value: b, label: BRANCH_LABELS[b] ? `${BRANCH_LABELS[b]} (${b})` : b })),
+    []
+  );
+
   const [form, setForm] = useState({
     fullName: "",
     username: "",
@@ -63,6 +99,19 @@ export default function Register() {
   const [error, setError] = useState("");
   const warmup = useBackendWarmup({ autoWarm: !user, trackElapsed: true });
   const submitElapsed = useSubmitElapsed(submitStartedAt);
+
+  const formRef = useRef(null);
+
+  // Mouse/keyboard devices only: focusing on touch would pop up the keyboard
+  useEffect(() => {
+    if (window.matchMedia("(pointer: fine)").matches) {
+      formRef.current?.querySelector("input")?.focus({ preventScroll: true });
+    }
+  }, [step]);
+
+  useEffect(() => {
+    if (error) formRef.current?.querySelector("[data-error]")?.scrollIntoView({ block: "nearest" });
+  }, [error]);
 
   if (user) return <Navigate to="/" replace />;
 
@@ -90,9 +139,13 @@ export default function Register() {
       return;
     }
     if (step === 1) {
-      if (!form.branch || !form.section) {
+      if (campusMode === "general" && !form.college.trim()) {
         shake();
-        return setError("Select your branch and section.");
+        return setError("Enter your college or university name.");
+      }
+      if (!form.branch.trim() || !form.section.trim()) {
+        shake();
+        return setError("Enter or select your branch and section.");
       }
       setStep(2);
     }
@@ -100,6 +153,8 @@ export default function Register() {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (step < 2) return nextStep(); // Enter key moves to the next step
+    if (saving) return;
     setError("");
     if (form.password.length < 8) {
       shake();
@@ -118,9 +173,10 @@ export default function Register() {
         username: form.username.trim().toLowerCase(),
         mobile: normMobile(form.mobile),
         ...(form.email.trim() ? { email: form.email.trim() } : {}),
-        college: form.college,
-        branch: form.branch,
-        section: form.section,
+        campusMode,
+        college: campusMode === "bit_mesra" ? COLLEGES[0] : form.college.trim(),
+        branch: form.branch.trim(),
+        section: form.section.trim(),
         ...(form.rollNo.trim() ? { rollNo: form.rollNo.trim() } : {}),
         password: form.password,
       });
@@ -135,12 +191,31 @@ export default function Register() {
   };
 
   return (
-    <div className="min-h-[calc(100dvh-5rem)] flex items-center py-6 sm:py-10 px-3 sm:px-6">
-      <div className="w-full max-w-lg mx-auto">
+    <div className="min-h-[calc(100dvh-5rem)] flex items-start sm:items-center py-2 sm:py-6 px-2 sm:px-6">
+      <div className="w-full max-w-md lg:max-w-4xl mx-auto lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:gap-10 lg:items-center">
+        <aside className="hidden lg:block">
+          <h2 className="text-2xl font-bold tracking-tight text-[color:var(--ink)]">Join BitAttend</h2>
+          <p className="mt-1.5 text-sm text-[color:var(--muted)]">Three short steps and you're in.</p>
+          <ol className="mt-6 space-y-3">
+            {STEPS.map((label, i) => (
+              <li key={label} aria-current={i === step ? "step" : undefined} className="flex items-center gap-3">
+                <span
+                  className={cx(
+                    "w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold",
+                    i <= step ? "bg-[color:var(--accent)] text-white" : "bg-[color:var(--track)] text-[color:var(--muted)]"
+                  )}
+                >
+                  {i < step ? <Check className="w-4 h-4" /> : i + 1}
+                </span>
+                <span className={i === step ? "text-sm font-semibold text-[color:var(--ink)]" : "text-sm text-[color:var(--muted)]"}>{label}</span>
+              </li>
+            ))}
+          </ol>
+        </aside>
         <FadeIn>
-          <Card className={cx("p-5 sm:p-7", shaking && "animate-pulse")}>
+          <Card className={cx("p-4 sm:p-5", shaking && "animate-pulse")}>
             <AuthTabs current="register" />
-            <AuthHero title="Create your account" subtitle="Quick 3-step sign up for BitAttend." />
+            <AuthHero title="Create your account" subtitle="3 quick steps." />
 
             <AuthServerStatus
               status={warmup.status}
@@ -151,7 +226,7 @@ export default function Register() {
             />
 
             {/* Animated 3-Step Indicator */}
-            <div className="mb-5 space-y-2">
+            <div className="mb-3 space-y-1.5 lg:hidden">
               <div className="flex items-center justify-between text-[12.5px]">
                 <span className="font-bold text-[color:var(--ink)]">{STEPS[step]}</span>
                 <span className="text-[color:var(--muted)] tabular-nums">Step {step + 1} of 3</span>
@@ -161,7 +236,7 @@ export default function Register() {
                   <div
                     key={label}
                     className={cx(
-                      "h-1.5 rounded-full transition-colors duration-300",
+                      "h-1 rounded-full transition-colors duration-300",
                       i <= step ? "bg-[color:var(--accent)]" : "bg-[color:var(--track)]"
                     )}
                   />
@@ -169,16 +244,25 @@ export default function Register() {
               </div>
             </div>
 
-            <form onSubmit={submit} className="space-y-4">
-              {error && <Alert type="error">{error}</Alert>}
+            <form
+              ref={formRef}
+              onSubmit={submit}
+              className="space-y-3 [&_input]:min-h-11 [&_input]:text-base sm:[&_input]:min-h-10 sm:[&_input]:text-[13.5px]"
+            >
+              {error && (
+                <div data-error role="alert">
+                  <Alert type="error">{error}</Alert>
+                </div>
+              )}
 
               {step === 0 && (
-                <div className="space-y-3.5">
+                <div className="grid gap-2.5 sm:grid-cols-2">
                   <AuthInput
                     label="Full name"
                     icon={User}
                     value={form.fullName}
                     onChange={set("fullName")}
+                    autoComplete="name"
                     placeholder="Saurav Kumar"
                     required
                   />
@@ -187,6 +271,8 @@ export default function Register() {
                     icon={AtSign}
                     value={form.username}
                     onChange={set("username")}
+                    autoComplete="username"
+                    autoCapitalize="none"
                     placeholder="saurav_23"
                     hint="Used for login along with your mobile number"
                     required
@@ -198,6 +284,7 @@ export default function Register() {
                     inputMode="numeric"
                     value={form.mobile}
                     onChange={set("mobile")}
+                    autoComplete="tel"
                     placeholder="9876543210"
                     required
                   />
@@ -207,108 +294,136 @@ export default function Register() {
                     type="email"
                     value={form.email}
                     onChange={set("email")}
+                    autoComplete="email"
                     placeholder="you@example.com"
                   />
-                  <Button type="button" onClick={nextStep} className="w-full">
+                  <Button type="submit" className="w-full min-h-11 sm:min-h-10 sm:col-span-2">
                     Continue <ArrowRight className="w-4 h-4" />
                   </Button>
                 </div>
               )}
 
               {step === 1 && (
-                <div className="space-y-4">
-                  <label className="block">
-                    <span className="block text-[13px] font-medium text-[color:var(--body)] mb-1.5">College</span>
-                    <div className="relative flex items-center">
-                      <Building2 className="w-4 h-4 text-[color:var(--muted)] absolute left-3.5 pointer-events-none" />
-                      <select
-                        value={form.college}
-                        onChange={set("college")}
-                        className="w-full h-11 pl-10 pr-3 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[14px] text-[color:var(--ink)]"
-                      >
-                        {COLLEGES.map((c) => (
-                          <option key={c} value={c}>{c}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </label>
-
+                <div className="space-y-3">
                   <div>
-                    <span className="block text-[13px] font-medium text-[color:var(--body)] mb-1.5">Branch</span>
-                    <button
-                      type="button"
-                      aria-expanded={branchOpen}
-                      onClick={() => setBranchOpen((o) => !o)}
-                      className="w-full min-h-11 px-3.5 py-2 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-left flex items-center justify-between gap-2.5 hover:border-[color:var(--accent)] transition-colors"
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <GraduationCap className="w-4 h-4 shrink-0 text-[color:var(--muted)]" />
-                        <span className={cx("text-[14px] truncate", form.branch ? "font-medium text-[color:var(--ink)]" : "text-[color:var(--muted)]")}>
-                          {form.branch ? formatBranchLabel(form.branch) : "Select your branch"}
-                        </span>
-                      </span>
-                      <ChevronDown className={cx("w-4 h-4 shrink-0 text-[color:var(--muted)] transition-transform", branchOpen && "rotate-180")} />
-                    </button>
+                    <span className="block text-[13px] font-medium text-[color:var(--body)] mb-1.5">Campus mode</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCampusMode("bit_mesra");
+                          setForm((f) => ({
+                            ...f,
+                            college: COLLEGES[0],
+                            branch: BRANCHES.includes(f.branch) ? f.branch : "",
+                            section: SECTIONS.includes(f.section) ? f.section : "A",
+                          }));
+                        }}
+                        className={cx(
+                          "min-h-11 sm:min-h-9 px-3 rounded-xl border text-[13px] font-semibold transition-all",
+                          campusMode === "bit_mesra"
+                            ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
+                            : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--body)] hover:text-[color:var(--ink)]"
+                        )}
+                      >
+                        BIT Mesra, Ranchi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCampusMode("general");
+                          setForm((f) => ({
+                            ...f,
+                            college: f.college === COLLEGES[0] ? "" : f.college,
+                            section: "None",
+                          }));
+                        }}
+                        className={cx(
+                          "min-h-11 sm:min-h-9 px-3 rounded-xl border text-[13px] font-semibold transition-all",
+                          campusMode === "general"
+                            ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
+                            : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--body)] hover:text-[color:var(--ink)]"
+                        )}
+                      >
+                        Other College
+                      </button>
+                    </div>
+                  </div>
 
-                    {branchOpen && (
-                      <div className="mt-2 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-1.5 space-y-1 max-h-60 overflow-y-auto">
-                        {BRANCHES.map((b) => {
-                          const selected = form.branch === b;
-                          return (
+                  {campusMode === "bit_mesra" ? (
+                    <>
+                      <SearchSelect
+                        label="Branch"
+                        icon={GraduationCap}
+                        value={form.branch}
+                        onChange={(v) => setForm((f) => ({ ...f, branch: v }))}
+                        options={branchOptions}
+                        placeholder="Select your branch"
+                        searchPlaceholder="Type branch name or code..."
+                        required
+                      />
+
+                      <div>
+                        <span className="block text-[13px] font-medium text-[color:var(--body)] mb-1.5">Section</span>
+                        <div className="grid grid-cols-4 gap-2">
+                          {SECTIONS.map((sec) => (
                             <button
-                              key={b}
+                              key={sec}
                               type="button"
-                              onClick={() => {
-                                setForm((f) => ({ ...f, branch: b }));
-                                setBranchOpen(false);
-                              }}
+                              onClick={() => setForm((f) => ({ ...f, section: sec }))}
+                              aria-pressed={form.section === sec}
                               className={cx(
-                                "w-full px-3 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors",
-                                selected
-                                  ? "bg-[color:var(--accent)] text-white"
-                                  : "text-[color:var(--body)] hover:bg-[color:var(--surface)] hover:text-[color:var(--ink)]"
+                                "h-11 sm:h-9 rounded-lg border text-[13px] font-bold transition-all",
+                                form.section === sec
+                                  ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
+                                  : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--body)] hover:text-[color:var(--ink)]"
                               )}
                             >
-                              <span className="text-[13.5px] font-medium truncate">{BRANCH_LABELS[b] || b}</span>
-                              <span className="flex items-center gap-1.5 shrink-0">
-                                <span
-                                  className={cx(
-                                    "px-2 py-0.5 rounded-md text-[11px] font-bold tracking-wide",
-                                    selected ? "bg-white/20 text-white" : "bg-[color:var(--surface)] text-[color:var(--muted)]"
-                                  )}
-                                >
-                                  {b}
-                                </span>
-                                {selected && <Check className="w-3.5 h-3.5" />}
-                              </span>
+                              {sec}
                             </button>
-                          );
-                        })}
+                          ))}
+                        </div>
+                        <p className="mt-1.5 text-[12px] text-[color:var(--muted)]">{SECTION_HINT}</p>
                       </div>
-                    )}
-                  </div>
+                    </>
+                  ) : (
+                    <>
+                      <SearchSelect
+                        label="College / University"
+                        icon={Building2}
+                        value={form.college}
+                        onChange={(v) => setForm((f) => ({ ...f, college: v }))}
+                        options={collegeOptions}
+                        placeholder="Search or enter your college / university"
+                        searchPlaceholder="Search IIT, NIT, DU, AIIMS, VIT, or type your college..."
+                        allowCustom
+                        required
+                      />
 
-                  <div>
-                    <span className="block text-[13px] font-medium text-[color:var(--body)] mb-1.5">Section</span>
-                    <div className="grid grid-cols-4 gap-2">
-                      {SECTIONS.map((sec) => (
-                        <button
-                          key={sec}
-                          type="button"
-                          onClick={() => setForm((f) => ({ ...f, section: sec }))}
-                          className={cx(
-                            "h-10 rounded-xl border text-[14px] font-bold transition-all",
-                            form.section === sec
-                              ? "bg-[color:var(--accent)] border-[color:var(--accent)] text-white"
-                              : "bg-[color:var(--inset)] border-[color:var(--line)] text-[color:var(--body)] hover:text-[color:var(--ink)]"
-                          )}
-                        >
-                          {sec}
-                        </button>
-                      ))}
-                    </div>
-                    <p className="mt-1.5 text-[12px] text-[color:var(--muted)]">{SECTION_HINT}</p>
-                  </div>
+                      <SearchSelect
+                        label="Degree / Branch"
+                        icon={GraduationCap}
+                        value={form.branch}
+                        onChange={(v) => setForm((f) => ({ ...f, branch: v }))}
+                        options={GENERAL_PROGRAM_OPTIONS}
+                        placeholder="Select your degree or branch"
+                        searchPlaceholder="Search B.Tech, MBBS, BBA, BCA, B.Com, LLB, B.Sc, MBA..."
+                        required
+                      />
+
+                      <SearchSelect
+                        label="Section / Batch"
+                        icon={Hash}
+                        value={form.section}
+                        onChange={(v) => setForm((f) => ({ ...f, section: v }))}
+                        options={GENERAL_SECTION_OPTIONS}
+                        placeholder="Select section or batch"
+                        searchPlaceholder="Search A-Z, Batch 1-6, G1-G6, Morning, None..."
+                        hint="If your class has no section, choose None."
+                        required
+                      />
+                    </>
+                  )}
 
                   <AuthInput
                     label="Roll number (optional)"
@@ -318,11 +433,11 @@ export default function Register() {
                     placeholder="BTECH/10001/23"
                   />
 
-                  <div className="flex gap-2.5">
-                    <Button type="button" variant="glass" onClick={() => setStep(0)} className="flex-1">
+                  <div className="flex gap-2.5 sticky bottom-0 z-10 -mx-4 px-4 py-2.5 bg-[color:var(--surface)] backdrop-blur-xl sm:static sm:mx-0 sm:p-0 sm:bg-transparent sm:backdrop-blur-none">
+                    <Button type="button" variant="glass" onClick={() => setStep(0)} className="flex-1 min-h-11 sm:min-h-10">
                       <ArrowLeft className="w-4 h-4" /> Back
                     </Button>
-                    <Button type="button" onClick={nextStep} className="flex-[2]">
+                    <Button type="submit" className="flex-[2] min-h-11 sm:min-h-10">
                       Continue <ArrowRight className="w-4 h-4" />
                     </Button>
                   </div>
@@ -330,7 +445,7 @@ export default function Register() {
               )}
 
               {step === 2 && (
-                <div className="space-y-4">
+                <div className="space-y-3">
                   <AuthInput
                     label="Password"
                     icon={KeyRound}
@@ -344,7 +459,7 @@ export default function Register() {
                         type="button"
                         onClick={() => setShowPw((v) => !v)}
                         aria-label={showPw ? "Hide password" : "Show password"}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-[color:var(--muted)]"
+                        className="w-11 h-11 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-[color:var(--muted)]"
                       >
                         {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -358,7 +473,7 @@ export default function Register() {
                           <div
                             key={lvl}
                             className={cx(
-                              "h-1.5 rounded-full transition-colors",
+                              "h-1 rounded-full transition-colors",
                               strength.level >= lvl ? BAR_TONES[strength.level] : "bg-[color:var(--track)]"
                             )}
                           />
@@ -378,11 +493,11 @@ export default function Register() {
                     required
                   />
 
-                  <div className="flex gap-2.5 pt-1">
-                    <Button type="button" variant="glass" onClick={() => setStep(1)} disabled={saving} className="flex-1">
+                  <div className="flex gap-2.5 sticky bottom-0 z-10 -mx-4 px-4 py-2.5 bg-[color:var(--surface)] backdrop-blur-xl sm:static sm:mx-0 sm:p-0 sm:bg-transparent sm:backdrop-blur-none">
+                    <Button type="button" variant="glass" onClick={() => setStep(1)} disabled={saving} className="flex-1 min-h-11 sm:min-h-10">
                       <ArrowLeft className="w-4 h-4" /> Back
                     </Button>
-                    <Button type="submit" loading={saving} className="flex-[2]">
+                    <Button type="submit" loading={saving} className="flex-[2] min-h-11 sm:min-h-10">
                       {!saving && <Check className="w-4 h-4" />}
                       {saving
                         ? submitElapsed >= 8
@@ -404,7 +519,7 @@ export default function Register() {
               )}
             </form>
 
-            <div className="mt-5 pt-4 border-t border-[color:var(--line-soft)] flex items-center justify-between text-[13px] text-[color:var(--muted)]">
+            <div className="mt-3 pt-3 border-t border-[color:var(--line-soft)] flex items-center justify-between text-[13px] text-[color:var(--muted)]">
               <span>
                 Already have an account?{" "}
                 <Link to="/login" className="font-semibold text-[color:var(--accent-soft)] hover:underline">

@@ -91,7 +91,7 @@ const Chip = ({ on, onClick, dot, title, children }) => (
   </button>
 );
 
-const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = [], onDone }) => {
+const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = [], onDone, onOpenCustomGrid }) => {
   const [day, setDay] = useState(today);
   const [brush, setBrush] = useState(BLANK_BRUSH);
   const [cells, setCells] = useState({});
@@ -239,11 +239,22 @@ const BitAddClasses = ({ open, onClose, setupId, subjects = [], existingRules = 
   return createPortal(
     <Modal open={open} onClose={requestClose} title="BIT Format" size="2xl" footer={footer}>
       <div className="@container space-y-3">
-        <div className="flex items-center gap-2 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] px-3 py-2 text-[12.5px] text-[color:var(--body)]">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-[color:var(--ok-solid)]" aria-hidden="true" />
-          <p>
-            <span className="font-bold text-[color:var(--ink)]">Recommended.</span> Standard BIT period slots. Tap to mark or clear.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] px-3 py-2 text-[12.5px] text-[color:var(--body)]">
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[color:var(--ok-solid)]" aria-hidden="true" />
+            <p>
+              <span className="font-bold text-[color:var(--ink)]">Recommended.</span> Standard BIT period slots. Tap to mark or clear.
+            </p>
+          </div>
+          {onOpenCustomGrid && (
+            <button
+              type="button"
+              onClick={onOpenCustomGrid}
+              className="shrink-0 rounded-lg border border-[color:var(--line)] bg-[color:var(--surface)] px-2.5 py-1 text-[11.5px] font-semibold text-[color:var(--accent-soft)] hover:border-[color:var(--accent)] transition-colors"
+            >
+              Custom Grid
+            </button>
+          )}
         </div>
 
         {/* brush: subject */}

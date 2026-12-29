@@ -22,6 +22,31 @@ const DayIcon = ({ className = "w-4 h-4" }) => {
   return <Sunset className={cx(className, "text-orange-500")} aria-hidden="true" />;
 };
 
+const FOCUS_RING =
+  "focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-soft)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--inset)]";
+
+const ICON_BUTTON = cx(
+  "inline-flex h-11 shrink-0 items-center justify-center rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] text-[color:var(--ink)] transition-colors hover:bg-[color:var(--hover)]",
+  FOCUS_RING
+);
+
+/* Red while classes are pending, green once all are marked, nothing on a day with no classes. */
+const MarkBadge = ({ pending, total }) => {
+  if (pending === 0 && total === 0) return null;
+  const done = pending === 0;
+  return (
+    <span
+      className={cx(
+        "inline-flex h-[22px] items-center gap-1 rounded-full px-2 text-[11px] font-bold tabular-nums text-white shadow-sm ring-1 ring-inset ring-white/20",
+        done ? "bg-emerald-700" : "bg-red-600"
+      )}
+    >
+      {done && <CheckCircle2 className="h-3 w-3" aria-hidden="true" />}
+      {done ? "Done" : `${pending} left`}
+    </span>
+  );
+};
+
 const LiveDashboard = ({ vm, ...rest }) => {
   const remaining = useRemainingClasses(vm.setup, {
     subjects: vm.att?.subjects,
@@ -73,17 +98,24 @@ const LiveHome = ({ user }) => {
   }, [todayClasses]);
 
   return (
-    <div className="space-y-4">
-      <Card className="p-4 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-2xl bg-[color:var(--accent)] dark:bg-[#F4F4F5] text-white dark:text-[#111113] font-bold text-[19px] flex items-center justify-center shrink-0 shadow-sm">
+    <div className="space-y-3">
+      <Card className="overflow-hidden">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-3 p-3 sm:p-4 md:flex md:gap-x-3">
+          {/* Who and when */}
+          <div className="flex min-w-0 items-center gap-3 md:flex-1">
+            <div
+              aria-hidden="true"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color:var(--accent)] text-base font-bold text-white shadow-sm dark:bg-[#F4F4F5] dark:text-[#111113] sm:h-11 sm:w-11"
+            >
               {first.charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[color:var(--muted)]">
-                  <DayIcon className="w-3.5 h-3.5" />
+              <h1 className="line-clamp-2 break-words text-lg font-bold leading-tight tracking-tight text-[color:var(--ink)] sm:text-[22px]">
+                {greeting()}, {first}
+              </h1>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[color:var(--muted)]">
+                  <DayIcon className="h-3.5 w-3.5" />
                   <span>{fmtLong(vm?.today?.date || toIso(new Date()))}</span>
                 </p>
                 <SyncStatusPill
@@ -94,76 +126,61 @@ const LiveHome = ({ user }) => {
                   onRetry={forceReload}
                 />
               </div>
-              <h1 className="text-[22px] sm:text-[26px] font-bold tracking-tight text-[color:var(--ink)] truncate">
-                {greeting()}, {first}
-              </h1>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            {vm ? (
-              <>
-                <Link
-                  to={ROUTES.dashboard}
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--hover)] transition-colors"
-                >
-                  <LayoutDashboard className="w-4 h-4 text-[color:var(--accent-soft)]" />
-                  Dashboard
-                </Link>
+          {/* Refresh sits beside the greeting on phones and at the far right on wider screens */}
+          <button
+            type="button"
+            onClick={forceReload}
+            aria-label="Refresh home"
+            title="Refresh"
+            className={cx(ICON_BUTTON, "w-11 self-start md:order-last md:self-center")}
+          >
+            <RefreshCw className={cx("h-4 w-4", live.loading && "animate-spin")} aria-hidden="true" />
+          </button>
 
-                <button
-                  type="button"
-                  onClick={handleMarkClass}
-                  aria-label={
-                    todayStats.pending > 0
-                      ? `Mark class, ${todayStats.pending} left today`
-                      : "Mark class"
-                  }
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--accent)] dark:bg-[#F4F4F5] text-white dark:text-[#111113] text-[13.5px] font-bold hover:brightness-95 active:scale-[0.985] transition-all shadow-sm"
-                >
-                  <ClipboardCheck className="w-4 h-4 shrink-0" />
-                  <span>Mark class</span>
-                  {todayStats.pending > 0 ? (
-                    <span className="inline-flex items-center rounded-full bg-white/20 dark:bg-black/10 px-2 py-0.5 text-[11px] font-bold tabular-nums">
-                      {todayStats.pending} left
-                    </span>
-                  ) : todayStats.total > 0 ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/20 dark:bg-black/10 px-2 py-0.5 text-[11px] font-bold">
-                      <CheckCircle2 className="w-3 h-3" />
-                      Done
-                    </span>
-                  ) : null}
-                </button>
-              </>
-            ) : !live.noSetup ? (
-              <Link
-                to={ROUTES.setups}
-                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] text-[13.5px] font-semibold text-[color:var(--ink)] hover:bg-[color:var(--hover)] transition-colors"
-              >
-                <Layers className="w-4 h-4 text-[color:var(--accent-soft)]" />
-                Open setups
+          {vm ? (
+            <div className="col-span-2 flex items-center gap-2">
+              <Link to={ROUTES.dashboard} aria-label="Dashboard" title="Dashboard" className={cx(ICON_BUTTON, "min-w-11 gap-2 px-3")}>
+                <LayoutDashboard className="h-4 w-4 text-[color:var(--accent-soft)]" aria-hidden="true" />
+                <span className="hidden text-[13.5px] font-semibold min-[400px]:inline">Dashboard</span>
               </Link>
-            ) : null}
-
-            <button
-              type="button"
-              onClick={forceReload}
-              aria-label="Refresh home"
-              title="Refresh"
-              className="w-10 h-10 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] flex items-center justify-center text-[color:var(--ink)] hover:bg-[color:var(--hover)] transition-colors shrink-0"
-            >
-              <RefreshCw className={cx("w-4 h-4", live.loading && "animate-spin")} />
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={handleMarkClass}
+                aria-label={
+                  todayStats.pending > 0
+                    ? `Mark class, ${todayStats.pending} left today`
+                    : todayStats.total > 0
+                      ? "Mark class, all done today"
+                      : "Mark class"
+                }
+                className={cx(
+                  "inline-flex h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[color:var(--accent)] px-3 text-[13.5px] font-bold text-white shadow-sm transition-all hover:brightness-95 active:scale-[0.985] dark:bg-[#F4F4F5] dark:text-[#111113] md:flex-initial md:px-4",
+                  FOCUS_RING
+                )}
+              >
+                <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Mark class</span>
+                <MarkBadge pending={todayStats.pending} total={todayStats.total} />
+              </button>
+            </div>
+          ) : !live.noSetup ? (
+            <Link to={ROUTES.setups} className={cx(ICON_BUTTON, "col-span-2 gap-2 px-4 text-[13.5px] font-semibold")}>
+              <Layers className="h-4 w-4 text-[color:var(--accent-soft)]" aria-hidden="true" />
+              Open setups
+            </Link>
+          ) : null}
         </div>
 
         {vm && (
-          <div className="rounded-xl bg-[color:var(--inset)] border border-[color:var(--line-soft)] px-3.5 py-2.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-2 h-2 rounded-full bg-[color:var(--ok-solid)] shrink-0" aria-hidden="true" />
-              <span className="text-[13.5px] font-medium text-[color:var(--body)] truncate">{vm.setup.name}</span>
+          <div className="flex items-center justify-between gap-3 border-t border-[color:var(--line-soft)] bg-[color:var(--inset)] px-3 py-2 sm:px-4">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[color:var(--ok-solid)]" aria-hidden="true" />
+              <span className="truncate text-[13px] font-medium text-[color:var(--body)]">{vm.setup.name}</span>
             </div>
-            <span className="text-[13px] font-bold text-[color:var(--accent-soft)] shrink-0 tabular-nums">
+            <span className="shrink-0 text-xs font-bold tabular-nums text-[color:var(--accent-soft)]">
               Target {vm.target}%
             </span>
           </div>
@@ -225,7 +242,7 @@ export default function Home() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-7">
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-5">
       {loading && !user ? (
         <HomeLoader mode="session" />
       ) : user ? (

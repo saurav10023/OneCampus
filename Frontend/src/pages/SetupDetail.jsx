@@ -11,6 +11,7 @@ import {
   ImagePlus,
   Link2,
   Settings,
+  Share2,
   Timer,
   UserPen,
 } from "lucide-react";
@@ -75,20 +76,20 @@ const Fact = ({ icon: Icon, label, children }) => (
 
 /* Equal-width icon tabs on phones, a pill row from sm up.
    Arrow keys, Home and End move between tabs. */
-const SectionTabs = ({ value, onChange }) => {
+const SectionTabs = ({ tabs, value, onChange }) => {
   const refs = useRef({});
 
   const onKeyDown = (e) => {
-    const i = TABS.findIndex((t) => t.key === value);
+    const i = tabs.findIndex((t) => t.key === value);
     let n = null;
-    if (e.key === "ArrowRight") n = (i + 1) % TABS.length;
-    else if (e.key === "ArrowLeft") n = (i - 1 + TABS.length) % TABS.length;
+    if (e.key === "ArrowRight") n = (i + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") n = (i - 1 + tabs.length) % tabs.length;
     else if (e.key === "Home") n = 0;
-    else if (e.key === "End") n = TABS.length - 1;
+    else if (e.key === "End") n = tabs.length - 1;
     if (n === null) return;
     e.preventDefault();
-    onChange(TABS[n].key);
-    refs.current[TABS[n].key]?.focus();
+    onChange(tabs[n].key);
+    refs.current[tabs[n].key]?.focus();
   };
 
   return (
@@ -97,9 +98,12 @@ const SectionTabs = ({ value, onChange }) => {
         role="tablist"
         aria-label="Setup sections"
         onKeyDown={onKeyDown}
-        className="grid grid-cols-5 gap-0.5 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-0.5 sm:inline-flex sm:max-w-full"
+        className={cx(
+          "grid gap-0.5 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] p-0.5 sm:inline-flex sm:max-w-full",
+          tabs.length === 4 ? "grid-cols-4" : "grid-cols-5"
+        )}
       >
-        {TABS.map(({ key, label, short, icon: Icon }) => {
+        {tabs.map(({ key, label, short, icon: Icon }) => {
           const on = value === key;
           return (
             <button
@@ -159,8 +163,9 @@ const SetupDetail = () => {
   const [importKey, setImportKey] = useState(0); // remounts the open tab so imported rows show up
 
   // The open tab lives in the URL (?tab=classes) so a refresh or shared link keeps it.
+  const visibleTabs = user?.campusMode === "general" ? TABS.filter((t) => t.key !== "official") : TABS;
   const wanted = params.get("tab");
-  const tab = TABS.some((t) => t.key === wanted) ? wanted : "subjects";
+  const tab = visibleTabs.some((t) => t.key === wanted) ? wanted : "subjects";
   const setTab = (key) => setParams({ tab: key }, { replace: true });
 
   useEffect(() => {
@@ -303,7 +308,18 @@ const SetupDetail = () => {
             </div>
 
             {/* actions: one equal-width row on phones, top right from md up */}
-            <div className="order-last flex gap-2 md:order-none md:shrink-0">
+            <div className="order-last flex flex-wrap gap-2 md:order-none md:shrink-0">
+              {!readOnly && !setup.sourcePublicationId && (
+                <Button
+                  size="sm"
+                  variant="glass"
+                  className="flex-1 md:flex-none"
+                  onClick={() => setParams({ tab: "settings", section: "share" }, { replace: true })}
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>{setup.publishedAs ? "Shared" : "Share"}</span>
+                </Button>
+              )}
               {!readOnly && (
                 <Button size="sm" variant="glass" className="flex-1 md:flex-none" onClick={() => setImportBetaOpen(true)}>
                   <ImagePlus className="w-4 h-4" />
@@ -370,7 +386,7 @@ const SetupDetail = () => {
         onDeleted={() => navigate("/setups", { replace: true })}
       />
 
-      <SectionTabs value={tab} onChange={setTab} />
+      <SectionTabs tabs={visibleTabs} value={tab} onChange={setTab} />
 
       {/* key includes importKey so the open tab reloads its data after an import */}
       <div role="tabpanel" id="setup-panel" aria-labelledby={`setup-tab-${tab}`} tabIndex={-1} className="focus:outline-none">

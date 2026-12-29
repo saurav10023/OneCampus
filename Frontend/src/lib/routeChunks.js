@@ -10,6 +10,7 @@ const lazyWithPreload = (importer) => {
 // student navigation tabs are bundled directly for zero-lag switching.
 export const OnboardingPage = lazyWithPreload(() => import("../pages/Onboarding"));
 export const SetupDetailPage = lazyWithPreload(() => import("../pages/SetupDetail"));
+export const SharedSetupsPage = lazyWithPreload(() => import("../pages/SharedSetups"));
 export const CRStudioPage = lazyWithPreload(() => import("../pages/CRStudio"));
 export const CRSchedulePage = lazyWithPreload(() => import("../pages/CRSchedule"));
 export const OfficialPage = lazyWithPreload(() => import("../pages/Official"));
@@ -22,6 +23,7 @@ export const NotFoundPage = lazyWithPreload(() => import("../pages/NotFound"));
 
 const PRELOAD_MATCHERS = [
   { prefix: "/onboarding", component: OnboardingPage },
+  { prefix: "/shared", component: SharedSetupsPage },
   { prefix: "/setups/", component: SetupDetailPage },
   { prefix: "/cr-studio/", component: CRSchedulePage },
   { prefix: "/cr-studio", component: CRStudioPage },

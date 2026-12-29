@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { setupsApi, errMsg, pick } from "../api/endpoints";
 import { Alert, Button, cx } from "../components/Ui";
 import SetupForm from "../components/SetupForm";
+import GeneralSetupForm from "../components/GeneralSetupForm";
 import OfficialJoin from "../components/OfficialJoin";
 
 const STEPS = [
@@ -88,26 +89,59 @@ const Onboarding = () => {
       {step === 0 && (
         <>
           <Alert type="error" className="mb-3">{error}</Alert>
-          <SetupForm
-            initial={{ branch: user?.branch, section: user?.section }}
-            submitLabel="Create setup and continue"
-            loading={saving}
-            allowArchivePrevious
-            onSubmit={create}
-          />
+          {user?.campusMode === "general" ? (
+            <GeneralSetupForm
+              initial={{ branch: user?.branch, section: user?.section }}
+              ownerName={user?.fullName?.split(/\s+/)[0]}
+              submitLabel="Create setup and continue"
+              loading={saving}
+              allowArchivePrevious
+              onSubmit={create}
+            />
+          ) : (
+            <SetupForm
+              initial={{ branch: user?.branch, section: user?.section }}
+              submitLabel="Create setup and continue"
+              loading={saving}
+              allowArchivePrevious
+              onSubmit={create}
+            />
+          )}
         </>
       )}
 
       {step === 1 && (
         <div className="space-y-3">
           <Alert type="success">Your setup is ready.</Alert>
-          <OfficialJoin setupId={setupId} onJoined={finish} autoContinue />
-          <div className="border-t border-[color:var(--line)] pt-3">
-            <Button variant="glass" className="w-full" onClick={finish}>
-              Skip for now
-            </Button>
-            <p className="mt-1.5 text-center text-[12px] text-[color:var(--muted)]">You can add subjects and classes yourself later.</p>
-          </div>
+          {user?.campusMode === "general" ? (
+            <div className="rounded-xl border border-[color:var(--line)] bg-[color:var(--surface)] p-4 space-y-3">
+              <p className="text-[14px] font-semibold text-[color:var(--ink)]">Import a classmate&apos;s timetable</p>
+              <p className="text-[13px] text-[color:var(--muted)]">
+                Have a share code or link from someone in your college, or want to search shared setups?
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  to="/shared"
+                  className="inline-flex items-center justify-center h-10 px-4 rounded-xl bg-[#4F46E5] text-white text-[13.5px] font-semibold hover:bg-[#4338CA] transition-colors"
+                >
+                  Browse or join by code
+                </Link>
+                <Button variant="glass" onClick={finish}>
+                  Add subjects myself
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <OfficialJoin setupId={setupId} onJoined={finish} autoContinue />
+              <div className="border-t border-[color:var(--line)] pt-3">
+                <Button variant="glass" className="w-full" onClick={finish}>
+                  Skip for now
+                </Button>
+                <p className="mt-1.5 text-center text-[12px] text-[color:var(--muted)]">You can add subjects and classes yourself later.</p>
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

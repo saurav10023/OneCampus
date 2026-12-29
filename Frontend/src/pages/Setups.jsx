@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Archive, ArrowRight, CalendarDays, CheckCircle2, ChevronRight, ClipboardCheck, Layers, Link2, Plus } from "lucide-react";
+import { Archive, ArrowRight, CalendarDays, CheckCircle2, ChevronRight, ClipboardCheck, Layers, Link2, Plus, Share2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { getCachedSetupsList, setupsApi, errMsg } from "../api/endpoints";
 import { isSameSnapshot } from "../lib/appCache";
@@ -20,9 +20,17 @@ const NEW_SETUP_PATH = "/onboarding/setup";
 const FOCUS =
   "focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface)]";
 
-const BTN = "inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-colors active:scale-[0.98]";
+const BTN =
+  "inline-flex items-center justify-center gap-1.5 h-11 sm:h-9 px-3.5 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-colors active:scale-[0.98]";
 const PRIMARY = cx("ac-btn", BTN, FOCUS);
-const SECONDARY = cx(BTN, "border border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--ink)] hover:bg-[color:var(--inset)]", FOCUS);
+const SECONDARY = cx(
+  BTN,
+  "border border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--ink)] hover:bg-[color:var(--inset)]",
+  FOCUS,
+);
+
+const TOUCH = "min-h-11 sm:min-h-9";
+const ICON_TOUCH = "min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 shrink-0";
 
 const scopeOf = (s) => [s.branch, s.section && `Section ${s.section}`, s.semesterLabel, s.academicYear].filter(Boolean).join(" · ");
 
@@ -46,7 +54,7 @@ const Setups = () => {
   const [all, setAll] = useState(() => getCachedSetupsList("") || []);
   const [filter, setFilter] = useState(() => {
     const f = searchParams.get("filter");
-    return ["all", "active", "archived"].includes(f) ? f : "all";
+    return ["all", "active", "archived"].includes(f) ? f : "active";
   });
 
   useEffect(() => {
@@ -96,7 +104,7 @@ const Setups = () => {
       active: all.filter((s) => s.status !== "archived").length,
       archived: all.filter((s) => s.status === "archived").length,
     }),
-    [all]
+    [all],
   );
 
   const showHero = Boolean(current) && filter !== "archived";
@@ -125,15 +133,24 @@ const Setups = () => {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-3 sm:px-6 pt-4 pb-24 sm:py-8">
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 pb-24 sm:py-6">
       <PageHeader
         title="Your setups"
         subtitle="One setup is one semester."
         status={<SyncStatusPill syncing={syncing} offline={offline} onRetry={load} />}
         action={
-          <Link to={NEW_SETUP_PATH} className={PRIMARY}>
-            <Plus className="w-4 h-4" aria-hidden="true" />New setup
-          </Link>
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+            <Link to="/shared" className={SECONDARY}>
+              <Share2 className="w-4 h-4" aria-hidden="true" />
+              <span>
+                <span className="hidden min-[360px]:inline">Browse </span>Shared
+              </span>
+            </Link>
+            <Link to={NEW_SETUP_PATH} className={PRIMARY}>
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              New Setup
+            </Link>
+          </div>
         }
       />
 
@@ -155,15 +172,24 @@ const Setups = () => {
                       <Icon className="w-4 h-4" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
-                      <h3 className="text-[13.5px] font-semibold text-[color:var(--ink)]">{i + 1}. {title}</h3>
+                      <h3 className="text-[13.5px] font-semibold text-[color:var(--ink)]">
+                        {i + 1}. {title}
+                      </h3>
                       <p className="text-[12.5px] leading-snug text-[color:var(--muted)] mt-0.5">{text}</p>
                     </div>
                   </li>
                 ))}
               </ol>
-              <Link to={NEW_SETUP_PATH} className={cx(PRIMARY, "mt-3 w-full sm:w-auto")}>
-                <Plus className="w-4 h-4" aria-hidden="true" />Create my first setup
-              </Link>
+              <div className="flex flex-wrap gap-2 mt-3">
+                <Link to={NEW_SETUP_PATH} className={cx(PRIMARY, "w-full sm:w-auto")}>
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  Create My First Setup
+                </Link>
+                <Link to="/shared" className={cx(SECONDARY, "w-full sm:w-auto")}>
+                  <Share2 className="w-4 h-4" aria-hidden="true" />
+                  Join by Share Code
+                </Link>
+              </div>
             </Card>
           </FadeIn>
         ) : (
@@ -187,32 +213,53 @@ const Setups = () => {
             {/* ---------- current setup ---------- */}
             {showHero && (
               <FadeIn>
-                <Card className="relative overflow-hidden p-3.5 sm:p-4">
+                <Card className="relative overflow-hidden p-3.5 sm:p-4 lg:p-5">
                   <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-[3px] ac-bg" />
 
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="tn tn-brand tn-soft inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold">
-                        <CheckCircle2 className="w-3 h-3" aria-hidden="true" />Current
-                      </span>
-                      <h2 className="text-[19px] font-semibold tracking-tight leading-snug text-[color:var(--ink)] mt-1.5 break-words">{current.name}</h2>
-                      <p className="text-[12.5px] text-[color:var(--muted)]">{scopeOf(current)}</p>
+                  <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-center lg:gap-8">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="tn tn-brand tn-soft inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold">
+                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                          Current
+                        </span>
+                        <h2 className="text-[19px] font-semibold tracking-tight leading-snug text-[color:var(--ink)] mt-1.5 break-words">
+                          {current.name}
+                        </h2>
+                        <p className="text-[12.5px] text-[color:var(--muted)]">{scopeOf(current)}</p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className={cx(ICON_TOUCH, "lg:absolute lg:right-3 lg:top-3")}
+                        disabled={Boolean(busyId)}
+                        aria-label={`Archive ${current.name}`}
+                        title="Archive current setup"
+                        onClick={() => setToArchive(current)}
+                      >
+                        <Archive className="w-4 h-4" aria-hidden="true" />
+                      </Button>
                     </div>
-                    <Button size="sm" variant="ghost" aria-label={`Archive ${current.name}`} title="Archive current setup" onClick={() => setToArchive(current)}>
-                      <Archive className="w-4 h-4" aria-hidden="true" />
-                    </Button>
+
+                    <div className="mt-3 space-y-1.5 lg:mt-0">
+                      <SemesterBar start={current.startDate} end={current.endDate} />
+                      <Dates setup={current} />
+                    </div>
                   </div>
 
-                  <div className="mt-2.5 space-y-1">
-                    <SemesterBar start={current.startDate} end={current.endDate} />
-                    <Dates setup={current} />
-                  </div>
-
-                  <div className="mt-3 grid grid-cols-2 gap-2 sm:flex">
-                    <Link to="/dashboard" className={PRIMARY}>
+                  <div className="mt-3 flex flex-wrap gap-2 border-t border-[color:var(--line-soft)] pt-3">
+                    <Link to="/dashboard" className={cx(PRIMARY, "w-full sm:w-auto")}>
                       Today&apos;s classes <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </Link>
-                    <Link to={`/setups/${current._id}`} className={SECONDARY}>Manage</Link>
+                    <Link to={`/setups/${current._id}`} className={cx(SECONDARY, "flex-1 sm:flex-none")}>
+                      Manage
+                    </Link>
+                    {!current.sourcePublicationId && (
+                      <Link to={`/setups/${current._id}?tab=settings&section=share`} className={cx(SECONDARY, "flex-1 sm:flex-none")}>
+                        <Share2 className="w-4 h-4" aria-hidden="true" />
+                        {current.publishedAs ? "Shared" : "Share"}
+                      </Link>
+                    )}
                   </div>
                 </Card>
               </FadeIn>
@@ -231,7 +278,8 @@ const Setups = () => {
                   </p>
                 </div>
                 <Link to={NEW_SETUP_PATH} className={cx(PRIMARY, "shrink-0")}>
-                  <Plus className="w-4 h-4" aria-hidden="true" />Create new setup
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  Create new setup
                 </Link>
               </Card>
             )}
@@ -259,19 +307,25 @@ const Setups = () => {
                       : "Nothing here."}
               </p>
             ) : (
-              <div className="grid md:grid-cols-2 gap-2.5">
+              <div className="grid gap-2.5 md:grid-cols-2 lg:grid-cols-3">
                 {visible.map((s, i) => {
                   const archived = s.status === "archived";
                   const busy = busyId === s._id;
                   return (
-                    <FadeIn key={s._id} delay={i * 40} className="h-full">
+                    <FadeIn key={s._id} delay={Math.min(i, 8) * 40} className="h-full min-w-0">
                       <Card className="p-3.5 h-full flex flex-col gap-2.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <h3 className="text-[15px] font-semibold text-[color:var(--ink)] truncate">{s.name}</h3>
+                            <h3 className="text-[15px] font-semibold leading-snug text-[color:var(--ink)] line-clamp-2 break-words">
+                              {s.name}
+                            </h3>
                             <p className="text-[12px] text-[color:var(--muted)] truncate">{scopeOf(s)}</p>
                           </div>
-                          {archived ? <Badge tone="amber">Archived</Badge> : s.officialScheduleId ? <Badge tone="green">Official</Badge> : null}
+                          {archived ? (
+                            <Badge tone="amber">Archived</Badge>
+                          ) : s.officialScheduleId ? (
+                            <Badge tone="green">Official</Badge>
+                          ) : null}
                         </div>
 
                         <div className="space-y-1">
@@ -279,17 +333,36 @@ const Setups = () => {
                           <Dates setup={s} />
                         </div>
 
-                        <div className="flex items-center gap-1.5 mt-auto">
-                          <Link to={`/setups/${s._id}`} className={SECONDARY}>
-                            Open<ChevronRight className="w-4 h-4" aria-hidden="true" />
+                        <div className="mt-auto flex items-center gap-1.5 border-t border-[color:var(--line-soft)] pt-2.5">
+                          <Link to={`/setups/${s._id}`} aria-label={`Open ${s.name}`} className={cx(SECONDARY, archived && "w-full")}>
+                            Open
+                            <ChevronRight className="w-4 h-4" aria-hidden="true" />
                           </Link>
                           {!archived && (
                             <>
-                              <Button size="sm" variant="glass" loading={busy} onClick={() => act(s._id, setupsApi.activate, "Could not activate", `"${s.name}" is now your current setup`)}>
-                                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />Make current
+                              <Button
+                                size="sm"
+                                variant="glass"
+                                className={cx(TOUCH, "flex-1 whitespace-nowrap")}
+                                loading={busy}
+                                disabled={Boolean(busyId)}
+                                onClick={() =>
+                                  act(s._id, setupsApi.activate, "Could not activate", `"${s.name}" is now your current setup`)
+                                }
+                              >
+                                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                                Make current
                               </Button>
-                              <span className="ml-auto">
-                                <Button size="sm" variant="ghost" disabled={busy} aria-label={`Archive ${s.name}`} title="Archive" onClick={() => setToArchive(s)}>
+                              <span className="shrink-0">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className={ICON_TOUCH}
+                                  disabled={Boolean(busyId)}
+                                  aria-label={`Archive ${s.name}`}
+                                  title="Archive"
+                                  onClick={() => setToArchive(s)}
+                                >
                                   <Archive className="w-4 h-4" aria-hidden="true" />
                                 </Button>
                               </span>
@@ -315,8 +388,8 @@ const Setups = () => {
         onClose={() => setToArchive(null)}
       >
         <p>
-          <span className="font-semibold text-[color:var(--ink)]">{toArchive?.name}</span> becomes read-only: you can still look at it, but you can no longer
-          change its classes or attendance.
+          <span className="font-semibold text-[color:var(--ink)]">{toArchive?.name}</span> becomes read-only: you can still look at it, but
+          you can no longer change its classes or attendance.
         </p>
         {toArchive?._id === user?.activeSetupId && (
           <p className="mt-2">It is your current setup, so you will need to make another one current afterwards.</p>

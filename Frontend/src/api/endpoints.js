@@ -394,6 +394,10 @@ export const eventsApi = {
 // Profile  (/users/me)
 // ---------------------------------------------------------------------------
 
+export const collegesApi = {
+  list: async () => asList(unwrap(await API.get(`${USER_BASE}/colleges`)), "colleges"),
+};
+
 export const profileApi = {
   update: async (fields, avatarFile) => {
     const fd = new FormData();
@@ -543,4 +547,38 @@ export const officialSchedulesApi = {
       return res;
     },
   },
+};
+
+// ---------------------------------------------------------------------------
+// Shared Setups / Publications (/publications & /setup/:id/publish)
+// ---------------------------------------------------------------------------
+
+export const publicationsApi = {
+  publish: async (setupId, body = {}) => {
+    const res = unwrap(await API.post(`${S(setupId)}/publish`, body));
+    invalidateSetupCache(setupId);
+    return pick(res, "publication");
+  },
+  list: async (params = {}) => unwrap(await API.get(`${V1}/publications`, { params })),
+  facets: async () => unwrap(await API.get(`${V1}/publications/facets`)),
+  mine: async () => asList(unwrap(await API.get(`${V1}/publications/mine`)), "publications"),
+  get: async (id) => unwrap(await API.get(`${V1}/publications/${id}`)),
+  getByCode: async (code) => unwrap(await API.get(`${V1}/publications/code/${encodeURIComponent(code)}`)),
+  copy: async (id, body = {}) => {
+    const res = unwrap(await API.post(`${V1}/publications/${id}/copy`, body));
+    invalidateSetupCache();
+    return res;
+  },
+  copyByCode: async (code) => {
+    const res = unwrap(await API.post(`${V1}/publications/code/${encodeURIComponent(code)}/copy`));
+    invalidateSetupCache();
+    return res;
+  },
+  refresh: async (id) => pick(unwrap(await API.put(`${V1}/publications/${id}/refresh`)), "publication"),
+  unpublish: async (id) => {
+    const res = unwrap(await API.patch(`${V1}/publications/${id}/unpublish`));
+    invalidateSetupCache();
+    return res;
+  },
+  rateCopy: async (copyId, rating) => unwrap(await API.put(`${V1}/copies/${copyId}/rating`, { rating })),
 };
