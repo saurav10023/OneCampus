@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { errMsg, setupsApi } from "../api/endpoints";
 import { useAuth } from "../context/AuthContext";
+import ConfirmDeleteCountdown, { DELETE_DELAY_SECONDS } from "./ConfirmDeleteCountdown";
 import { Alert, Button, Modal } from "./Ui";
 
-const DELETE_DELAY = 5; // seconds the user has to stop a confirmed delete
+const DELETE_DELAY = DELETE_DELAY_SECONDS; // seconds the user has to stop a confirmed delete
 
 const DeleteSetupModalInner = ({ setup, onClose, onDeleted, impact: givenImpact = null }) => {
   const { refreshUser } = useAuth();
   const [step, setStep] = useState("confirm"); // "confirm" | "counting" | "deleting"
-  const [countdown, setCountdown] = useState(DELETE_DELAY);
   const [alsoUnpublish, setAlsoUnpublish] = useState(null);
   const [deleteError, setDeleteError] = useState("");
   const [fetchedImpact, setFetchedImpact] = useState(null);
@@ -40,16 +40,6 @@ const DeleteSetupModalInner = ({ setup, onClose, onDeleted, impact: givenImpact 
       setStep("confirm");
     }
   };
-
-  useEffect(() => {
-    if (step !== "counting") return undefined;
-    const t = setTimeout(() => {
-      if (countdown <= 1) remove();
-      else setCountdown((c) => c - 1);
-    }, 1000);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, countdown]);
 
   const handleClose = () => {
     if (step === "deleting") return;
@@ -116,32 +106,21 @@ const DeleteSetupModalInner = ({ setup, onClose, onDeleted, impact: givenImpact 
               disabled={published && alsoUnpublish === null}
               onClick={() => {
                 setDeleteError("");
-                setCountdown(DELETE_DELAY);
                 setStep("counting");
               }}
             >
-              Yes, delete
+              Confirm delete ({DELETE_DELAY}s timer)
             </Button>
           </div>
         </div>
       ) : (
-        <div className="space-y-4 text-center">
-          <div
-            role="timer"
-            aria-label={step === "counting" ? `${countdown} seconds left` : "Deleting"}
-            className="mx-auto flex h-20 w-20 items-center justify-center rounded-full border-4 border-rose-500 text-[30px] font-bold tabular-nums text-rose-600"
-          >
-            {step === "counting" ? countdown : "…"}
-          </div>
-          <p aria-live="polite" className="text-[13.5px] text-[color:var(--body)]">
-            {step === "counting" ? `Deletes in ${DELETE_DELAY} seconds unless you stop it.` : "Deleting now. Please wait."}
-          </p>
-          {step === "counting" && (
-            <Button variant="glass" className="w-full" onClick={handleClose} autoFocus>
-              Stop, keep my setup
-            </Button>
-          )}
-        </div>
+        <ConfirmDeleteCountdown
+          seconds={DELETE_DELAY}
+          busy={step === "deleting"}
+          itemLabel="my setup"
+          onStop={handleClose}
+          onComplete={remove}
+        />
       )}
     </Modal>
   );

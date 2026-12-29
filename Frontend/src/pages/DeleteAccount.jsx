@@ -3,7 +3,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, ExternalLink, LogIn, ShieldAlert, Smartphone, Trash2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { errMsg, profileApi } from "../api/endpoints";
-import { Alert, Button, Card, Field, PageHeader } from "../components/Ui";
+import ConfirmDeleteCountdown, { DELETE_DELAY_SECONDS } from "../components/ConfirmDeleteCountdown";
+import { Alert, Button, Card, PageHeader } from "../components/Ui";
 
 const SUPPORT_EMAIL = "sauravsonu216@gmail.com";
 const WHATSAPP_NUMBER = "919801733223";
@@ -13,15 +14,13 @@ export default function DeleteAccount() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
-  const [confirmUsername, setConfirmUsername] = useState("");
-  const [deleting, setDeleting] = useState(false);
+  const [delStep, setDelStep] = useState("confirm"); // "confirm" | "counting" | "deleting"
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
 
-  const handleDelete = async (e) => {
-    e.preventDefault();
-    if (!user || confirmUsername !== user.username) return;
-    setDeleting(true);
+  const handleDelete = async () => {
+    if (!user) return;
+    setDelStep("deleting");
     setError("");
     try {
       await profileApi.requestDeletion();
@@ -29,8 +28,7 @@ export default function DeleteAccount() {
       setDone(true);
     } catch (err) {
       setError(errMsg(err, "Could not delete the account."));
-    } finally {
-      setDeleting(false);
+      setDelStep("confirm");
     }
   };
 
@@ -83,31 +81,32 @@ export default function DeleteAccount() {
 
           {error && <Alert type="error">{error}</Alert>}
 
-          <form onSubmit={handleDelete} className="space-y-4">
-            <Field
-              label={`Type "${user.username}" to confirm`}
-              value={confirmUsername}
-              onChange={(e) => setConfirmUsername(e.target.value)}
-              placeholder={user.username}
-              autoCapitalize="none"
-              autoCorrect="off"
-              required
-            />
+          {delStep === "confirm" ? (
             <div className="flex flex-wrap items-center gap-3">
               <Button
-                type="submit"
+                type="button"
                 variant="danger"
-                loading={deleting}
-                disabled={confirmUsername !== user.username}
+                onClick={() => {
+                  setError("");
+                  setDelStep("counting");
+                }}
               >
                 <Trash2 className="w-4 h-4" />
-                Delete my account
+                Confirm delete ({DELETE_DELAY_SECONDS}s timer)
               </Button>
               <Link to="/profile" className="text-[13.5px] font-semibold text-[color:var(--muted)] hover:text-[color:var(--ink)]">
                 Cancel and go to Profile
               </Link>
             </div>
-          </form>
+          ) : (
+            <ConfirmDeleteCountdown
+              seconds={DELETE_DELAY_SECONDS}
+              busy={delStep === "deleting"}
+              itemLabel="my account"
+              onStop={() => setDelStep("confirm")}
+              onComplete={handleDelete}
+            />
+          )}
         </Card>
       ) : (
         <Card className="p-5 sm:p-6 space-y-4">
@@ -160,7 +159,7 @@ export default function DeleteAccount() {
           <li>Open the BitAttend app and sign in to your account.</li>
           <li>Open the navigation menu and tap <strong>Profile</strong>.</li>
           <li>Scroll to <strong>Delete account</strong>, expand it, and tap <strong>Delete my account</strong>.</li>
-          <li>Type your username to confirm. Your account is deactivated immediately.</li>
+          <li>Click <strong>Confirm delete</strong> and let the 3-second safety timer finish (or tap <strong>Stop</strong> to cancel).</li>
         </ol>
       </Card>
 

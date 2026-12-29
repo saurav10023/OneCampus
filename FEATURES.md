@@ -8,7 +8,7 @@ BitAttend is a cross-platform attendance, timetable, and academic schedule compa
 
 | Role | Capabilities |
 | :--- | :--- |
-| **Student** | Create/manage personal semester setups, join a CR's Official Schedule, select batch/elective groups, mark daily attendance, use the Skip/Attendance Planner, manage calendar events, configure reminders, and request CR/Admin access. |
+| **Student** | Choose **BIT Mesra** or **Other College** (`general` mode), create/manage personal semester or year-wise setups, join a CR's Official Schedule or **copy a classmate's Shared Setup** via share code/link/search, select batch/elective groups, mark daily attendance, use the Skip/Attendance Planner, manage calendar events, configure reminders, and request CR/Admin access. |
 | **CR (Class Representative)** | All Student capabilities plus **CR Studio**: create, edit, publish, and archive Official Schedules; manage official subjects, timetable items, rules, and events; view joined students and sync status; review publish history. |
 | **Admin** | All Student and CR capabilities plus **Admin Users (`/admin/users`)** for managing users and role requests. |
 
@@ -40,7 +40,7 @@ BitAttend is a cross-platform attendance, timetable, and academic schedule compa
 - **Quick Search Modal (`QuickSearchModal`)**: Instant search across all 30+ app features (`featureCatalog.js`) filtered by user role, jumping directly to the target page or sub-tab.
 - **Pull-to-Refresh & Scroll-to-Top (`ScrollToTop.jsx`)**: Consistent pull-to-refresh across screens plus smooth programmatic scrolling.
 - **Error Boundary & Recovery**: Graceful fallback UI with retry controls on unexpected runtime errors.
-- **Theme Support**: Full Light and Dark mode across every page, card, modal, and widget.
+- **Theme Support**: Full Light and Dark mode across every page, card, modal, and widget, with body-portaled modals (`Modal`) and responsive overflow-free layouts across all screen sizes.
 
 ---
 
@@ -59,12 +59,13 @@ BitAttend is a cross-platform attendance, timetable, and academic schedule compa
 - **No-Setup Recovery (`NoSetupNavigator`)**: Guides users with 0 setups, paused setups, or archived-only setups to create, activate, or join a schedule.
 - **Dashboard Summary & Next-Up Hero (`DashboardView` / `NextUpHero`)**:
   - Highlights the currently ongoing or next upcoming class.
+  - Displays a dedicated **Holiday today** / **Academic break today** hero state on holidays, and a **Weekend / Free day** hero state when no classes are scheduled.
   - Displays overall attendance health, classes attended/held, and safe-skip/needed indicators.
 - **Today's Schedule Card (`ScheduleCard`)**:
   - **Chronological Ordering**: Classes remain in fixed chronological time order (marking a class does not move it to the bottom, making accidental marks easy to spot and undo).
   - **Consecutive-Mark Auto-Scroll**: Marking a class as `Present`, `Absent`, or `Don't count` smoothly scrolls directly to the next unmarked class.
-  - **7-Day Week Strip & Month Calendar Modal**: Switch days smoothly or jump to any date within semester range.
-  - **Day Events & Notices**: Shows holidays, exams, quizzes, and cancellations affecting that day.
+  - **7-Day Week Strip & Month Calendar Modal**: Switch days smoothly or jump to any date within semester range; holiday dates in the 7-day strip are highlighted in amber with a `Sun` icon.
+  - **Holiday, Free-Day & Event Banners (`HolidayBanner`, `FreeDayBanner`)**: Prominent warm-amber holiday banners (with a 1-tap **View/Hide off-day classes** toggle when all classes are cancelled), calm **Free day / Weekend** cards when no classes are scheduled, and event pills for exams/quizzes.
   - **Override Cancelled Class**: Prompts confirmation before marking a class locked by a cancellation/holiday.
   - **Class Detail Drawer**: Tap any class row to inspect subject stats, attendance advice, room/time, and marking controls.
 
@@ -75,6 +76,7 @@ BitAttend is a cross-platform attendance, timetable, and academic schedule compa
 - **Marking Guide (`?help=1`)**: Built-in explanation of `Present`, `Absent`, `Don't count`, locked/cancelled classes, and how percentages are calculated.
 - **Today & Tomorrow Sections**:
   - View Today's and Tomorrow's full class lists with subject color accents, times, rooms, and live attendance advice (`Safe to skip`, `Must attend`, `Should attend`).
+  - **Holiday & Free-Day Banners**: Automatically fetches setup calendar events to display full **Holiday** banners (tucking off-day classes behind a 1-tap toggle) and **Free day / Weekend** cards across **Today**, **Tomorrow**, and **Browse other days**.
   - **Bulk Mark Today**: Mark all remaining pending classes for Today in one action.
   - **Chronological Order + Smooth Consecutive-Mark Scroll**: Same smooth auto-scroll to the next unmarked class as Home.
 - **Date / Day Explorer**: Browse any day in the semester to inspect or update past attendance marks.
@@ -89,6 +91,7 @@ BitAttend is a cross-platform attendance, timetable, and academic schedule compa
   - **Include Archived Subjects (`?archived=1`)**: Toggle visibility of archived subjects in calculations/lists.
 - **Per-Subject Breakdown Cards**:
   - Shows attended/held counts, current percentage, status badge (`On track`, `Should attend`, `Must attend`), and exact number of classes you can safely skip or must attend to hit your target.
+  - **Correct Attendance** *(formerly "Match college ERP")*: Adjust attended/held baseline counts directly from any subject card to match your college portal.
 - **Attendance Planner & Skip Calculator (`AttendancePlanner`, `?focus=planner`)**:
   - Interactive what-if simulator: test attending or skipping upcoming classes (per subject or overall) and see the resulting attendance percentage immediately, factoring in remaining classes in the semester (`useRemainingClasses`).
 
@@ -96,9 +99,9 @@ BitAttend is a cross-platform attendance, timetable, and academic schedule compa
 
 ### 3.4 Calendar (`/calendar`)
 - **5 Calendar Views**:
-  - **Month (`?view=month`)**: Monthly grid with event & class indicators.
-  - **Week (`?view=week`)**: Weekly schedule and event timeline.
-  - **Day (`?view=day`)**: Focused single-day schedule and events.
+  - **Month (`?view=month`)**: Monthly grid with event & class indicators; holiday dates highlight in amber with a `Sun` icon / `Off` badge and hide class dots.
+  - **Week (`?view=week`)**: Weekly schedule and event timeline with amber holiday headers and full-day holiday cards.
+  - **Day (`?view=day`)**: Focused single-day schedule with prominent `HolidayBanner` (preserving Confirm/Edit/Delete controls), `FreeDayBanner` when no classes are scheduled, and a 1-tap toggle for off-day classes.
   - **Agenda (`?view=agenda`)**: Chronological list of upcoming quizzes, exams, holidays, and breaks.
   - **Year (`?view=year`)**: Full-year semester overview.
 - **Add & Manage Events**:
@@ -130,16 +133,29 @@ Each setup has 4 dedicated management tabs:
    - Add, edit, color-code, and archive subjects.
    - Toggle **Archived Subjects** view and restore archived subjects.
 2. **Classes Tab (`ClassesTab`)**:
-   - Add, edit, and delete recurring weekly class slots (day, time, subject, room, attendance units).
-   - **Match College ERP Attendance**: Set baseline attended/held counts so BitAttend matches your college portal/ERP exactly from day one.
+   - **Add or Edit Grid (`Recommended`)**: Interactive visual grid that stays open across multiple additions/deletions, displays existing classes with their **subject codes**, and includes explicit close buttons.
+     - **BIT Mesra Mode**: Standard BIT slot grid with an optional popup switch to the Custom Grid.
+     - **Other College (`general`) Mode**: Flexible **Custom Chain-Block Grid** supporting variable block durations (1h, 1.5h, 2h, etc.) with in-grid add, edit, and delete.
+   - Add, edit, and delete recurring weekly class slots manually (day, time, subject, room, attendance units).
+   - **Correct Attendance / Match College ERP**: Set baseline attended/held counts so BitAttend matches your college portal/ERP exactly from day one.
    - **Import Timetable from Image (`imageImport`)**: Upload/pick a timetable screenshot to extract and populate classes (powered by OCR/AI import).
    - Add extra/one-off classes.
 3. **Calendar Tab (`CalendarTab`)**:
    - Manage setup-scoped holidays, semester breaks, exams, and academic calendar dates.
+   - **Import Holidays & Events from Image**: Upload a holiday calendar screenshot/image to extract and review holiday dates before saving.
 4. **Settings Tab (`SettingsTab`)**:
    - Update setup name, semester start/end dates, and target attendance percentage.
+   - **Publish & Share Setup**: Publish your setup to generate a **Share Code** and **Share Link** (`/shared/:codeOrId`) for classmates, or refresh/unpublish anytime.
    - **Official Schedule & Groups**: Connect/disconnect an Official Schedule and switch **Batches / Electives (Groups)**.
    - **Danger Zone**: Archive setup or permanently delete setup (`DeleteSetupModal`, with unpublish option if applicable).
+
+---
+
+### 3.7b Shared Setups & Join by Code (`/shared`, `/shared/:codeOrId`) *(Web)*
+- **1-Click Join by Code or Link**: Paste a classmate's share code or open a `/shared/:codeOrId` link to preview and copy their complete timetable, subjects, and holidays in one click.
+- **Seamless Conflict Handling**: Automatically replaces empty onboarding setups, cleans up stale deleted copies, activates the copied setup, or offers a 1-click **Archive previous & Copy** action if an active setup already has classes.
+- **Browse & Filter Directory**: Search across your college or all colleges with **College**, **Branch**, and **Semester** dropdown filters and sorting (`Top`, `Most used`, `Highest rated`, `Newest`).
+- **Ratings & My Published Setups**: Rate copied setups (1–5 stars) and manage, refresh, or unpublish your own shared listings.
 
 ---
 
@@ -158,7 +174,7 @@ Each setup has 4 dedicated management tabs:
   - CRs/Admins can manage **Published**, **Draft (`?status=draft`)**, and **Archived** official schedules, or create a **New Schedule (`?action=new`)**.
 - **CR Schedule Workspace (`CRSchedule`)**:
   - **Subjects Panel (`SubjectsPanel`)**: Define official subjects and batch/elective groups.
-  - **Items Panel (`ItemsPanel`)**: Publish and edit recurring class slots, cancellations, holidays, exams, and announcements.
+  - **Items Panel (`ItemsPanel`)**: Publish and edit recurring class slots, cancellations, holidays, exams, and announcements, plus **Import Holidays/Events from Image**.
   - **Official Rules (`OfficialRules`)**: Configure official schedule rules and overrides.
   - **Students Panel (`StudentsPanel`)**: View the roster of joined students, filter by batch/group or sync status, and see total joined count.
   - **History Panel (`HistoryPanel`)**: Audit trail of published changes and updates.
@@ -171,7 +187,7 @@ Each setup has 4 dedicated management tabs:
 ---
 
 ### 3.11 Profile (`/profile`)
-- **Profile & Academic Info**: Edit name, username, and academic details.
+- **Profile & Academic Info**: Edit name, username, and academic details. Users in **Other College (`general`)** mode can also update their **College**, **Branch/Degree**, and **Section** via searchable selects.
 - **Reminders (Independent Toggles)**:
   - **Pre-Class Reminders (10 min before)**: Toggle upcoming class notifications on/off.
   - **Evening Nudge (8:30 PM)**: Toggle daily unmarked-class reminder on/off.
@@ -188,9 +204,9 @@ Each setup has 4 dedicated management tabs:
 ---
 
 ### 3.13 Onboarding, Auth & Info Pages
-- **Onboarding (`/onboarding`)**: Guided first-run flow to either create your own semester setup or join an official CR schedule.
+- **Onboarding (`/onboarding`)**: Guided first-run flow supporting both **BIT Mesra** (`SetupForm`) and **Other College** (`GeneralSetupForm` with Semester-wise / Year-wise modes), plus a direct **Join by code / search** banner for general-mode students with a classmate's share code.
 - **Login (`/login`)**: Sign in with username/email and password, plus session-expiry notice handling.
-- **Register (`/register`)**: Create a new BitAttend account.
+- **Register (`/register`)**: Create a new BitAttend account with **BIT Mesra** or **Other College** mode, searchable college directory (with custom college creation), and comprehensive degree/branch lookup.
 - **Support (`/support`)**: Frequently Asked Questions (FAQs) and direct **WhatsApp Support** link.
 - **Privacy Policy (`/privacy`)**: Data handling, storage, and privacy details.
 - **Not Found (`*`)**: Friendly fallback screen with quick navigation back to Home.

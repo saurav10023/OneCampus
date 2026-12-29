@@ -14,6 +14,7 @@ import {
   SECTION_HINT,
 } from "../lib/academic";
 import SearchSelect from "../components/SearchSelect";
+import ConfirmDeleteCountdown, { DELETE_DELAY_SECONDS } from "../components/ConfirmDeleteCountdown";
 import { Alert, Badge, Button, Card, Field, Modal, cx, fmtDate } from "../components/Ui";
 import SyncStatusPill from "../components/SyncStatusPill";
 
@@ -216,19 +217,18 @@ const Profile = () => {
 
   /* ---------------- delete account ---------------- */
   const [delOpen, setDelOpen] = useState(false);
-  const [delConfirm, setDelConfirm] = useState("");
-  const [deleting, setDeleting] = useState(false);
+  const [delStep, setDelStep] = useState("confirm"); // "confirm" | "counting" | "deleting"
   const [delError, setDelError] = useState("");
 
   const deleteAccount = async () => {
-    setDeleting(true);
+    setDelStep("deleting");
     setDelError("");
     try {
       await profileApi.requestDeletion();
       await logout();
     } catch (err) {
       setDelError(errMsg(err, "Could not delete the account"));
-      setDeleting(false);
+      setDelStep("confirm");
     }
   };
 
@@ -537,7 +537,7 @@ const Profile = () => {
                 <p className="text-[13px] text-[color:var(--muted)]">
                   Your account is deactivated right away. If you log in again within the grace period, it is restored with your data.
                 </p>
-                <Button variant="danger" className="shrink-0 w-full sm:w-auto" onClick={() => { setDelConfirm(""); setDelError(""); setDelOpen(true); }}>
+                <Button variant="danger" className="shrink-0 w-full sm:w-auto" onClick={() => { setDelStep("confirm"); setDelError(""); setDelOpen(true); }}>
                   Delete my account
                 </Button>
               </div>
@@ -547,22 +547,41 @@ const Profile = () => {
         </div>
       </div>
 
-      <Modal open={delOpen} onClose={() => !deleting && setDelOpen(false)} title="Delete your account?">
-        <div className="space-y-4">
-          <p className="text-[14px] text-[color:var(--body)]">
-            Type your username <span className="font-semibold text-[color:var(--ink)] break-all">{user?.username}</span> to confirm.
-          </p>
-          <Alert type="error">{delError}</Alert>
-          <Field value={delConfirm} onChange={(e) => setDelConfirm(e.target.value)} placeholder={user?.username} aria-label="Type your username to confirm" />
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <Button variant="glass" disabled={deleting} onClick={() => setDelOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="danger" loading={deleting} disabled={delConfirm !== user?.username} onClick={deleteAccount}>
-              Delete account
-            </Button>
+      <Modal
+        open={delOpen}
+        onClose={() => delStep !== "deleting" && setDelOpen(false)}
+        title={delStep === "confirm" ? "Delete your account?" : "Deleting your account"}
+      >
+        {delStep === "confirm" ? (
+          <div className="space-y-4">
+            <p className="text-[14px] text-[color:var(--body)]">
+              Your account (<span className="font-semibold text-[color:var(--ink)] break-all">@{user?.username}</span>) will be deactivated immediately. You can restore it by logging back in within the grace period.
+            </p>
+            <Alert type="error">{delError}</Alert>
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+              <Button variant="glass" onClick={() => setDelOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setDelError("");
+                  setDelStep("counting");
+                }}
+              >
+                Confirm delete ({DELETE_DELAY_SECONDS}s timer)
+              </Button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <ConfirmDeleteCountdown
+            seconds={DELETE_DELAY_SECONDS}
+            busy={delStep === "deleting"}
+            itemLabel="my account"
+            onStop={() => setDelOpen(false)}
+            onComplete={deleteAccount}
+          />
+        )}
       </Modal>
     </div>
   );

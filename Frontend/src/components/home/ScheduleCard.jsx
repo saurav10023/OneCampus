@@ -422,22 +422,37 @@ export default function ScheduleCard({
 
       {/* Date Picker Modal */}
       <Modal open={calOpen} onClose={() => setCalOpen(false)} title="Jump to date">
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
+        <div className="space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setCalMonth((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))}
-              className="w-9 h-9 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] flex items-center justify-center"
+              aria-label="Previous month"
+              className="w-9 h-9 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] flex items-center justify-center hover:bg-[color:var(--hover)]"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <p className="text-[15px] font-bold text-[color:var(--ink)]">
-              {MONTHS[calMonth.getMonth()]} {calMonth.getFullYear()}
-            </p>
+            <div className="flex items-center gap-2 min-w-0">
+              <p className="text-[15px] font-bold text-[color:var(--ink)] truncate">
+                {MONTHS[calMonth.getMonth()]} {calMonth.getFullYear()}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  pickDay(todayIso);
+                  setCalMonth(new Date(`${todayIso.slice(0, 7)}-01T00:00:00`));
+                  setCalOpen(false);
+                }}
+                className="h-6 px-2 rounded-full bg-[color:var(--brand-bg)] border border-[color:var(--brand-line)] text-[11px] font-semibold text-[color:var(--brand-fg)] hover:brightness-95"
+              >
+                Today
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => setCalMonth((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))}
-              className="w-9 h-9 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] flex items-center justify-center"
+              aria-label="Next month"
+              className="w-9 h-9 rounded-xl bg-[color:var(--inset)] border border-[color:var(--line)] flex items-center justify-center hover:bg-[color:var(--hover)]"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -445,36 +460,129 @@ export default function ScheduleCard({
 
           <div className="grid grid-cols-7 gap-1 text-center">
             {WEEKDAYS.map((w, i) => (
-              <span key={i} className="text-[11px] font-bold text-[color:var(--muted)] py-1">{w}</span>
+              <span key={i} className={cx("text-[11px] font-bold py-1", i >= 5 ? "text-[color:var(--faint)]" : "text-[color:var(--muted)]")}>{w}</span>
             ))}
             {monthCells.map((iso, i) => {
               if (!iso) return <span key={`e-${i}`} />;
               const disabled = iso < minDate || iso > maxDate;
               const active = iso === selectedIso;
               const isT = iso === todayIso;
+              const isWknd = isWeekendIso(iso);
+              const cellEvents = events.filter(
+                (e) => EVENT_TYPES.includes(e.type) && (e.startDate || e.start) <= iso && (e.endDate || e.end || e.startDate || e.start) >= iso
+              );
+              const cellHolidays = cellEvents.filter((e) => isHolidayEvent(e));
+              const cellOther = cellEvents.filter((e) => !isHolidayEvent(e));
+              const cellDay = dayMap.get(iso);
+              const cellClasses = (cellDay?.classes || []).filter((c) => c.status !== "cancelled");
+              const hasHoliday =
+                cellHolidays.length > 0 ||
+                ((cellDay?.classes || []).length > 0 && (cellDay?.classes || []).every((c) => c.status === "cancelled" && /holiday|break/i.test(c.cancelledBy?.title || c.reason || "")));
+              const holidayTitle = cellHolidays.map((h) => h.title).filter(Boolean).join(", ");
+
               return (
                 <button
                   key={iso}
                   type="button"
                   disabled={disabled}
+                  title={holidayTitle || (cellOther[0]?.title ?? undefined)}
                   onClick={() => {
                     pickDay(iso);
                     setCalOpen(false);
                   }}
                   className={cx(
-                    "h-9 rounded-xl text-[13px] font-semibold tabular-nums transition-colors disabled:opacity-30",
+                    "h-11 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[13px] font-semibold tabular-nums transition-all disabled:opacity-30",
                     active
-                      ? "bg-[color:var(--accent)] text-white"
-                      : isT
-                        ? "border border-[color:var(--accent-soft)] text-[color:var(--accent-soft)] bg-[color:var(--brand-bg)]"
-                        : "hover:bg-[color:var(--inset)] text-[color:var(--ink)]"
+                      ? hasHoliday
+                        ? "bg-amber-500 border-amber-500 text-white shadow-sm"
+                        : "bg-[color:var(--accent)] border-[color:var(--accent)] text-white shadow-sm"
+                      : hasHoliday
+                        ? "bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-200 hover:border-amber-500/70"
+                        : isT
+                          ? "border-[color:var(--accent-soft)] text-[color:var(--accent-soft)] bg-[color:var(--brand-bg)]"
+                          : isWknd
+                            ? "border-transparent bg-[color:var(--inset)]/45 text-[color:var(--muted)] hover:bg-[color:var(--inset)]"
+                            : "border-transparent hover:bg-[color:var(--inset)] text-[color:var(--ink)]"
                   )}
                 >
-                  {Number(iso.slice(8, 10))}
+                  <span className="leading-none">{Number(iso.slice(8, 10))}</span>
+                  <span className="h-2.5 flex items-center justify-center gap-0.5" aria-hidden="true">
+                    {hasHoliday ? (
+                      <Sun className={cx("w-2.5 h-2.5", active ? "text-white" : "text-amber-500 dark:text-amber-300")} />
+                    ) : (
+                      <>
+                        {cellOther.length > 0 && (
+                          <span className={cx("w-1.5 h-1.5 rounded-full", active ? "bg-white" : "bg-indigo-500")} />
+                        )}
+                        {cellClasses.length > 0 && (
+                          <span
+                            className={cx(
+                              "w-1.5 h-1.5 rounded-full",
+                              active
+                                ? "bg-white/85"
+                                : cellClasses.some((c) => c.status === "absent")
+                                  ? "bg-[color:var(--bad-solid)]"
+                                  : cellClasses.every((c) => c.status === "present")
+                                    ? "bg-[color:var(--ok-solid)]"
+                                    : "bg-[color:var(--accent-soft)]"
+                            )}
+                          />
+                        )}
+                      </>
+                    )}
+                  </span>
                 </button>
               );
             })}
           </div>
+
+          {/* Compact legend */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[color:var(--line-soft)] text-[11px] text-[color:var(--muted)]">
+            <span className="inline-flex items-center gap-1">
+              <Sun className="w-3 h-3 text-amber-500" aria-hidden="true" /> Holiday
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-indigo-500" aria-hidden="true" /> Exam / Quiz
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-[color:var(--accent-soft)]" aria-hidden="true" /> Classes
+            </span>
+          </div>
+
+          {/* Holidays in viewed month */}
+          {(() => {
+            const mPrefix = `${calMonth.getFullYear()}-${String(calMonth.getMonth() + 1).padStart(2, "0")}`;
+            const monthHols = events.filter((e) => {
+              if (!isHolidayEvent(e)) return false;
+              const s = e.startDate || e.start || "";
+              const end = e.endDate || e.end || s;
+              return s <= `${mPrefix}-31` && end >= `${mPrefix}-01`;
+            });
+            if (!monthHols.length) return null;
+            return (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {monthHols.slice(0, 4).map((h) => {
+                  const targetIso = (h.startDate || h.start) < `${mPrefix}-01` ? `${mPrefix}-01` : (h.startDate || h.start);
+                  const outOfRange = targetIso < minDate || targetIso > maxDate;
+                  return (
+                    <button
+                      key={h.id || `${targetIso}-${h.title}`}
+                      type="button"
+                      disabled={outOfRange}
+                      onClick={() => {
+                        pickDay(targetIso);
+                        setCalOpen(false);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 border border-amber-500/30 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-500/20 disabled:opacity-40"
+                    >
+                      <Sun className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>{fmtShort(targetIso)} · {h.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       </Modal>
 

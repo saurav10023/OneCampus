@@ -7,6 +7,7 @@ import { isNetworkOfflineError } from "../../lib/offlineQueue";
 import { Alert, Badge, Button, Card, EmptyState, Field, Modal, Warnings, cx } from "../../components/Ui";
 import { FadeIn, Flash, SkeletonCards, Tabs, useFlash } from "../../components/Ux";
 import BulkSubjects from "../../components/BulkSubjects";
+import ConfirmDeleteCountdown, { DELETE_DELAY_SECONDS } from "../../components/ConfirmDeleteCountdown";
 
 const COLORS = ["#6366F1", "#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#EC4899", "#8B5CF6", "#14B8A6"];
 
@@ -73,8 +74,7 @@ const SubjectsTab = ({ setupId, readOnly }) => {
 
   const [toDelete, setToDelete] = useState(null);
   const [impact, setImpact] = useState(null);
-  const [confirmName, setConfirmName] = useState("");
-  const [deleting, setDeleting] = useState(false);
+  const [deleteStep, setDeleteStep] = useState("confirm"); // "confirm" | "counting" | "deleting"
   const [deleteError, setDeleteError] = useState("");
 
   const load = useCallback(async () => {
@@ -181,7 +181,7 @@ const SubjectsTab = ({ setupId, readOnly }) => {
 
   const askDelete = async (s) => {
     setToDelete(s);
-    setConfirmName("");
+    setDeleteStep("confirm");
     setDeleteError("");
     setImpact(null);
     try {
@@ -192,17 +192,17 @@ const SubjectsTab = ({ setupId, readOnly }) => {
   };
 
   const doDelete = async () => {
-    setDeleting(true);
+    if (!toDelete) return;
+    setDeleteStep("deleting");
     setDeleteError("");
     try {
-      await subjectsApi.remove(setupId, toDelete._id, confirmName);
+      await subjectsApi.remove(setupId, toDelete._id, toDelete.name);
       flash(`"${toDelete.name}" deleted`);
       setToDelete(null);
       await load();
     } catch (err) {
       setDeleteError(errMsg(err, "Could not delete the subject"));
-    } finally {
-      setDeleting(false);
+      setDeleteStep("confirm");
     }
   };
 
@@ -393,29 +393,51 @@ const SubjectsTab = ({ setupId, readOnly }) => {
         }}
       />
 
-      <Modal open={Boolean(toDelete)} onClose={() => !deleting && setToDelete(null)} title="Delete subject?">
-        <div className="space-y-4">
-          <Alert type="warning">
-            Deleting <span className="font-semibold">{toDelete?.name}</span> permanently removes its classes and attendance. If you only want it out of the way,
-            archive it instead. History is kept.
-          </Alert>
-          {impactRows.length > 0 && (
-            <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2">
-              {impactRows.map(([k, v]) => (
-                <div key={k} className="rounded-xl bg-[color:var(--inset)] px-3 py-2">
-                  <p className="text-[17px] font-semibold text-[color:var(--ink)] leading-none tabular-nums">{v}</p>
-                  <p className="text-[11px] text-[color:var(--muted)] mt-1">{k.replace(/([A-Z])/g, " $1").toLowerCase()}</p>
-                </div>
-              ))}
+      <Modal
+        open={Boolean(toDelete)}
+        onClose={() => deleteStep !== "deleting" && setToDelete(null)}
+        title={deleteStep === "confirm" ? "Delete subject?" : `Deleting ${toDelete?.name || "subject"}`}
+      >
+        {deleteStep === "confirm" ? (
+          <div className="space-y-4">
+            <Alert type="warning">
+              Deleting <span className="font-semibold">{toDelete?.name}</span> permanently removes its classes and attendance. If you only want it out of the way,
+              archive it instead. History is kept.
+            </Alert>
+            {impactRows.length > 0 && (
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2">
+                {impactRows.map(([k, v]) => (
+                  <div key={k} className="rounded-xl bg-[color:var(--inset)] px-3 py-2">
+                    <p className="text-[17px] font-semibold text-[color:var(--ink)] leading-none tabular-nums">{v}</p>
+                    <p className="text-[11px] text-[color:var(--muted)] mt-1">{k.replace(/([A-Z])/g, " $1").toLowerCase()}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+            <Alert type="error">{deleteError}</Alert>
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+              <Button variant="glass" className="w-full sm:w-auto" onClick={() => setToDelete(null)}>Cancel</Button>
+              <Button
+                variant="danger"
+                className="w-full sm:w-auto"
+                onClick={() => {
+                  setDeleteError("");
+                  setDeleteStep("counting");
+                }}
+              >
+                Confirm delete ({DELETE_DELAY_SECONDS}s timer)
+              </Button>
             </div>
-          )}
-          <Alert type="error">{deleteError}</Alert>
-          <Field label="Type the subject name to confirm" value={confirmName} onChange={(e) => setConfirmName(e.target.value)} placeholder={toDelete?.name} />
-          <div className="flex flex-wrap gap-3">
-            <Button variant="danger" loading={deleting} disabled={confirmName !== toDelete?.name} onClick={doDelete}>Delete subject</Button>
-            <Button variant="glass" disabled={deleting} onClick={() => setToDelete(null)}>Cancel</Button>
           </div>
-        </div>
+        ) : (
+          <ConfirmDeleteCountdown
+            seconds={DELETE_DELAY_SECONDS}
+            busy={deleteStep === "deleting"}
+            itemLabel="this subject"
+            onStop={() => setToDelete(null)}
+            onComplete={doDelete}
+          />
+        )}
       </Modal>
     </div>
   );
