@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ArrowRight, BookOpen, ImagePlus, Link2, PencilLine } from 'lucide-react-native';
+import { ArrowRight, BookOpen, ImagePlus, Link2, PencilLine, Share2 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
-import { useNavigate } from '@/lib/router';
+import { Link, useNavigate } from '@/lib/router';
 import { setupsApi, errMsg, pick } from '@/api/endpoints';
 import { Alert, Button } from '@/components/Ui';
 import { FadeIn } from '@/components/Ux';
 import SetupForm from '@/components/SetupForm';
+import GeneralSetupForm from '@/components/GeneralSetupForm';
 import OfficialJoin from '@/components/OfficialJoin';
 import ImportToSetup from '@/components/ImportToSetup';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -138,17 +139,45 @@ const Onboarding = () => {
 
       {!created ? (
         <FadeIn style={st.stack}>
+          {user?.campusMode === 'general' ? (
+            <Panel style={[st.card, { borderColor: colors.accent }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: colors.ink }}>
+                    Have a classmate&apos;s share code or link?
+                  </Text>
+                  <Text style={{ fontSize: 12.5, color: colors.muted }}>
+                    Skip manual setup and copy their timetable in one tap.
+                  </Text>
+                </View>
+                <Button size="sm" onPress={() => navigate('/shared')}>
+                  <Share2 size={14} color="#FFFFFF" /> Join
+                </Button>
+              </View>
+            </Panel>
+          ) : null}
           {error ? <Alert type="error">{error}</Alert> : null}
-          <Panel style={st.card}>
-            <CardLabel icon={PencilLine} label="Your semester" hint="Editable later" />
-            <SetupForm
+          {user?.campusMode === 'general' ? (
+            <GeneralSetupForm
               initial={{ branch: user?.branch, section: user?.section }}
+              ownerName={user?.fullName?.split(/\s+/)[0]}
               submitLabel="Create setup and continue"
               loading={saving}
               allowArchivePrevious
               onSubmit={create}
             />
-          </Panel>
+          ) : (
+            <Panel style={st.card}>
+              <CardLabel icon={PencilLine} label="Your semester" hint="Editable later" />
+              <SetupForm
+                initial={{ branch: user?.branch, section: user?.section }}
+                submitLabel="Create setup and continue"
+                loading={saving}
+                allowArchivePrevious
+                onSubmit={create}
+              />
+            </Panel>
+          )}
         </FadeIn>
       ) : (
         <FadeIn style={st.stack}>
@@ -165,10 +194,22 @@ const Onboarding = () => {
             </>
           ) : null}
 
-          <Panel style={st.card}>
-            <CardLabel icon={Link2} label="Join a schedule" hint="Quickest way" />
-            <OfficialJoin setupId={created._id} onJoined={finish} autoContinue />
-          </Panel>
+          {user?.campusMode === 'general' ? (
+            <Panel style={st.card}>
+              <CardLabel icon={Share2} label="Join a classmate's setup" hint="1-click copy" />
+              <Text style={[st.meta, { color: colors.muted, marginBottom: 10 }]}>
+                Already have a share code or link? Copy their subjects and timetable instead of adding them manually.
+              </Text>
+              <Button onPress={() => navigate('/shared')}>
+                <Share2 size={14} color="#FFFFFF" /> Browse or join by code
+              </Button>
+            </Panel>
+          ) : (
+            <Panel style={st.card}>
+              <CardLabel icon={Link2} label="Join a schedule" hint="Quickest way" />
+              <OfficialJoin setupId={created._id} onJoined={finish} autoContinue />
+            </Panel>
+          )}
 
           <Text style={[st.small, st.center, muted]}>or add them another way</Text>
           <View style={st.tiles}>

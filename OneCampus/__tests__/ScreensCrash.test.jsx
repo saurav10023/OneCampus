@@ -529,13 +529,13 @@ describe('Full app screen & modal stability checks', () => {
     await flush(6);
 
     const tabJson = JSON.stringify(tabTree.toJSON());
-    expect(tabJson).toContain('BIT Format');
+    expect(tabJson).toContain('Add or edit');
     expect(tabJson).toContain('Recommended');
     expect(tabJson).toContain('Custom');
     expect(tabJson).not.toContain('BIT periods');
     expect(tabJson).not.toContain('Custom time');
 
-    const bitBtn = tabTree.root.findAll((n) => n.props?.accessibilityLabel === 'BIT Format (Recommended)');
+    const bitBtn = tabTree.root.findAll((n) => n.props?.accessibilityLabel === 'Add or edit classes using grid (Recommended)');
     expect(bitBtn.length).toBeGreaterThan(0);
     await act(async () => {
       bitBtn[0].props.onPress();

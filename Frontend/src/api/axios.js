@@ -141,8 +141,61 @@ const getStoredUser = () => {
 };
 
 // ---------------------------------------------------------------------------
-// Request interceptor: attach the access token
+// Request interceptor: attach token + idempotency key for safe mutation retries
 // ---------------------------------------------------------------------------
+
+const MUTATING_METHODS = new Set(["post", "put", "patch", "delete"]);
+const INTENT_KEY_TTL_MS = 30 * 1000;
+const recentIntentKeys = new Map();
+
+const genIdempotencyKey = () =>
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 6)}`;
+
+const isFormDataPayload = (data) => typeof FormData !== "undefined" && data instanceof FormData;
+
+const buildIntentSignature = (config) => {
+  const method = String(config.method || "get").toLowerCase();
+  const url = String(config.url || "");
+  let bodyStr = "";
+  if (config.data !== undefined && config.data !== null && !isFormDataPayload(config.data)) {
+    try {
+      bodyStr = typeof config.data === "string" ? config.data : JSON.stringify(config.data);
+    } catch {
+      bodyStr = "";
+    }
+  }
+  return `${method}:${url}:${bodyStr}`;
+};
+
+const getOrCreateIntentKey = (config) => {
+  const sig = buildIntentSignature(config);
+  const now = Date.now();
+  for (const [k, v] of recentIntentKeys.entries()) {
+    if (v.expiresAt <= now) recentIntentKeys.delete(k);
+  }
+  const existing = recentIntentKeys.get(sig);
+  if (existing && existing.expiresAt > now) {
+    existing.expiresAt = now + INTENT_KEY_TTL_MS;
+    return { key: existing.key, sig };
+  }
+  const key = genIdempotencyKey();
+  recentIntentKeys.set(sig, { key, expiresAt: now + INTENT_KEY_TTL_MS });
+  return { key, sig };
+};
+
+const isRecoverableMutationError = (error) => {
+  if (!error || error.code === "ERR_CANCELED") return false;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  const status = error.response?.status;
+  return (
+    error.code === "ECONNABORTED" ||
+    error.code === "ERR_NETWORK" ||
+    !error.response ||
+    status === 502 ||
+    status === 503 ||
+    status === 504
+  );
+};
 
 API.interceptors.request.use(
   (config) => {
@@ -161,7 +214,22 @@ API.interceptors.request.use(
     }
 
     if (!isHealth && (!config.timeout || config.timeout === 60000) && isBackendWarm()) {
-      config.timeout = 8000;
+      config.timeout = isGet ? 8000 : 20000;
+    }
+
+    const methodLower = String(config.method || "get").toLowerCase();
+    const urlStr = String(config.url || "");
+    if (
+      MUTATING_METHODS.has(methodLower) &&
+      !isFormDataPayload(config.data) &&
+      !urlStr.includes("/logout")
+    ) {
+      config.headers = config.headers || {};
+      if (!config.headers["Idempotency-Key"]) {
+        const { key, sig } = getOrCreateIntentKey(config);
+        config.headers["Idempotency-Key"] = key;
+        config._intentSig = sig;
+      }
     }
 
     if (isGet) {
@@ -195,6 +263,9 @@ const AUTH_PATHS = ["/login", "/register", "/logout"];
 API.interceptors.response.use(
   (response) => {
     response.config?._endSync?.();
+    if (response.config?._intentSig) {
+      recentIntentKeys.delete(response.config._intentSig);
+    }
     markBackendReady();
     if (storage.get("user")) {
       const refreshedToken = response.headers?.["x-refreshed-token"];
@@ -206,7 +277,7 @@ API.interceptors.response.use(
     }
     return response;
   },
-  (error) => {
+  async (error) => {
     error.config?._endSync?.();
     const status = error.response?.status;
     if (status && status !== 502 && status !== 503 && status !== 504) {
@@ -214,6 +285,19 @@ API.interceptors.response.use(
     }
 
     const originalRequest = error.config;
+
+    if (
+      originalRequest &&
+      !originalRequest._idempotentRetried &&
+      !originalRequest._skipIdempotentRetry &&
+      MUTATING_METHODS.has(String(originalRequest.method || "").toLowerCase()) &&
+      originalRequest.headers?.["Idempotency-Key"] &&
+      isRecoverableMutationError(error)
+    ) {
+      originalRequest._idempotentRetried = true;
+      await new Promise((r) => setTimeout(r, 1200));
+      return API.request(originalRequest);
+    }
 
     if (!originalRequest || status !== 401) {
       return Promise.reject(error);

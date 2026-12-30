@@ -227,8 +227,15 @@ export const AttendanceClassRow = React.memo(function AttendanceClassRow({
   const notCounted = c.status === 'not_counted';
   const cancelled = c.status === 'cancelled';
   const causeType = c.cancelledBy?.type;
+  const holidayCancelled =
+    cancelled &&
+    (causeType === 'holiday' ||
+      causeType === 'break' ||
+      /holiday/i.test(c.cancelledBy?.title || c.reason || ''));
   const K = cancelled
-    ? KINDS[causeType] || KINDS[official ? 'class_cancel' : 'calendar_event']
+    ? holidayCancelled
+      ? KINDS.holiday
+      : KINDS[causeType] || KINDS[official ? 'class_cancel' : 'calendar_event']
     : null;
   const kTone = K ? toneFor(colors, K.toneKey) : null;
 
@@ -292,7 +299,7 @@ export const AttendanceClassRow = React.memo(function AttendanceClassRow({
           <View style={styles.nameRow}>
             <Text
               numberOfLines={1}
-              style={[styles.name, { color: cancelled ? colors.muted : colors.ink }, cancelled && styles.struck]}
+              style={[styles.name, { color: cancelled ? colors.muted : colors.ink }, cancelled && !holidayCancelled && styles.struck]}
             >
               {name}
             </Text>

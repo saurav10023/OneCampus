@@ -5,7 +5,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   BarChart3, CalendarDays, CalendarRange, ChevronRight, Compass, Home, Layers, LayoutDashboard,
-  LogOut, Megaphone, Menu, Moon, Search, Smartphone, Sun, X,
+  LogOut, Megaphone, Menu, Moon, Search, Share2, Smartphone, Sun, X,
 } from 'lucide-react-native';
 import { Link, useLocation, useNavigate } from '@/lib/router';
 import { useAuth } from '@/context/AuthContext';
@@ -30,7 +30,8 @@ const NAV = [
   { to: '/calendar', label: 'Calendar', icon: CalendarRange, auth: true },
   { to: '/timetable', label: 'Timetable', icon: CalendarDays, auth: true },
   { to: '/setups', label: 'Setups', icon: Layers, auth: true, group: 'more' },
-  { to: '/cr-studio', label: 'CR Studio', icon: Megaphone, auth: true, group: 'more' },
+  { to: '/shared', label: 'Shared Setups', icon: Share2, auth: true, group: 'more' },
+  { to: '/cr-studio', label: 'CR Studio', icon: Megaphone, auth: true, group: 'more', bitOnly: true },
   { to: '/explore', label: 'Explore features', icon: Compass, group: 'more' },
 ];
 
@@ -437,7 +438,8 @@ const Navbar = ({ context }) => {
               {r.short ? profileCard : null}
 
               {SECTIONS.map((sec) => {
-                const links = NAV.filter((l) => (l.group || 'main') === sec.key && (!l.auth || user));
+                const isGeneral = user?.campusMode === 'general';
+                const links = NAV.filter((l) => (l.group || 'main') === sec.key && (!l.auth || user) && (!l.bitOnly || !isGeneral));
                 if (!links.length) return null;
                 const tiles = sec.key === 'main';
                 return (

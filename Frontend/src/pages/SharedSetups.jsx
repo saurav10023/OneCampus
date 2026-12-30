@@ -201,12 +201,17 @@ const SharedSetups = () => {
         activate: true,
       });
       const created = pick(res, "setup");
-      if (created?._id && (!user?.activeSetupId || archivePrevious || user?.campusMode === "general")) {
+      const wasArchived = Boolean(res?.archivedPrevious || archivePrevious);
+      if (created?._id && (!user?.activeSetupId || wasArchived || user?.campusMode === "general")) {
         await setupsApi.activate(created._id).catch(() => {});
       }
       await refreshUser().catch(() => {});
       setPreview(null);
-      flash(archivePrevious ? "Previous setup archived and new setup copied!" : "Setup copied and activated!");
+      flash(
+        wasArchived
+          ? "Previous setup archived and new timetable copied & activated!"
+          : "Timetable copied and activated! It is yours to edit."
+      );
       if (created?._id) {
         navigate(`/setups/${created._id}`);
       } else {
@@ -713,7 +718,13 @@ const SharedSetups = () => {
                 </div>
 
                 <div className="p-4 pt-3 space-y-2 border-t border-[color:var(--line-soft)] pb-[max(1rem,env(safe-area-inset-bottom))]">
-                  {error && <Alert type="error">{error}</Alert>}
+                  {copyNeedsArchive ? (
+                    <Alert type="warning">
+                      You already have an active setup for this term. Tap &ldquo;Archive previous &amp; Copy&rdquo; below to archive it and switch to this timetable in 1 click.
+                    </Alert>
+                  ) : error ? (
+                    <Alert type="error">{error}</Alert>
+                  ) : null}
                   {preview.myCopy ? (
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[color:var(--line)] bg-[color:var(--inset)] px-3 py-2">

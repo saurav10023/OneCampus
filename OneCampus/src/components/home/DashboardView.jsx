@@ -1,5 +1,6 @@
-import React, { useRef } from 'react';
+import React, { useContext, useRef } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
+import { AuthContext } from '@/context/AuthContext';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import { Card, toIso } from './Shared';
 import StudentBriefBar from './StudentBriefBar';
@@ -22,6 +23,8 @@ export default function DashboardView({
   markFocusSignal = 0,
   markHighlighted = false,
 }) {
+  const user = useContext(AuthContext)?.user;
+  const isGeneral = !vm?.demo && user?.campusMode === 'general';
   const { colors } = useThemeTokens();
   const { width } = useWindowDimensions();
   const wide = width >= 860;
@@ -81,11 +84,11 @@ export default function DashboardView({
     </ErrorBoundary>
   );
 
-  const officialBlock = (
+  const officialBlock = !isGeneral ? (
     <ErrorBoundary compact showHome={false} title="Couldn't display official updates">
       <OfficialCard official={vm.official} onReadAll={onReadAll} demo={vm.demo} />
     </ErrorBoundary>
-  );
+  ) : null;
 
   const eventsBlock = (
     <ErrorBoundary compact showHome={false} title="Couldn't display upcoming events">

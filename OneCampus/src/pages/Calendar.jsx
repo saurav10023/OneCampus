@@ -46,6 +46,7 @@ import {
 } from '@/lib/offlineQueue';
 import { isVisibleClass, nowMinutesInZone, todayInZone } from '@/lib/dates';
 import { MarkButtons, projectAttendance } from '@/components/AttendanceClassRow';
+import HolidayBanner, { FreeDayBanner, collectDayHolidays, isHolidayClass, isHolidayEvent, isWeekendIso } from '@/components/HolidayBanner';
 import SetupEndedPrompt from '@/components/SetupEndedPrompt';
 import SyncStatusPill from '@/components/SyncStatusPill';
 import { Modal, PageHeader, PageSpinner } from '@/components/Ui';
@@ -395,10 +396,14 @@ const WeekRow = ({ days, mk, height, selected, today, classesOn, events, onPick,
         const isToday = d === today;
         const on = d === selected;
         const classes = classesOn(d);
-        const hidden = segs.filter((s) => s.lane >= maxLanes && s.from <= i && s.to >= i).length;
-        const room = height >= 104 ? Math.max(0, Math.floor((height - 30 - barsH) / 16)) : 0;
-        const shown = room >= classes.length ? classes.length : Math.max(0, room - 1);
         const dayEvents = events.filter((e) => e.start <= d && e.end >= d);
+        const hasHoliday =
+          dayEvents.some((e) => isHolidayEvent(e)) ||
+          (classes.length > 0 && classes.every((c) => isHolidayClass(c)));
+        const activeClasses = hasHoliday ? [] : classes.filter((c) => c.status !== 'cancelled');
+        const hidden = hasHoliday ? 0 : segs.filter((s) => s.lane >= maxLanes && s.from <= i && s.to >= i).length;
+        const room = height >= 104 ? Math.max(0, Math.floor((height - 30 - barsH) / 16)) : 0;
+        const shown = room >= activeClasses.length ? activeClasses.length : Math.max(0, room - 1);
         return (
           <TouchableOpacity
             key={d}
@@ -407,33 +412,45 @@ const WeekRow = ({ days, mk, height, selected, today, classesOn, events, onPick,
             delayLongPress={350}
             activeOpacity={0.7}
             accessibilityRole="button"
-            accessibilityLabel={`${fmtLong(d)}${dayEvents.length ? `, ${dayEvents.map((e) => e.title).join(', ')}` : ''}${classes.length ? `, ${plural(classes.length, 'class', 'classes')}` : ''}`}
+            accessibilityLabel={`${fmtLong(d)}${dayEvents.length ? `, ${dayEvents.map((e) => e.title).join(', ')}` : ''}${activeClasses.length ? `, ${plural(activeClasses.length, 'class', 'classes')}` : ''}`}
             style={[
               styles.mCell,
-              { height, backgroundColor: i >= 5 ? (dark ? 'rgba(255,255,255,0.03)' : colors.inset) : 'transparent', borderColor: 'transparent' },
-              on && tint(colors.accent, dark),
-              on && { borderWidth: 1, borderColor: colors.accent, borderTopColor: colors.accent },
+              {
+                height,
+                backgroundColor: hasHoliday
+                  ? (dark ? 'rgba(245,158,11,0.13)' : 'rgba(245,158,11,0.10)')
+                  : i >= 5
+                    ? (dark ? 'rgba(255,255,255,0.03)' : colors.inset)
+                    : 'transparent',
+                borderColor: hasHoliday ? (dark ? 'rgba(251,191,36,0.32)' : 'rgba(245,158,11,0.36)') : 'transparent',
+                borderWidth: hasHoliday ? 1 : 0,
+              },
+              on && tint(hasHoliday ? '#F59E0B' : colors.accent, dark),
+              on && { borderWidth: 1, borderColor: hasHoliday ? '#F59E0B' : colors.accent, borderTopColor: hasHoliday ? '#F59E0B' : colors.accent },
             ]}
           >
             <View style={{ opacity: inMonth ? 1 : 0.45 }}>
-              <View style={[styles.mNum, isToday && { backgroundColor: colors.accent }]}>
-                <Text style={[styles.mNumText, { color: isToday ? inkOn(colors.accent) : colors.ink }]}>{Number(d.slice(8))}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <View style={[styles.mNum, isToday && { backgroundColor: hasHoliday ? '#F59E0B' : colors.accent }]}>
+                  <Text style={[styles.mNumText, { color: isToday ? inkOn(colors.accent) : hasHoliday ? (dark ? '#FCD34D' : '#B45309') : colors.ink }]}>{Number(d.slice(8))}</Text>
+                </View>
+                {hasHoliday ? <Sun size={11} color={dark ? '#FCD34D' : '#B45309'} /> : null}
               </View>
               <View style={{ height: barsH }} />
-              {shown ? (
-                classes.slice(0, shown).map((c) => (
+              {hasHoliday ? null : shown ? (
+                activeClasses.slice(0, shown).map((c) => (
                   <View key={c.id} style={[styles.mClass, { borderLeftColor: classColor(c, isLate(c, d, today)), backgroundColor: alpha(classColor(c, isLate(c, d, today)), dark ? 0.24 : 0.14, colors.surface) }]}>
                     <Text numberOfLines={1} style={[styles.mClassText, { color: colors.ink }, c.status === 'cancelled' && styles.struck]}>{codeOf(c)}</Text>
                   </View>
                 ))
-              ) : classes.length ? (
+              ) : activeClasses.length ? (
                 <View style={styles.mDots}>
-                  {classes.slice(0, 4).map((c) => <Dot key={c.id} c={c} late={isLate(c, d, today)} />)}
-                  {classes.length > 4 ? <Text style={[styles.moreDots, { color: colors.body }]}>+{classes.length - 4}</Text> : null}
+                  {activeClasses.slice(0, 4).map((c) => <Dot key={c.id} c={c} late={isLate(c, d, today)} />)}
+                  {activeClasses.length > 4 ? <Text style={[styles.moreDots, { color: colors.body }]}>+{activeClasses.length - 4}</Text> : null}
                 </View>
               ) : null}
-              {(shown && shown < classes.length) || hidden ? (
-                <Text numberOfLines={1} style={[styles.mMore, { color: colors.muted }]}>+{(shown ? classes.length - shown : 0) + hidden}</Text>
+              {!hasHoliday && ((shown && shown < activeClasses.length) || hidden) ? (
+                <Text numberOfLines={1} style={[styles.mMore, { color: colors.muted }]}>+{(shown ? activeClasses.length - shown : 0) + hidden}</Text>
               ) : null}
             </View>
           </TouchableOpacity>
@@ -1753,6 +1770,14 @@ export default function Calendar() {
   const anyHidden = Object.values(hidden).some(Boolean);
   const dayClasses = allClassesOn(selected);
   const dayEvents = events.filter((e) => e.start <= selected && e.end >= selected);
+  const [showHolidayClasses, setShowHolidayClasses] = useState(false);
+  useEffect(() => {
+    setShowHolidayClasses(false);
+  }, [selected]);
+  const dayHolidays = collectDayHolidays(events, selected, dayClasses);
+  const otherDayEvents = dayEvents.filter((e) => !isHolidayEvent(e));
+  const allHolidayCancelled =
+    dayHolidays.length > 0 && dayClasses.length > 0 && dayClasses.every((c) => c.status === 'cancelled');
 
   const relTitle =
     selected === today
@@ -2159,7 +2184,13 @@ export default function Calendar() {
               </TouchableOpacity>
               <PrimaryBtn icon={Plus} label="Add" a11y={`Add event on ${fmtDm(selected)}`} onPress={() => startAdd(selected)} />
             </View>
-            {dayEvents.map((e) => (
+            <HolidayBanner
+              holidays={dayHolidays}
+              cancelledCount={allHolidayCancelled ? dayClasses.length : 0}
+              showClasses={showHolidayClasses}
+              onToggleClasses={allHolidayCancelled ? () => setShowHolidayClasses((v) => !v) : undefined}
+            />
+            {otherDayEvents.map((e) => (
               <EventCard key={`${selected}-${e.id}`} e={e} colors={colors} onDelete={onEventDelete} />
             ))}
             {selected < today && dayClasses.some((c) => attForClass(c)?.hasErp && (!c.status || c.status === 'pending')) ? (
@@ -2170,19 +2201,25 @@ export default function Calendar() {
                 </Text>
               </View>
             ) : null}
-            {dayClasses.map((c) => (
-              <ClassRow
-                key={c.id}
-                c={c}
-                date={selected}
-                today={today}
-                colors={colors}
-                att={attForClass(c)}
-                overallAtt={overallAtt}
-                busy={busyOccId === c.id}
-                onMark={handleClassMark}
-              />
-            ))}
+            {dayClasses.length === 0 ? (
+              dayHolidays.length === 0 ? (
+                <FreeDayBanner isToday={selected === today} isWeekend={isWeekendIso(selected)} />
+              ) : null
+            ) : (!allHolidayCancelled || showHolidayClasses) ? (
+              dayClasses.map((c) => (
+                <ClassRow
+                  key={c.id}
+                  c={c}
+                  date={selected}
+                  today={today}
+                  colors={colors}
+                  att={attForClass(c)}
+                  overallAtt={overallAtt}
+                  busy={busyOccId === c.id}
+                  onMark={handleClassMark}
+                />
+              ))
+            ) : null}
           </View>
         </Panel>
       ) : null}

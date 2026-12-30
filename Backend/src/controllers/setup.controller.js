@@ -12,6 +12,7 @@ import {
   updateSetupDetails,
   getDeleteImpact,
   deleteSetupWithChildren,
+  ensureSingleActiveSetupPointer,
 } from '../services/setup.service.js';
 
 // Only these fields can be set when a student creates a setup. ownerId comes from the token;
@@ -110,6 +111,16 @@ const getMySetups = asyncHandler(async (req, res) => {
   }
 
   const setups = await Setup.find(filter).sort({ createdAt: -1 });
+
+  if (!req.query.status || req.query.status === 'active') {
+    const active = setups.filter((s) => s.status !== 'archived');
+    if (active.length === 1 && String(req.user.activeSetupId || '') !== String(active[0]._id)) {
+      await User.updateOne(
+        { _id: req.user._id, activeSetupId: { $ne: active[0]._id } },
+        { $set: { activeSetupId: active[0]._id } }
+      );
+    }
+  }
 
   return res
     .status(200)
@@ -353,11 +364,12 @@ const archiveSetup = asyncHandler(async (req, res) => {
   await setup.save();
   clearSetupCache(setup._id);
 
-  // Clear the pointer only if it still targets this setup
+  // Clear the pointer only if it still targets this setup, then auto-promote if 1 active remains
   await User.updateOne(
     { _id: req.user._id, activeSetupId: setup._id },
     { $unset: { activeSetupId: 1 } }
   );
+  await ensureSingleActiveSetupPointer(req.user._id);
 
   return res
     .status(200)

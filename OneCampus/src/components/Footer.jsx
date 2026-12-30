@@ -15,7 +15,7 @@ const LINKS = [
   { to: '/dashboard', label: 'Today', auth: true },
   { to: '/timetable', label: 'Timetable', auth: true },
   { to: '/attendance', label: 'Attendance', auth: true },
-  { to: '/cr-studio', label: 'CR Studio', auth: true },
+  { to: '/cr-studio', label: 'CR Studio', auth: true, bitOnly: true },
   { to: '/register', label: 'Get started', guest: true },
   { to: '/login', label: 'Log in', guest: true },
   { to: '/support', label: 'Support' },
@@ -29,7 +29,11 @@ const Footer = () => {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
 
-  const links = LINKS.filter((l) => (l.auth ? user : l.guest ? !user && !loading : true));
+  const links = LINKS.filter(
+    (l) =>
+      (l.auth ? user : l.guest ? !user && !loading : true) &&
+      (!l.bitOnly || user?.campusMode !== 'general')
+  );
   const columns = width >= 600 ? links.length : links.length % 3 === 0 && width >= 340 ? 3 : 2;
   const accent = colors.accentSoft || colors.accentInk || colors.accent;
   const line = dark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.10)';

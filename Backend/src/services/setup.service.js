@@ -373,8 +373,29 @@ const deleteSetupWithChildren = async (setup, userId, { alsoUnpublish = false } 
     { $unset: { activeSetupId: 1 } }
   );
 
+  await ensureSingleActiveSetupPointer(userId);
+
   await purgeSetupData(setup._id);
   return summary;
+};
+
+/**
+ * If the user has exactly one active setup, ensure their `activeSetupId` points to it.
+ * Returns that setup's ObjectId when promoted, or null otherwise.
+ */
+const ensureSingleActiveSetupPointer = async (userId) => {
+  if (!userId) return null;
+  const active = await Setup.find({ ownerId: userId, status: 'active' })
+    .select('_id')
+    .limit(2)
+    .lean();
+  if (active.length !== 1) return null;
+  const onlyId = active[0]._id;
+  await User.updateOne(
+    { _id: userId, activeSetupId: { $ne: onlyId } },
+    { $set: { activeSetupId: onlyId } }
+  );
+  return onlyId;
 };
 
 export {
@@ -384,4 +405,5 @@ export {
   getDeleteImpact,
   purgeSetupData,
   deleteSetupWithChildren,
+  ensureSingleActiveSetupPointer,
 };

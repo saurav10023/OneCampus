@@ -54,29 +54,43 @@ const buildSnapshot = async (setup) => {
 };
 
 // Creates the copy. Attendance statuses are never copied
-const createSetupFromSnapshot = async ({ snapshot, ownerId, setupId, publicationId, versionNumber }) => {
-  const setup = await Setup.create({
-    _id: setupId,
-    ownerId,
-    ...snapshot.setup,
-    sourcePublicationId: publicationId,
-    sourceVersionNumber: versionNumber,
-  });
+const createSetupFromSnapshot = async ({
+  snapshot,
+  ownerId,
+  setupId,
+  publicationId,
+  versionNumber,
+  session = null,
+  skipOccurrenceGeneration = false,
+}) => {
+  const opts = session ? { session } : {};
+  const [setup] = await Setup.create(
+    [
+      {
+        _id: setupId,
+        ownerId,
+        ...snapshot.setup,
+        sourcePublicationId: publicationId,
+        sourceVersionNumber: versionNumber,
+      },
+    ],
+    opts
+  );
 
   const subjectIdByKey = new Map();
   const subjects = snapshot.subjects.map((s) => {
-  const _id = new mongoose.Types.ObjectId();
-  subjectIdByKey.set(s.key, _id);
-  return {
-    _id,
-    setupId,
-    name: s.name,
-    nameKey: toNameKey(s.name),
-    code: s.code ?? undefined,
-    origin: SUBJECT_ORIGIN.SHARED_COPY,
-  };
+    const _id = new mongoose.Types.ObjectId();
+    subjectIdByKey.set(s.key, _id);
+    return {
+      _id,
+      setupId,
+      name: s.name,
+      nameKey: toNameKey(s.name),
+      code: s.code ?? undefined,
+      origin: SUBJECT_ORIGIN.SHARED_COPY,
+    };
   });
-  await Subject.insertMany(subjects);
+  if (subjects.length) await Subject.insertMany(subjects, opts);
 
   const rules = snapshot.recurringRules.map(({ subjectKey, ...rule }) => ({
     ...rule,
@@ -87,7 +101,7 @@ const createSetupFromSnapshot = async ({ snapshot, ownerId, setupId, publication
     classType: rule.classType ?? undefined,
     group: rule.group ?? null,
   }));
-  if (rules.length) await RecurringRule.insertMany(rules);
+  if (rules.length) await RecurringRule.insertMany(rules, opts);
 
   // Drafts (confirmedAt null): they cancel nothing until the student reviews and confirms them
   const events = (snapshot.holidays ?? []).map((h) => ({
@@ -102,9 +116,11 @@ const createSetupFromSnapshot = async ({ snapshot, ownerId, setupId, publication
     source: 'manual',
     confirmedAt: null,
   }));
-  if (events.length) await CalendarEvent.insertMany(events);
+  if (events.length) await CalendarEvent.insertMany(events, opts);
 
-  await generateOccurrences(setupId, setup.startDate, setup.endDate);
+  if (!skipOccurrenceGeneration) {
+    await generateOccurrences(setupId, setup.startDate, setup.endDate);
+  }
   return setup;
 };
 

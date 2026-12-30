@@ -8,3 +8,11 @@
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
 # Add any project specific keep options here:
+
+# Keep Notifee receivers, services, and core classes in Play Store / R8 release builds
+-keep class io.invertase.notifee.** { *; }
+-keep class app.notifee.core.** { *; }
+-dontwarn app.notifee.core.**
+-keepclassmembers class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context,androidx.work.WorkerParameters);
+}

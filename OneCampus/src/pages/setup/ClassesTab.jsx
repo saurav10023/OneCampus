@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   Archive,
@@ -19,6 +19,7 @@ import {
 import { rulesApi, subjectsApi, extraApi, errMsg } from '@/api/endpoints';
 import { getCached, hydratePersistedValue, isSameSnapshot, setCached } from '@/lib/appCache';
 import { isNetworkOfflineError, useNetworkOffline, useOnReconnect } from '@/lib/offlineQueue';
+import { AuthContext } from '@/context/AuthContext';
 import { useSearchParams } from '@/lib/router';
 import { WEEKDAYS } from '@/lib/dates';
 import { Alert, Field, PageSpinner } from '@/components/Ui';
@@ -27,6 +28,7 @@ import { FormLabel, FormModal, shortOf, useNoteDialog } from '@/components/FormK
 import { useThemeTokens } from '@/styles/darkTheme';
 import { FadeIn, Tabs } from '@/components/Ux';
 import BitAddClasses from '@/components/BitAddClasses';
+import GeneralAddClasses from '@/components/GeneralAddClasses';
 
 const CLASS_TYPES = ['lecture', 'lab', 'tutorial'];
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -334,6 +336,8 @@ const ExtraCard = ({ a, subj, readOnly, onEdit, onRemove }) => {
 /* ---------- tab ---------- */
 
 const ClassesTab = ({ setupId, setup, readOnly }) => {
+  const user = useContext(AuthContext)?.user;
+  const isGeneral = user?.campusMode === 'general';
   const [searchParams, setSearchParams] = useSearchParams();
   const { colors, dark } = useThemeTokens();
   const clsKey = `setup:${setupId}:classes`;
@@ -350,6 +354,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
   const [view, setView] = useState('day');
   const [tab, setTab] = useState('week');
   const [bitOpen, setBitOpen] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [openMap, setOpenMap] = useState({});
 
@@ -437,7 +442,8 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
       setFormError('');
       setOverlapOk(false);
     } else if (action === 'grid') {
-      setBitOpen(true);
+      if (isGeneral) setCustomOpen(true);
+      else setBitOpen(true);
     } else if (action === 'match') {
       setMf({ subjectId: '', collegeAttended: '', collegeHeld: '', note: '' });
       setMErrors({});
@@ -456,7 +462,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
     const next = new URLSearchParams(searchParams);
     next.delete('action');
     setSearchParams(next, { replace: true });
-  }, [loading, readOnly, subjects.length, searchParams, setSearchParams]);
+  }, [loading, readOnly, isGeneral, subjects.length, searchParams, setSearchParams]);
 
   const subjOf = useMemo(() => {
     const m = {};
@@ -961,9 +967,9 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
           <View style={styles.formatGrid}>
             <Pressable
               disabled={noSubjects}
-              onPress={() => setBitOpen(true)}
+              onPress={() => (isGeneral ? setCustomOpen(true) : setBitOpen(true))}
               accessibilityRole="button"
-              accessibilityLabel="BIT Format (Recommended)"
+              accessibilityLabel="Add or edit classes using grid (Recommended)"
               accessibilityState={{ disabled: noSubjects }}
               style={({ pressed }) => [
                 styles.formatCard,
@@ -974,12 +980,12 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
             >
               <View style={styles.formatTop}>
                 <Text style={[styles.itemName, { color: colors.ink }]} numberOfLines={1}>
-                  BIT Format
+                  Add or edit
                 </Text>
-                <Pill tone="green">Best</Pill>
+                <Pill tone="green">Recommended</Pill>
               </View>
               <Text style={[styles.meta, { color: colors.muted }]} numberOfLines={1}>
-                Quick period grid
+                {isGeneral ? 'Custom timetable grid' : 'BIT period grid'}
               </Text>
             </Pressable>
 
@@ -1126,7 +1132,7 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         </View>
         {!readOnly ? (
           <View style={styles.extraBtns}>
-            <Btn icon={Scale} label="Match college" onPress={openMatch} disabled={noSubjects} style={styles.flex1} />
+            <Btn icon={Scale} label="Correct attendance" onPress={openMatch} disabled={noSubjects} style={styles.flex1} />
             <Btn primary icon={Plus} label="Add extra" onPress={() => openExtra(null)} disabled={noSubjects} style={styles.flex1} />
           </View>
         ) : null}
@@ -1421,8 +1427,25 @@ const ClassesTab = ({ setupId, setup, readOnly }) => {
         setup={setup}
         subjects={subjects}
         rules={active}
+        onSwitchToCustom={() => {
+          setBitOpen(false);
+          setCustomOpen(true);
+        }}
         onDone={(n) => {
-          setNotice(`${n} class${n === 1 ? '' : 'es'} added.`);
+          if (n > 0) setNotice(`${n} class${n === 1 ? '' : 'es'} added.`);
+          load();
+        }}
+      />
+
+      <GeneralAddClasses
+        open={customOpen}
+        onClose={() => setCustomOpen(false)}
+        setupId={setupId}
+        setup={setup}
+        subjects={subjects}
+        rules={active}
+        onDone={(n) => {
+          if (n > 0) setNotice(`${n} class${n === 1 ? '' : 'es'} added.`);
           load();
         }}
       />

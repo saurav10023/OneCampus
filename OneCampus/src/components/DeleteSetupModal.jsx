@@ -1,24 +1,30 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { errMsg, setupsApi } from '@/api/endpoints';
 import { AuthContext } from '@/context/AuthContext';
+import ConfirmDeleteCountdown, { DELETE_DELAY_SECONDS } from '@/components/ConfirmDeleteCountdown';
 import { Alert, Button, Modal } from '@/components/Ui';
 import { useThemeTokens } from '@/styles/darkTheme';
 
-const DELETE_DELAY = 5;
+const LISTING_OPTIONS = [
+  { value: true, title: 'Take the listing down', hint: 'Copies people already made keep working' },
+  { value: false, title: 'Keep it listed', hint: 'It can no longer be refreshed' },
+];
 
 const DeleteSetupModalInner = ({ setup, onClose, onDeleted, impact: givenImpact = null }) => {
   const refreshUser = useContext(AuthContext)?.refreshUser;
   const { colors, dark } = useThemeTokens();
+  const { width, fontScale } = useWindowDimensions();
+  const stackButtons = width < 340 || fontScale > 1.3;
 
   const [step, setStep] = useState('confirm'); // 'confirm' | 'counting' | 'deleting'
-  const [countdown, setCountdown] = useState(DELETE_DELAY);
   const [alsoUnpublish, setAlsoUnpublish] = useState(null);
   const [deleteError, setDeleteError] = useState('');
   const [fetchedImpact, setFetchedImpact] = useState(null);
 
   const published = Boolean(setup?.publishedAs);
   const impact = givenImpact ?? fetchedImpact;
+  const needsChoice = published && alsoUnpublish === null;
 
   useEffect(() => {
     if (givenImpact || !setup?._id) return undefined;
@@ -37,154 +43,114 @@ const DeleteSetupModalInner = ({ setup, onClose, onDeleted, impact: givenImpact 
     setStep('deleting');
     try {
       await setupsApi.remove(setup._id, setup.name, published ? alsoUnpublish : undefined);
-      await refreshUser();
-      onDeleted?.(setup);
     } catch (e) {
       setDeleteError(errMsg(e, 'Could not delete the setup'));
       setStep('confirm');
+      return;
     }
+    // The setup is already gone, so a failed refresh must not report a failed delete.
+    try {
+      await refreshUser?.();
+    } catch {}
+    onDeleted?.(setup);
   };
-
-  useEffect(() => {
-    if (step !== 'counting') return undefined;
-    const t = setTimeout(() => {
-      if (countdown <= 1) remove();
-      else setCountdown((c) => c - 1);
-    }, 1000);
-    if (typeof t.unref === 'function') t.unref();
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, countdown]);
 
   const handleClose = () => {
-    if (step === 'deleting') return;
-    onClose?.();
+    if (step !== 'deleting') onClose?.();
   };
 
-  const counts = impact?.counts || {};
+  const startCountdown = () => {
+    setDeleteError('');
+    setStep('counting');
+  };
 
   return (
     <Modal open onClose={handleClose} title={step === 'confirm' ? 'Delete this setup?' : 'Deleting setup'}>
-      {step === 'confirm' ? (
-        <View style={s.stack}>
-          <Text style={[s.body, { color: colors.body }]}>
-            <Text style={{ fontWeight: '700', color: colors.ink }}>{setup?.name}</Text> and everything inside it will be
-            permanently deleted. This cannot be undone.
-          </Text>
+      <View style={s.container}>
+        {step === 'confirm' ? (
+          <>
+            <Text style={[s.body, { color: colors.body }]}>
+              <Text style={[s.name, { color: colors.ink }]}>{setup?.name}</Text> and everything in it will be
+              permanently deleted.
+            </Text>
 
-          {impact?.counts ? (
-            <View style={s.statsRow}>
-              {[
-                ['Subjects', counts.subjects ?? 0],
-                ['Classes', counts.occurrences ?? 0],
-                ['Marks', counts.attendanceRecords ?? 0],
-              ].map(([label, value]) => (
-                <View key={label} style={[s.statTile, { backgroundColor: colors.inset, borderColor: colors.lineSoft }]}>
-                  <Text style={[s.statVal, { color: colors.ink }]}>{value}</Text>
-                  <Text style={[s.statLbl, { color: colors.muted }]}>{label}</Text>
-                </View>
-              ))}
-            </View>
-          ) : null}
-
-          {published ? (
-            <View
-              style={[
-                s.fieldset,
-                {
-                  backgroundColor: colors.inset,
-                  borderColor: colors.line,
-                },
-              ]}
-            >
-              <Text style={[s.legend, { color: colors.ink }]}>
-                This setup is published. What should happen to the listing?
-              </Text>
-              {[
-                [true, 'Take the listing down (copies people already made keep working)'],
-                [false, 'Keep it listed (it can no longer be refreshed)'],
-              ].map(([value, label]) => {
-                const selected = alsoUnpublish === value;
-                return (
-                  <Pressable
-                    key={String(value)}
-                    onPress={() => setAlsoUnpublish(value)}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: selected }}
-                    style={({ pressed }) => [
-                      s.radioRow,
-                      {
-                        backgroundColor: selected
-                          ? dark
-                            ? 'rgba(37,99,235,0.16)'
-                            : colors.brandBg
-                          : pressed
-                            ? colors.hover
-                            : 'transparent',
-                        borderColor: selected ? colors.accent : 'transparent',
-                      },
-                    ]}
+            {impact?.counts ? (
+              <View style={[s.stats, { backgroundColor: colors.inset, borderColor: colors.lineSoft }]}>
+                {[
+                  ['Subjects', impact.counts.subjects],
+                  ['Classes', impact.counts.occurrences],
+                  ['Marks', impact.counts.attendanceRecords],
+                ].map(([label, value], i) => (
+                  <View
+                    key={label}
+                    style={[s.stat, i > 0 && { borderLeftWidth: StyleSheet.hairlineWidth, borderColor: colors.line }]}
                   >
-                    <View
-                      style={[
-                        s.radioOuter,
+                    <Text style={[s.statVal, { color: colors.ink }]}>{value ?? 0}</Text>
+                    <Text style={[s.statLbl, { color: colors.muted }]}>{label}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
+            {published ? (
+              <View style={s.options} accessibilityRole="radiogroup">
+                <Text style={[s.legend, { color: colors.ink }]}>This setup is published. Choose one:</Text>
+                {LISTING_OPTIONS.map(({ value, title, hint }) => {
+                  const selected = alsoUnpublish === value;
+                  return (
+                    <Pressable
+                      key={title}
+                      onPress={() => setAlsoUnpublish(value)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      style={({ pressed }) => [
+                        s.option,
                         {
-                          borderColor: selected ? colors.accent : colors.lineStrong,
-                          backgroundColor: selected ? colors.accent : colors.surface,
+                          backgroundColor: selected
+                            ? dark
+                              ? 'rgba(37,99,235,0.16)'
+                              : colors.brandBg
+                            : pressed
+                              ? colors.hover
+                              : colors.inset,
+                          borderColor: selected ? colors.accent : colors.lineSoft,
                         },
                       ]}
                     >
-                      {selected ? <View style={s.radioInner} /> : null}
-                    </View>
-                    <Text style={[s.radioText, { color: colors.ink }]}>{label}</Text>
-                  </Pressable>
-                );
-              })}
+                      <View style={[s.radio, { borderColor: selected ? colors.accent : colors.lineStrong }]}>
+                        {selected ? <View style={[s.radioDot, { backgroundColor: colors.accent }]} /> : null}
+                      </View>
+                      <View style={s.optionText}>
+                        <Text style={[s.optionTitle, { color: colors.ink }]}>{title}</Text>
+                        <Text style={[s.optionHint, { color: colors.muted }]}>{hint}</Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+
+            {deleteError ? <Alert type="error">{deleteError}</Alert> : null}
+
+            <View style={[s.buttons, stackButtons && s.buttonsStacked]}>
+              <Button variant="glass" onPress={handleClose} style={!stackButtons && s.flex}>
+                Cancel
+              </Button>
+              <Button variant="danger" disabled={needsChoice} onPress={startCountdown} style={!stackButtons && s.flex}>
+                Delete setup
+              </Button>
             </View>
-          ) : null}
-
-          {deleteError ? <Alert type="error">{deleteError}</Alert> : null}
-
-          <View style={s.btnRow}>
-            <Button variant="glass" onPress={handleClose} style={s.flexBtn}>
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              disabled={published && alsoUnpublish === null}
-              onPress={() => {
-                setDeleteError('');
-                setCountdown(DELETE_DELAY);
-                setStep('counting');
-              }}
-              style={s.flexBtn}
-            >
-              Yes, delete
-            </Button>
-          </View>
-        </View>
-      ) : (
-        <View style={s.countingWrap}>
-          <View
-            accessibilityLabel={step === 'counting' ? `${countdown} seconds left` : 'Deleting'}
-            style={[s.timerRing, { borderColor: colors.badSolid }]}
-          >
-            <Text style={[s.timerText, { color: colors.badFg }]}>
-              {step === 'counting' ? countdown : '…'}
-            </Text>
-          </View>
-          <Text style={[s.bodyCenter, { color: colors.body }]}>
-            {step === 'counting'
-              ? `Deletes in ${DELETE_DELAY} seconds unless you stop it.`
-              : 'Deleting now. Please wait.'}
-          </Text>
-          {step === 'counting' ? (
-            <Button variant="glass" onPress={handleClose} style={{ width: '100%' }}>
-              Stop, keep my setup
-            </Button>
-          ) : null}
-        </View>
-      )}
+          </>
+        ) : (
+          <ConfirmDeleteCountdown
+            seconds={DELETE_DELAY_SECONDS}
+            busy={step === 'deleting'}
+            itemLabel="my setup"
+            onStop={handleClose}
+            onComplete={remove}
+          />
+        )}
+      </View>
     </Modal>
   );
 };
@@ -195,56 +161,31 @@ const DeleteSetupModal = ({ open, setup, ...rest }) =>
 export default DeleteSetupModal;
 
 const s = StyleSheet.create({
-  stack: { gap: 14, paddingBottom: 6 },
-  body: { fontSize: 13.5, lineHeight: 20 },
-  bodyCenter: { fontSize: 13.5, lineHeight: 20, textAlign: 'center' },
-  statsRow: { flexDirection: 'row', gap: 8 },
-  statTile: {
-    flex: 1,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-  },
-  statVal: { fontSize: 17, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  statLbl: { fontSize: 11, marginTop: 2 },
-  fieldset: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 12,
-    gap: 8,
-  },
+  container: { width: '100%', maxWidth: 420, alignSelf: 'center', gap: 12, paddingBottom: 4 },
+  body: { fontSize: 13.5, lineHeight: 19 },
+  name: { fontWeight: '700' },
+  stats: { flexDirection: 'row', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 8 },
+  stat: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
+  statVal: { fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  statLbl: { fontSize: 11 },
+  options: { gap: 6 },
   legend: { fontSize: 12.5, fontWeight: '700' },
-  radioRow: {
+  option: {
+    minHeight: 48,
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 10,
-    padding: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     borderRadius: 12,
     borderWidth: 1,
   },
-  radioOuter: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 1,
-  },
-  radioInner: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#FFFFFF' },
-  radioText: { flex: 1, fontSize: 13, lineHeight: 18 },
-  btnRow: { flexDirection: 'row', gap: 10 },
-  flexBtn: { flex: 1 },
-  countingWrap: { alignItems: 'center', gap: 16, paddingVertical: 8 },
-  timerRing: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    borderWidth: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  timerText: { fontSize: 30, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  radioDot: { width: 10, height: 10, borderRadius: 5 },
+  optionText: { flex: 1 },
+  optionTitle: { fontSize: 13, fontWeight: '600' },
+  optionHint: { fontSize: 11.5, lineHeight: 15 },
+  buttons: { flexDirection: 'row', gap: 8 },
+  buttonsStacked: { flexDirection: 'column-reverse' },
+  flex: { flex: 1 },
 });

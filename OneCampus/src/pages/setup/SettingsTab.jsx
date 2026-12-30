@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Archive, Check, ChevronDown, ChevronUp, Lock, Trash2 } from 'lucide-react-native';
-import { setupsApi, errMsg, pick, toDateInput } from '@/api/endpoints';
+import { Clipboard, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Archive, Check, ChevronDown, ChevronUp, Copy, Link2, Lock, RefreshCw, Share2, Trash2 } from 'lucide-react-native';
+import { publicationsApi, setupsApi, errMsg, pick, toDateInput } from '@/api/endpoints';
 import { useAuth } from '@/context/AuthContext';
 import { useNavigate, useSearchParams } from '@/lib/router';
 import { Alert, Warnings } from '@/components/Ui';
 import SetupForm from '@/components/SetupForm';
+import GeneralSetupForm from '@/components/GeneralSetupForm';
 import DeleteSetupModal from '@/components/DeleteSetupModal';
 import { ConfirmDialog, FadeIn, Skeleton } from '@/components/Ux';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -95,12 +96,98 @@ const Note = ({ icon: Icon, color, textColor, children }) => {
   );
 };
 
+const PublishShareCard = ({ setup, colors, dark }) => {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [pub, setPub] = useState(setup?.publishedAs || null);
+  const [copied, setCopied] = useState('');
+
+  const publishNow = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      const res = await publicationsApi.publish(setup._id, {});
+      setPub(pick(res, 'publication') || res);
+    } catch (e) {
+      setErr(errMsg(e, 'Could not publish setup.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyValue = (key, value) => {
+    if (!value) return;
+    try {
+      Clipboard?.setString?.(String(value));
+    } catch {
+      /* noop */
+    }
+    setCopied(key);
+    setTimeout(() => setCopied((prev) => (prev === key ? '' : prev)), 1800);
+  };
+
+  const shareNative = async () => {
+    const code = pub?.shareCode || (typeof pub === 'string' ? pub : '');
+    if (!code) return;
+    await Share.share({
+      message: `Join "${setup.name}" on BitAttend!\nShare code: ${code}\nLink: https://bitattend.vercel.app/shared/${code}`,
+    }).catch(() => {});
+  };
+
+  const shareCode = pub?.shareCode || (typeof setup?.publishedAs === 'object' ? setup.publishedAs?.shareCode : '');
+  const shareLink = shareCode ? `https://bitattend.vercel.app/shared/${shareCode}` : '';
+
+  return (
+    <View style={[styles.card, styles.pad, surface(colors, dark)]}>
+      <View style={styles.actions}>
+        <View style={[styles.iconTile, { backgroundColor: colors.brandBg, borderColor: colors.brandLine, borderWidth: 1 }]}>
+          <Share2 size={15} color={colors.accent} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={[styles.itemName, { color: colors.ink }]}>Publish &amp; share with classmates</Text>
+          <Text style={[styles.meta, { color: colors.muted }]}>
+            {shareCode ? `Share code: ${shareCode}` : 'Generate a share code & link so classmates can copy your timetable in 1 tap.'}
+          </Text>
+        </View>
+      </View>
+      {err ? <Alert type="error">{err}</Alert> : null}
+      <View style={styles.actions}>
+        {shareCode ? (
+          <Btn
+            icon={copied === 'code' ? Check : Copy}
+            iconColor={copied === 'code' ? colors.okSolid : undefined}
+            label={copied === 'code' ? 'Copied code!' : `Code: ${shareCode}`}
+            onPress={() => copyValue('code', shareCode)}
+          />
+        ) : null}
+        {shareLink ? (
+          <Btn
+            icon={copied === 'link' ? Check : Link2}
+            iconColor={copied === 'link' ? colors.okSolid : undefined}
+            label={copied === 'link' ? 'Copied link!' : 'Copy link'}
+            onPress={() => copyValue('link', shareLink)}
+          />
+        ) : null}
+        <Btn
+          icon={shareCode ? RefreshCw : Share2}
+          label={shareCode ? 'Refresh listing' : 'Publish & get code'}
+          busy={busy}
+          onPress={publishNow}
+        />
+        {shareCode ? (
+          <Btn icon={Share2} label="Share" onPress={shareNative} />
+        ) : null}
+      </View>
+    </View>
+  );
+};
+
 /* ---------- tab ---------- */
 
 const SettingsTab = ({ setup, onUpdated, readOnly }) => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { colors, dark } = useThemeTokens();
 
   const [saving, setSaving] = useState(false);
@@ -203,7 +290,11 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
       ) : null}
 
       <View style={[styles.card, styles.pad, surface(colors, dark)]}>
-        <SetupForm initial={setup} submitLabel="Save changes" loading={saving} disabled={readOnly} onSubmit={save} />
+        {user?.campusMode === 'general' ? (
+          <GeneralSetupForm initial={setup} ownerName={user?.fullName?.split(/\s+/)[0]} submitLabel="Save changes" loading={saving} disabled={readOnly} onSubmit={save} />
+        ) : (
+          <SetupForm initial={setup} submitLabel="Save changes" loading={saving} disabled={readOnly} onSubmit={save} />
+        )}
         <Text style={[styles.meta, { color: colors.muted }]}>Changing the start or end date re-counts your classes.</Text>
       </View>
 
@@ -227,6 +318,11 @@ const SettingsTab = ({ setup, onUpdated, readOnly }) => {
             <Btn label="Cancel" disabled={saving} onPress={() => setPendingLeave(null)} />
           </View>
         </View>
+      ) : null}
+
+      {/* ---------- publish & share ---------- */}
+      {!readOnly ? (
+        <PublishShareCard setup={setup} colors={colors} dark={dark} />
       ) : null}
 
       {/* ---------- archive (when active) ---------- */}

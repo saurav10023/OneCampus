@@ -1,18 +1,27 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  ArrowLeft, ArrowRight, AtSign, Check, ChevronDown, Eye, EyeOff,
+  ArrowLeft, ArrowRight, AtSign, Building2, Check, ChevronDown, Eye, EyeOff,
   GraduationCap, Hash, KeyRound, Lock, Mail, Phone, User,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { Link, Navigate, useNavigate } from '@/lib/router';
 import { Alert } from '@/components/Ui';
 import { AuthHero, AuthInput, AuthServerStatus, AuthTabs, FadeIn, useShake, useSubmitElapsed } from '@/components/AuthKit';
+import SearchSelect from '@/components/SearchSelect';
 import { useBackendWarmup } from '@/api/warmup';
-import { errMsg } from '@/api/endpoints';
+import { collegesApi, errMsg } from '@/api/endpoints';
 import { useThemeTokens } from '@/styles/darkTheme';
 import { useScroll } from '@/ScrollToTop';
-import { BRANCHES, BRANCH_LABELS, SECTIONS, SECTION_HINT } from '@/lib/academic';
+import {
+  BRANCHES,
+  BRANCH_LABELS,
+  GENERAL_PROGRAM_OPTIONS,
+  GENERAL_SECTION_OPTIONS,
+  POPULAR_COLLEGES,
+  SECTIONS,
+  SECTION_HINT,
+} from '@/lib/academic';
 
 /* ---------- Glass theme (same as Login) ---------- */
 
@@ -216,6 +225,8 @@ const Register = () => {
   const progress = useRef(new Animated.Value(1 / 3)).current;
 
   const [step, setStep] = useState(0);
+  const [campusMode, setCampusMode] = useState('bit_mesra');
+  const [extraColleges, setExtraColleges] = useState([]);
   const [branchOpen, setBranchOpen] = useState(false);
   const [form, setForm] = useState(() => ({
     ...Object.fromEntries(TEXT_FIELDS.map((f) => [f.name, ''])),
@@ -223,6 +234,33 @@ const Register = () => {
     branch: '',
     section: 'A',
   }));
+
+  useEffect(() => {
+    let alive = true;
+    collegesApi
+      .list()
+      .then((list) => {
+        if (alive && Array.isArray(list)) setExtraColleges(list);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const collegeOptions = useMemo(() => {
+    const seen = new Set();
+    const out = [];
+    for (const c of [...extraColleges, ...POPULAR_COLLEGES]) {
+      const name = String(c || '').trim();
+      if (!name) continue;
+      const k = name.toLowerCase();
+      if (k === 'bit mesra, ranchi' || k === 'bit mesra' || seen.has(k)) continue;
+      seen.add(k);
+      out.push(name);
+    }
+    return out;
+  }, [extraColleges]);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -265,9 +303,9 @@ const Register = () => {
       if (!/^\d{10}$/.test(mobile)) return 'Enter a valid 10-digit mobile number.';
     }
     if (i === 1) {
-      if (!form.college) return 'Select your college.';
-      if (!form.branch) return 'Select your branch.';
-      if (!form.section) return 'Select your section.';
+      if (!form.college.trim()) return campusMode === 'general' ? 'Select or add your college.' : 'Select your college.';
+      if (!form.branch.trim()) return campusMode === 'general' ? 'Select your degree / branch.' : 'Select your branch.';
+      if (campusMode === 'bit_mesra' && !form.section) return 'Select your section.';
     }
     if (i === 2) {
       if (password.length < 8) return 'Your password must be at least 8 characters.';
@@ -299,7 +337,14 @@ const Register = () => {
       }
     }
 
-    const payload = { password, mobile, college: form.college, branch: form.branch, section: form.section };
+    const payload = {
+      password,
+      mobile,
+      campusMode,
+      college: campusMode === 'bit_mesra' ? COLLEGES[0] : form.college.trim(),
+      branch: form.branch.trim(),
+      section: campusMode === 'general' ? (form.section || 'None').trim() : form.section,
+    };
     TEXT_FIELDS.forEach(({ name }) => {
       const v = form[name].trim();
       if (name !== 'mobile' && v) payload[name] = v;
@@ -404,118 +449,185 @@ const Register = () => {
 
                 {step === 1 ? (
                   <>
-                    <SectionLabel>College</SectionLabel>
-                    {COLLEGES.map((c) => (
-                      <InfoRow key={c} avatar={c[0]} title={c} selected={form.college === c} onPress={() => setValue('college')(c)} />
-                    ))}
-
-                    <SectionLabel>Branch</SectionLabel>
-                    <Pressable
-                      onPress={() => setBranchOpen((o) => !o)}
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: branchOpen }}
-                      style={({ pressed }) => [
-                        styles.row,
-                        dark
-                          ? flat({ pressed })
-                          : { backgroundColor: pressed ? colors.lineSoft : colors.inset, borderWidth: 1, borderColor: colors.line },
-                      ]}
-                    >
-                      <View style={[styles.branchBadge, { backgroundColor: form.branch ? colors.accent : colors.surface }]}>
-                        {form.branch ? (
-                          <Text style={[styles.branchBadgeText, { color: dark && form.branch ? '#09090B' : '#FFFFFF' }]}>{form.branch}</Text>
-                        ) : (
-                          <GraduationCap size={15} color={colors.muted} strokeWidth={2} />
-                        )}
-                      </View>
-                      <View style={styles.rowMeta}>
-                        <Text style={[styles.rowTitle, { color: form.branch ? colors.ink : colors.muted }]} numberOfLines={1}>
-                          {form.branch ? (BRANCH_LABELS[form.branch] || form.branch) : 'Select your branch'}
-                        </Text>
-                      </View>
-                      <ChevronDown
-                        size={16}
-                        color={colors.muted}
-                        strokeWidth={2.1}
-                        style={{ transform: [{ rotate: branchOpen ? '180deg' : '0deg' }] }}
+                    <SectionLabel>Campus</SectionLabel>
+                    <View style={styles.chipWrap}>
+                      <Chip
+                        label="BIT Mesra, Ranchi"
+                        style={styles.chipFlex}
+                        selected={campusMode === 'bit_mesra'}
+                        onPress={() => {
+                          setCampusMode('bit_mesra');
+                          setForm((f) => ({
+                            ...f,
+                            college: COLLEGES[0],
+                            branch: BRANCHES.includes(f.branch) ? f.branch : '',
+                            section: SECTIONS.includes(f.section) ? f.section : 'A',
+                          }));
+                        }}
                       />
-                    </Pressable>
+                      <Chip
+                        label="Other College"
+                        style={styles.chipFlex}
+                        selected={campusMode === 'general'}
+                        onPress={() => {
+                          setCampusMode('general');
+                          setBranchOpen(false);
+                          setForm((f) => ({
+                            ...f,
+                            college: f.college === COLLEGES[0] ? '' : f.college,
+                            section: f.section || 'None',
+                          }));
+                        }}
+                      />
+                    </View>
 
-                    {branchOpen ? (
-                      <View
-                        style={[
-                          styles.branchMenu,
-                          {
-                            backgroundColor: dark ? DARK.fill : colors.inset,
-                            borderColor: dark ? DARK.line : colors.line,
-                          },
-                        ]}
-                      >
-                        {BRANCHES.map((b) => {
-                          const selected = form.branch === b;
-                          return (
-                            <Pressable
-                              key={b}
-                              onPress={() => {
-                                setValue('branch')(b);
-                                setBranchOpen(false);
-                              }}
-                              style={({ pressed }) => [
-                                styles.branchOption,
-                                selected && { backgroundColor: colors.accent },
-                                !selected && pressed && { backgroundColor: dark ? DARK.press : colors.lineSoft },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.branchOptionTitle,
-                                  { color: selected ? (dark ? '#09090B' : '#FFFFFF') : colors.ink },
-                                ]}
-                                numberOfLines={1}
-                              >
-                                {BRANCH_LABELS[b] || b}
-                              </Text>
-                              <View style={styles.branchOptionRight}>
-                                <View
-                                  style={[
-                                    styles.branchCodePill,
-                                    {
-                                      backgroundColor: selected
-                                        ? (dark ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.22)')
-                                        : (dark ? 'rgba(255,255,255,0.08)' : colors.surface),
-                                    },
+                    {campusMode === 'general' ? (
+                      <>
+                        <SearchSelect
+                          label="College / University"
+                          required
+                          value={form.college}
+                          onChange={setValue('college')}
+                          options={collegeOptions}
+                          placeholder="Search your college or add a new one…"
+                          searchPlaceholder="Type college name…"
+                          allowCustom
+                          customPrompt="Add college"
+                        />
+                        <SearchSelect
+                          label="Degree / Program / Branch"
+                          required
+                          value={form.branch}
+                          onChange={setValue('branch')}
+                          options={GENERAL_PROGRAM_OPTIONS}
+                          placeholder="Select degree or branch…"
+                          searchPlaceholder="Search e.g. B.Tech CSE, BDS, MBBS, BBA…"
+                        />
+                        <SearchSelect
+                          label="Section / Batch (optional)"
+                          value={form.section || 'None'}
+                          onChange={setValue('section')}
+                          options={GENERAL_SECTION_OPTIONS}
+                          placeholder="No Section / Single Batch"
+                          searchPlaceholder="Search section, batch, group…"
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <SectionLabel>College</SectionLabel>
+                        {COLLEGES.map((c) => (
+                          <InfoRow key={c} avatar={c[0]} title={c} selected={form.college === c} onPress={() => setValue('college')(c)} />
+                        ))}
+
+                        <SectionLabel>Branch</SectionLabel>
+                        <Pressable
+                          onPress={() => setBranchOpen((o) => !o)}
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded: branchOpen }}
+                          style={({ pressed }) => [
+                            styles.row,
+                            dark
+                              ? flat({ pressed })
+                              : { backgroundColor: pressed ? colors.lineSoft : colors.inset, borderWidth: 1, borderColor: colors.line },
+                          ]}
+                        >
+                          <View style={[styles.branchBadge, { backgroundColor: form.branch ? colors.accent : colors.surface }]}>
+                            {form.branch ? (
+                              <Text style={[styles.branchBadgeText, { color: dark && form.branch ? '#09090B' : '#FFFFFF' }]}>{form.branch}</Text>
+                            ) : (
+                              <GraduationCap size={15} color={colors.muted} strokeWidth={2} />
+                            )}
+                          </View>
+                          <View style={styles.rowMeta}>
+                            <Text style={[styles.rowTitle, { color: form.branch ? colors.ink : colors.muted }]} numberOfLines={1}>
+                              {form.branch ? (BRANCH_LABELS[form.branch] || form.branch) : 'Select your branch'}
+                            </Text>
+                          </View>
+                          <ChevronDown
+                            size={16}
+                            color={colors.muted}
+                            strokeWidth={2.1}
+                            style={{ transform: [{ rotate: branchOpen ? '180deg' : '0deg' }] }}
+                          />
+                        </Pressable>
+
+                        {branchOpen ? (
+                          <View
+                            style={[
+                              styles.branchMenu,
+                              {
+                                backgroundColor: dark ? DARK.fill : colors.inset,
+                                borderColor: dark ? DARK.line : colors.line,
+                              },
+                            ]}
+                          >
+                            {BRANCHES.map((b) => {
+                              const selected = form.branch === b;
+                              return (
+                                <Pressable
+                                  key={b}
+                                  onPress={() => {
+                                    setValue('branch')(b);
+                                    setBranchOpen(false);
+                                  }}
+                                  style={({ pressed }) => [
+                                    styles.branchOption,
+                                    selected && { backgroundColor: colors.accent },
+                                    !selected && pressed && { backgroundColor: dark ? DARK.press : colors.lineSoft },
                                   ]}
                                 >
                                   <Text
                                     style={[
-                                      styles.branchCodeText,
-                                      { color: selected ? (dark ? '#09090B' : '#FFFFFF') : colors.muted },
+                                      styles.branchOptionTitle,
+                                      { color: selected ? (dark ? '#09090B' : '#FFFFFF') : colors.ink },
                                     ]}
+                                    numberOfLines={1}
                                   >
-                                    {b}
+                                    {BRANCH_LABELS[b] || b}
                                   </Text>
-                                </View>
-                                {selected ? <Check size={14} color={dark ? '#09090B' : '#FFFFFF'} strokeWidth={2.5} /> : null}
-                              </View>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    ) : null}
+                                  <View style={styles.branchOptionRight}>
+                                    <View
+                                      style={[
+                                        styles.branchCodePill,
+                                        {
+                                          backgroundColor: selected
+                                            ? (dark ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.22)')
+                                            : (dark ? 'rgba(255,255,255,0.08)' : colors.surface),
+                                        },
+                                      ]}
+                                    >
+                                      <Text
+                                        style={[
+                                          styles.branchCodeText,
+                                          { color: selected ? (dark ? '#09090B' : '#FFFFFF') : colors.muted },
+                                        ]}
+                                      >
+                                        {b}
+                                      </Text>
+                                    </View>
+                                    {selected ? <Check size={14} color={dark ? '#09090B' : '#FFFFFF'} strokeWidth={2.5} /> : null}
+                                  </View>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                        ) : null}
 
-                    <SectionLabel>Section</SectionLabel>
-                    <View style={styles.chipWrap}>
-                      {SECTIONS.map((o) => (
-                        <Chip key={o} label={o} style={styles.chipFlex} selected={form.section === o} onPress={() => setValue('section')(o)} />
-                      ))}
-                    </View>
-                    <Text style={[styles.hintText, { color: colors.muted }]}>{SECTION_HINT}</Text>
+                        <SectionLabel>Section</SectionLabel>
+                        <View style={styles.chipWrap}>
+                          {SECTIONS.map((o) => (
+                            <Chip key={o} label={o} style={styles.chipFlex} selected={form.section === o} onPress={() => setValue('section')(o)} />
+                          ))}
+                        </View>
+                        <Text style={[styles.hintText, { color: colors.muted }]}>{SECTION_HINT}</Text>
+                      </>
+                    )}
 
                     <AuthInput
                       label={ROLL.label}
                       optional
                       icon={Hash}
-                      placeholder={ROLL.placeholder}
+                      placeholder={campusMode === 'general' ? 'Optional' : ROLL.placeholder}
                       value={form.rollNo}
                       onChangeText={setValue('rollNo')}
                       autoCapitalize="characters"

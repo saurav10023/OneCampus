@@ -2,6 +2,7 @@
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { User, normalizeMobile } from "../models/user.model.js";
+import { ensureSingleActiveSetupPointer } from "../services/setup.service.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
@@ -313,6 +314,13 @@ const getCurrentUser = asyncHandler(async (req, res) => {
         __v: _v,
         ...safeUser
     } = req.user || {};
+    if (safeUser?._id && !safeUser.activeSetupId) {
+        const onlyId = await ensureSingleActiveSetupPointer(safeUser._id);
+        if (onlyId) {
+            safeUser.activeSetupId = onlyId;
+            clearUserCache(safeUser._id);
+        }
+    }
     return res
         .status(200)
         .json(new ApiResponse(200, safeUser, "Current user fetched successfully"));

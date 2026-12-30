@@ -164,15 +164,15 @@ export const FEATURES = [
   {
     id: 'match-erp',
     category: 'daily',
-    title: 'Match College ERP Attendance',
+    title: 'Correct Attendance',
     description: 'Adjust attended/held totals to match your college ERP portal counts.',
-    location: 'Setup → Classes → Match ERP',
+    location: 'Attendance / Setup → Correct Attendance',
     icon: RefreshCw,
     needsSetup: true,
     setupPath: (id) => `/setups/${id}?tab=classes&action=match`,
     fallbackTo: '/attendance',
     auth: true,
-    keywords: ['erp', 'college portal', 'match', 'offset', 'extra classes', 'sync counts', 'adjust'],
+    keywords: ['correct attendance', 'erp', 'college portal', 'match', 'offset', 'extra classes', 'sync counts', 'adjust'],
   },
   {
     id: 'attendance-archived',
@@ -550,6 +550,7 @@ export const FEATURES = [
     icon: Link2,
     to: '/official',
     auth: true,
+    bitOnly: true,
     keywords: ['official', 'cr updates', 'sync', 'inbox', 'hidden items', 'opt outs', 'leave official'],
   },
   {
@@ -563,6 +564,7 @@ export const FEATURES = [
     setupPath: (id) => `/setups/${id}?tab=official`,
     fallbackTo: '/official',
     auth: true,
+    bitOnly: true,
     keywords: ['join official', 'connect cr', 'follow schedule', 'official timetable'],
   },
   {
@@ -576,6 +578,7 @@ export const FEATURES = [
     setupPath: (id) => `/setups/${id}?tab=official&changeGroups=1`,
     fallbackTo: '/official',
     auth: true,
+    bitOnly: true,
     popular: true,
     keywords: ['change group', 'switch group', 'batch', 'lab batch', 'elective', 'pe1', 'pe2', 'pe3', 'pe4', 'change batches'],
   },
@@ -588,6 +591,7 @@ export const FEATURES = [
     icon: Inbox,
     to: '/official?tab=pending',
     auth: true,
+    bitOnly: true,
     keywords: ['pending updates', 'needs you', 'accept update', 'cr changes', 'notifications'],
   },
   {
@@ -599,6 +603,7 @@ export const FEATURES = [
     icon: EyeOff,
     to: '/official?section=hidden',
     auth: true,
+    bitOnly: true,
     keywords: ['hidden items', 'opt outs', 'restore official', 'deleted official class'],
   },
 
@@ -612,6 +617,7 @@ export const FEATURES = [
     icon: Megaphone,
     to: '/cr-studio',
     auth: true,
+    bitOnly: true,
     popular: true,
     keywords: ['cr studio', 'class representative', 'publish schedule', 'joined students', 'request cr', 'role requests', 'history'],
   },
@@ -624,6 +630,7 @@ export const FEATURES = [
     icon: Plus,
     to: '/cr-studio?action=new',
     auth: true,
+    bitOnly: true,
     keywords: ['create official schedule', 'new draft', 'cr timetable', 'publish class'],
   },
   {
@@ -635,6 +642,7 @@ export const FEATURES = [
     icon: ShieldCheck,
     to: '/cr-studio?action=request',
     auth: true,
+    bitOnly: true,
     keywords: ['become cr', 'request role', 'class representative', 'apply cr', 'admin role'],
   },
   {
@@ -646,6 +654,7 @@ export const FEATURES = [
     icon: Archive,
     to: '/cr-studio?status=draft',
     auth: true,
+    bitOnly: true,
     keywords: ['cr drafts', 'unpublished schedule', 'archived official schedule'],
   },
   {
@@ -755,10 +764,12 @@ export const FEATURES = [
 export const getAvailableFeatures = (user) => {
   const isAuthed = Boolean(user);
   const isAdmin = user?.role === 'admin';
+  const isGeneral = user?.campusMode === 'general';
   return FEATURES.filter((f) => {
     if (f.auth && !isAuthed) return false;
     if (f.guestOnly && isAuthed) return false;
     if (f.adminOnly && !isAdmin) return false;
+    if (f.bitOnly && isGeneral) return false;
     return true;
   });
 };

@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { LayoutAnimation, Platform, Pressable, StyleSheet, Text, UIManager, View } from 'react-native';
 import { ArrowRight, ChevronDown, Link2 } from 'lucide-react-native';
 import { officialApi } from '@/api/endpoints';
+import { AuthContext } from '@/context/AuthContext';
 import { useNetworkOffline } from '@/lib/offlineQueue';
 import { useNavigate } from '@/lib/router';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -30,6 +31,8 @@ const formatShortDate = (s) => {
  * and a matching published CR schedule is available for its year, semester, branch and section.
  */
 export default function OfficialConnectPrompt({ setup, onConnected, style }) {
+  const user = useContext(AuthContext)?.user;
+  const isGeneral = user?.campusMode === 'general';
   const { colors, dark } = useThemeTokens();
   const navigate = useNavigate();
   const netOffline = useNetworkOffline();
@@ -43,7 +46,7 @@ export default function OfficialConnectPrompt({ setup, onConnected, style }) {
   const [joinedInModal, setJoinedInModal] = useState(false);
 
   const checkAvailability = useCallback(async () => {
-    if (!setupId || archived || alreadyLinked || netOffline) {
+    if (isGeneral || !setupId || archived || alreadyLinked || netOffline) {
       setJoinable([]);
       return false;
     }
@@ -69,7 +72,7 @@ export default function OfficialConnectPrompt({ setup, onConnected, style }) {
       setJoinable([]);
       return false;
     }
-  }, [setupId, archived, alreadyLinked, netOffline]);
+  }, [isGeneral, setupId, archived, alreadyLinked, netOffline]);
 
   useEffect(() => {
     let active = true;

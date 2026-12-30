@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   AlertTriangle,
@@ -21,6 +21,7 @@ import {
   XCircle,
 } from 'lucide-react-native';
 import { Button, Modal } from '@/components/Ui';
+import { AuthContext } from '@/context/AuthContext';
 import { Link, useNavigate } from '@/lib/router';
 import { nowMinutesInZone, todayInZone } from '@/lib/dates';
 import { useThemeTokens } from '@/styles/darkTheme';
@@ -69,7 +70,7 @@ const updateText = (u) =>
 
 const subjectKey = (s) => String(s?.subjectId ?? s?.id ?? s?._id ?? s?.code ?? s?.name ?? '').toLowerCase();
 
-const buildBrief = (vm, note) => {
+const buildBrief = (vm, note, isGeneral = false) => {
   const nowMin = nowMinutesInZone(vm.setup?.timezone);
   const todayIso = vm.today?.date || todayInZone(vm.setup?.timezone);
   const classes = vm.today?.classes || [];
@@ -137,10 +138,10 @@ const buildBrief = (vm, note) => {
   const riskSubjects = classified.filter((s) => s.level === 'risk').sort(byGap);
 
   const off = vm.official;
-  const isJoinedOfficial = Boolean(off?.joined || vm.setup?.officialScheduleId);
-  const joinableSchedule = !vm.demo && !isJoinedOfficial ? off?.joinable || null : null;
+  const isJoinedOfficial = Boolean(!isGeneral && (off?.joined || vm.setup?.officialScheduleId));
+  const joinableSchedule = !isGeneral && !vm.demo && !isJoinedOfficial ? off?.joinable || null : null;
   const officialUpdates =
-    off?.joined && Array.isArray(off.updates)
+    !isGeneral && off?.joined && Array.isArray(off.updates)
       ? off.updates.filter((u) => !(u.readAt || u.read) || u.status === 'pending')
       : [];
 
@@ -288,6 +289,8 @@ const BulkButton = ({ tone, icon: Icon, label, busy, disabled, onPress, a11y }) 
 /* ---------- Main component ---------- */
 
 export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
+  const user = useContext(AuthContext)?.user;
+  const isGeneral = !vm?.demo && user?.campusMode === 'general';
   const { colors, dark } = useThemeTokens();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -305,8 +308,8 @@ export default function StudentBriefBar({ vm, note, onBulkMark, onReadAll }) {
 
   const brief = useMemo(() => {
     void tick;
-    return buildBrief(vm, note);
-  }, [vm, note, tick]);
+    return buildBrief(vm, note, isGeneral);
+  }, [vm, note, tick, isGeneral]);
   const {
     nowMin, todayIso, liveClass, nextFull, classesLeftToday, unmarkedPast, pendingToday,
     backlogDays, backlogCount, todayEvents, quizzes, exams, assessments, holidays, campusEvents,

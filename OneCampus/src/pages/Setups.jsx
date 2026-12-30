@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import {
-  Archive, ArrowRight, CalendarDays, CheckCircle2, ChevronRight, ClipboardCheck, Layers, Link2, Plus,
+  Archive, ArrowRight, CalendarDays, CheckCircle2, ChevronRight, ClipboardCheck, Layers, Link2, Plus, Share2,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { useNavigate, useSearchParams } from '@/lib/router';
@@ -217,7 +217,7 @@ const SetupCard = React.memo(function SetupCard({ setup, busy, palette, onOpen, 
 
 /* ---------- first-time and empty states ---------- */
 
-const Onboarding = ({ onCreate }) => {
+const Onboarding = ({ onCreate, onJoinShared }) => {
   const { colors, dark } = useThemeTokens();
   return (
     <FadeIn>
@@ -235,8 +235,9 @@ const Onboarding = ({ onCreate }) => {
             </View>
           ))}
         </View>
-        <View style={styles.startRow}>
+        <View style={[styles.startRow, { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }]}>
           <Btn primary icon={Plus} label="Create my first setup" onPress={onCreate} />
+          {onJoinShared ? <Btn icon={Share2} label="Join by share code" onPress={onJoinShared} /> : null}
         </View>
       </View>
     </FadeIn>
@@ -290,7 +291,7 @@ const Setups = () => {
   allRef.current = all;
   const [filter, setFilter] = useState(() => {
     const f = searchParams.get('filter');
-    return ['all', 'active', 'archived'].includes(f) ? f : 'all';
+    return ['all', 'active', 'archived'].includes(f) ? f : 'active';
   });
 
   React.useEffect(() => {
@@ -341,10 +342,21 @@ const Setups = () => {
   usePullToRefresh(() => Promise.all([load({ force: true }), refreshUser?.().catch(() => {})]));
   useOnReconnect(() => load({ force: true }));
 
-  const current = useMemo(
-    () => all.find((s) => s._id === user?.activeSetupId && s.status !== 'archived'),
-    [all, user]
-  );
+  const activeSetups = useMemo(() => all.filter((s) => s.status !== 'archived'), [all]);
+  const current = useMemo(() => {
+    const explicit = activeSetups.find((s) => s._id === user?.activeSetupId);
+    if (explicit) return explicit;
+    return activeSetups.length === 1 ? activeSetups[0] : null;
+  }, [activeSetups, user?.activeSetupId]);
+
+  const autoPromotedRef = useRef('');
+  React.useEffect(() => {
+    if (loading || isOffline || activeSetups.length !== 1) return;
+    const only = activeSetups[0];
+    if (!only?._id || only._id === user?.activeSetupId || autoPromotedRef.current === only._id) return;
+    autoPromotedRef.current = only._id;
+    setupsApi.activate(only._id).then(() => refreshUser?.()?.catch(() => {})).catch(() => {});
+  }, [loading, isOffline, activeSetups, user?.activeSetupId, refreshUser]);
   const endedSetups = useMemo(() => {
     const list = all.filter((s) => isScheduleEnded({ endDate: s.endDate, timezone: s.timezone, status: s.status }));
     return current ? [...list.filter((s) => s._id === current._id), ...list.filter((s) => s._id !== current._id)] : list;
@@ -386,6 +398,7 @@ const Setups = () => {
   };
 
   const create = () => navigate(NEW_SETUP_PATH);
+  const isGeneral = user?.campusMode === 'general';
   const filters = [
     { k: 'all', l: `All ${counts.all}` },
     { k: 'active', l: `Active ${counts.active}` },
@@ -398,7 +411,16 @@ const Setups = () => {
         title="Your setups"
         subtitle="One setup is one semester."
         status={<SyncStatusPill syncing={syncing} offline={isOffline} onRetry={() => load({ force: true })} />}
-        action={<Btn primary icon={Plus} label="New setup" disabled={netOffline} onPress={create} />}
+        action={
+          isGeneral ? (
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <Btn icon={Share2} label="Join shared" disabled={netOffline} onPress={() => navigate('/shared')} />
+              <Btn primary icon={Plus} label="New setup" disabled={netOffline} onPress={create} />
+            </View>
+          ) : (
+            <Btn primary icon={Plus} label="New setup" disabled={netOffline} onPress={create} />
+          )
+        }
       />
 
       {error && !(isOffline && all.length === 0) ? <Alert type="error" style={styles.gapB}>{error}</Alert> : null}
@@ -416,7 +438,7 @@ const Setups = () => {
             onRetry={() => load({ force: true })}
           />
         ) : (
-          <Onboarding onCreate={create} />
+          <Onboarding onCreate={create} onJoinShared={isGeneral ? () => navigate('/shared') : undefined} />
         )
       ) : (
         <View style={styles.stack}>
@@ -466,7 +488,16 @@ const Setups = () => {
                   ? 'All your previous setups are archived read-only. Create a new setup to start tracking a new semester.'
                   : 'Make one of your active setups current to open Today, Timetable, Attendance and Calendar.'
               }
-              action={<Btn primary icon={Plus} label="Create new setup" onPress={create} />}
+              action={
+                isGeneral ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
+                    <Btn primary icon={Plus} label="Create new setup" onPress={create} />
+                    <Btn icon={Share2} label="Join shared" onPress={() => navigate('/shared')} />
+                  </View>
+                ) : (
+                  <Btn primary icon={Plus} label="Create new setup" onPress={create} />
+                )
+              }
             />
           ) : null}
 

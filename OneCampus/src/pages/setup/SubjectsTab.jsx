@@ -12,6 +12,7 @@ import { Alert, Button, Field, Modal, Warnings } from '@/components/Ui';
 import OfflineEmptyCard from '@/components/OfflineEmptyCard';
 import { FadeIn, Flash, SkeletonCards, useFlash } from '@/components/Ux';
 import BulkSubjects from '@/components/BulkSubjects';
+import ConfirmDeleteCountdown, { DELETE_DELAY_SECONDS } from '@/components/ConfirmDeleteCountdown';
 import { useThemeTokens } from '@/styles/darkTheme';
 
 const COLORS = ['#6366F1', '#0EA5E9', '#10B981', '#F59E0B', '#EF4444', '#EC4899', '#8B5CF6', '#14B8A6'];
@@ -228,8 +229,7 @@ const SubjectsTab = ({ setupId, readOnly }) => {
 
   const [toDelete, setToDelete] = useState(null);
   const [impact, setImpact] = useState(null);
-  const [confirmName, setConfirmName] = useState('');
-  const [deleting, setDeleting] = useState(false);
+  const [deleteStep, setDeleteStep] = useState('confirm'); // 'confirm' | 'counting' | 'deleting'
   const [deleteError, setDeleteError] = useState('');
 
   const load = useCallback(async () => {
@@ -354,7 +354,7 @@ const SubjectsTab = ({ setupId, readOnly }) => {
 
   const askDelete = async (s) => {
     setToDelete(s);
-    setConfirmName('');
+    setDeleteStep('confirm');
     setDeleteError('');
     setImpact(null);
     try {
@@ -365,17 +365,17 @@ const SubjectsTab = ({ setupId, readOnly }) => {
   };
 
   const doDelete = async () => {
-    setDeleting(true);
+    if (!toDelete) return;
+    setDeleteStep('deleting');
     setDeleteError('');
     try {
-      await subjectsApi.remove(setupId, toDelete._id, confirmName);
+      await subjectsApi.remove(setupId, toDelete._id, toDelete.name);
       flash(`"${toDelete.name}" deleted`);
       setToDelete(null);
       await load();
     } catch (err) {
       setDeleteError(errMsg(err, 'Could not delete the subject'));
-    } finally {
-      setDeleting(false);
+      setDeleteStep('confirm');
     }
   };
 
@@ -543,29 +543,48 @@ const SubjectsTab = ({ setupId, readOnly }) => {
       />
 
       {/* delete */}
-      <Modal open={Boolean(toDelete)} onClose={() => !deleting && setToDelete(null)} title="Delete subject?">
-        <View style={{ gap: 12 }}>
-          <View style={[styles.warning, tinted(colors.badSolid, dark)]}>
-            <Text style={[styles.dialogText, { color: colors.badFg }]}>
-              This permanently removes <Text style={{ fontWeight: '700' }}>{toDelete?.name}</Text>, its classes and attendance. Archive it instead to keep the history.
-            </Text>
+      <Modal
+        open={Boolean(toDelete)}
+        onClose={() => deleteStep !== 'deleting' && setToDelete(null)}
+        title={deleteStep === 'confirm' ? 'Delete subject?' : `Deleting ${toDelete?.name || 'subject'}`}
+      >
+        {deleteStep === 'confirm' ? (
+          <View style={{ gap: 12 }}>
+            <View style={[styles.warning, tinted(colors.badSolid, dark)]}>
+              <Text style={[styles.dialogText, { color: colors.badFg }]}>
+                This permanently removes <Text style={{ fontWeight: '700' }}>{toDelete?.name}</Text>, its classes and attendance. Archive it instead to keep the history.
+              </Text>
+            </View>
+            {impactRows.length > 0 ? (
+              <Text style={[styles.meta, { color: colors.body }]}>
+                Affected: {impactRows.map(([k, v]) => `${k.replace(/([A-Z])/g, ' $1').toLowerCase()} ${v}`).join(', ')}
+              </Text>
+            ) : null}
+            {deleteError ? <Alert type="error">{deleteError}</Alert> : null}
+            <View style={styles.rowWrap}>
+              <Button variant="glass" onPress={() => setToDelete(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                onPress={() => {
+                  setDeleteError('');
+                  setDeleteStep('counting');
+                }}
+              >
+                Confirm delete ({DELETE_DELAY_SECONDS}s timer)
+              </Button>
+            </View>
           </View>
-          {impactRows.length > 0 ? (
-            <Text style={[styles.meta, { color: colors.body }]}>
-              Affected: {impactRows.map(([k, v]) => `${k.replace(/([A-Z])/g, ' $1').toLowerCase()} ${v}`).join(', ')}
-            </Text>
-          ) : null}
-          {deleteError ? <Alert type="error">{deleteError}</Alert> : null}
-          <Field label="Type the subject name to confirm" value={confirmName} onChangeText={setConfirmName} placeholder={toDelete?.name} />
-          <View style={styles.rowWrap}>
-            <Button variant="glass" disabled={deleting} onPress={() => setToDelete(null)}>
-              Cancel
-            </Button>
-            <Button variant="danger" loading={deleting} disabled={confirmName !== toDelete?.name} onPress={doDelete}>
-              Delete subject
-            </Button>
-          </View>
-        </View>
+        ) : (
+          <ConfirmDeleteCountdown
+            seconds={DELETE_DELAY_SECONDS}
+            busy={deleteStep === 'deleting'}
+            itemLabel="this subject"
+            onStop={() => setToDelete(null)}
+            onComplete={doDelete}
+          />
+        )}
       </Modal>
     </View>
   );

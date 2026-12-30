@@ -11,6 +11,7 @@ import OccurrenceStatus from '../models/Attendance/occurrenceStatus.model.js';
 import SharedPublication from '../models/Sharing/sharedPublication.model.js';
 import SetupCopy from '../models/Sharing/setupCopy.model.js';
 import { createSetupFromSnapshot, applyRatingDelta } from '../services/sharing.service.js';
+import { generateOccurrences } from '../services/occurrence.service.js';
 import { purgeSetupData } from '../services/setup.service.js';
 import { ATTENDANCE_STATUS, MIN_RECORDED_CLASSES_TO_RATE, SETUP_STATUS } from '../utils/constants.js';
 import { buildScopeKey, normalizeScopePart } from '../utils/scopeKey.js';
@@ -19,12 +20,20 @@ import { clearUserCache } from '../middlewares/auth.middleware.js';
 
 const collegeKeyOf = (user) => (user.college ? normalizeScopePart(user.college) : null);
 
+const isTxnUnsupportedError = (err) => {
+  const msg = String(err?.message || '');
+  return (
+    err?.code === 20 ||
+    /Transaction numbers are only allowed on a replica set|does not support transactions/i.test(msg)
+  );
+};
+
 const performCopy = async ({ publication, req, res }) => {
   const userId = req.user._id;
   const archivePrevious = Boolean(req.body?.archivePrevious);
 
   if (String(publication.publisherId) === String(userId)) {
-    throw new ApiError(400, 'You cannot copy your own setup');
+    throw new ApiError(400, 'You cannot copy your own setup.');
   }
 
   // Handle stale SetupCopy records if the user previously deleted their copied setup
@@ -35,12 +44,12 @@ const performCopy = async ({ publication, req, res }) => {
   if (existingCopy) {
     const existingLocalSetup = await Setup.exists({ _id: existingCopy.localSetupId });
     if (existingLocalSetup) {
-      throw new ApiError(409, 'You already have a copy of this setup');
+      throw new ApiError(409, 'You already have a copy of this setup.');
     }
     await SetupCopy.deleteOne({ _id: existingCopy._id });
   }
 
-  // Resolve conflicting active setup for the same scopeKey seamlessly
+  // Pre-check conflicting active setup for the same scopeKey before starting writes
   const snapSetup = publication.snapshot?.setup || {};
   const incomingScopeKey = buildScopeKey({
     academicYear: snapSetup.academicYear,
@@ -49,7 +58,7 @@ const performCopy = async ({ publication, req, res }) => {
     section: snapSetup.section,
   });
 
-  let replacedActiveSetup = false;
+  let conflictInfo = null;
   if (incomingScopeKey) {
     const conflict = await Setup.findOne({
       ownerId: userId,
@@ -61,96 +70,169 @@ const performCopy = async ({ publication, req, res }) => {
         Subject.countDocuments({ setupId: conflict._id }),
         RecurringRule.countDocuments({ setupId: conflict._id }),
       ]);
-
       const isEmptyOnboardingPlaceholder = subjectCount === 0 && ruleCount === 0;
-      if (isEmptyOnboardingPlaceholder) {
-        await purgeSetupData(conflict._id);
-        await clearSetupCache(conflict._id);
-        if (String(req.user.activeSetupId) === String(conflict._id)) {
-          await User.updateOne({ _id: userId }, { $unset: { activeSetupId: 1 } });
-          replacedActiveSetup = true;
+      if (!isEmptyOnboardingPlaceholder && !archivePrevious) {
+        throw new ApiError(
+          409,
+          `You already have an active setup ("${conflict.name || 'Current setup'}") for this term. Archive it first to copy this one.`
+        );
+      }
+      conflictInfo = {
+        _id: conflict._id,
+        isEmptyOnboardingPlaceholder,
+        previousStatus: conflict.status,
+        previousArchivedAt: conflict.archivedAt ?? null,
+        previousArchivedReason: conflict.archivedReason ?? null,
+        wasUsersActiveSetup: String(req.user.activeSetupId || '') === String(conflict._id),
+      };
+    }
+  }
+
+  const localSetupId = new mongoose.Types.ObjectId();
+  const shouldActivate =
+    !req.user.activeSetupId ||
+    Boolean(conflictInfo?.wasUsersActiveSetup) ||
+    (req.body?.activate !== false && req.user.campusMode === 'general');
+
+  const executeCopyOps = async (session = null) => {
+    const opts = session ? { session } : {};
+    let archivedConflict = false;
+    let purgedEmptyConflict = false;
+
+    if (conflictInfo) {
+      if (conflictInfo.isEmptyOnboardingPlaceholder) {
+        // Defer purge until after snapshot creation succeeds when running without a transaction
+        if (session) {
+          await Setup.deleteOne({ _id: conflictInfo._id }, opts);
+          purgedEmptyConflict = true;
         }
-      } else if (archivePrevious) {
+      } else {
         await Setup.updateOne(
-          { _id: conflict._id },
+          { _id: conflictInfo._id },
           {
             $set: {
               status: SETUP_STATUS.ARCHIVED,
               archivedAt: new Date(),
               archivedReason: 'replaced_by_shared_copy',
             },
-          }
+          },
+          opts
         );
-        await clearSetupCache(conflict._id);
-        if (String(req.user.activeSetupId) === String(conflict._id)) {
-          await User.updateOne({ _id: userId }, { $unset: { activeSetupId: 1 } });
-          replacedActiveSetup = true;
-        }
-      } else {
-        throw new ApiError(
-          409,
-          'You already have an active setup for this academic year, semester, branch and section. Archive it first.'
-        );
+        archivedConflict = true;
       }
     }
-  }
 
-  const localSetupId = new mongoose.Types.ObjectId();
-  let copy;
-  try {
-    copy = await SetupCopy.create({
-      userId,
-      publicationId: publication._id,
-      localSetupId,
-    });
-  } catch (error) {
-    if (error.code === 11000) {
-      throw new ApiError(409, 'You already have a copy of this setup');
-    }
-    throw error;
-  }
+    const [copy] = await SetupCopy.create(
+      [{ userId, publicationId: publication._id, localSetupId }],
+      opts
+    );
 
-  try {
     const setup = await createSetupFromSnapshot({
       snapshot: publication.snapshot,
       ownerId: userId,
       setupId: localSetupId,
       publicationId: publication._id,
+      session,
+      skipOccurrenceGeneration: true,
     });
 
-    if (
-      !req.user.activeSetupId ||
-      replacedActiveSetup ||
-      (req.body?.activate !== false && req.user.campusMode === 'general')
-    ) {
+    if (!session && conflictInfo?.isEmptyOnboardingPlaceholder) {
+      await purgeSetupData(conflictInfo._id);
+      purgedEmptyConflict = true;
+    }
+
+    if (shouldActivate) {
       await User.updateOne(
         { _id: userId },
-        { $set: { activeSetupId: setup._id } }
+        { $set: { activeSetupId: setup._id } },
+        opts
       );
-      clearUserCache(userId);
     }
 
     await SharedPublication.updateOne(
       { _id: publication._id },
-      { $inc: { usedByCount: 1 }, $set: { lastCopiedAt: new Date() } }
+      { $inc: { usedByCount: 1 }, $set: { lastCopiedAt: new Date() } },
+      opts
     );
 
-    return res
-      .status(201)
-      .json(new ApiResponse(201, { setup }, 'Setup copied. It is yours to edit'));
-  } catch (error) {
-    await purgeSetupData(localSetupId);
-    await SetupCopy.deleteOne({ _id: copy._id });
-    await User.updateOne(
-      { _id: userId, activeSetupId: localSetupId },
-      { $unset: { activeSetupId: 1 } }
-    );
-    clearUserCache(userId);
-    if (error?.code === 11000) {
-      throw new ApiError(409, 'You already have an active setup for this academic year, semester, branch and section. Archive it first.');
+    return { copy, setup, archivedConflict, purgedEmptyConflict };
+  };
+
+  let result;
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      result = await executeCopyOps(session);
+    });
+  } catch (txnErr) {
+    if (!isTxnUnsupportedError(txnErr)) {
+      if (txnErr?.code === 11000) {
+        throw new ApiError(
+          409,
+          'You already have an active setup or copy for this term. Archive it first to copy this one.'
+        );
+      }
+      throw txnErr;
     }
-    throw error;
+
+    // Standalone MongoDB fallback: execute with compensating rollback
+    try {
+      result = await executeCopyOps(null);
+    } catch (fallbackErr) {
+      await purgeSetupData(localSetupId).catch(() => {});
+      await SetupCopy.deleteOne({ userId, publicationId: publication._id, localSetupId }).catch(() => {});
+      if (conflictInfo && !conflictInfo.isEmptyOnboardingPlaceholder) {
+        await Setup.updateOne(
+          { _id: conflictInfo._id },
+          {
+            $set: {
+              status: conflictInfo.previousStatus,
+              archivedAt: conflictInfo.previousArchivedAt,
+              archivedReason: conflictInfo.previousArchivedReason,
+            },
+          }
+        ).catch(() => {});
+      }
+      if (conflictInfo?.wasUsersActiveSetup) {
+        await User.updateOne({ _id: userId }, { $set: { activeSetupId: conflictInfo._id } }).catch(() => {});
+      } else {
+        await User.updateOne({ _id: userId, activeSetupId: localSetupId }, { $unset: { activeSetupId: 1 } }).catch(() => {});
+      }
+      clearUserCache(userId);
+      if (fallbackErr?.code === 11000) {
+        throw new ApiError(
+          409,
+          'You already have an active setup or copy for this term. Archive it first to copy this one.'
+        );
+      }
+      throw fallbackErr;
+    }
+  } finally {
+    await session.endSession();
   }
+
+  // Generate occurrences cleanly after the atomic copy commits
+  await generateOccurrences(localSetupId, result.setup.startDate, result.setup.endDate).catch(() => {});
+
+  if (conflictInfo?._id) await clearSetupCache(conflictInfo._id);
+  if (shouldActivate) clearUserCache(userId);
+
+  const message = result.archivedConflict
+    ? `Previous setup archived and "${result.setup.name}" copied & activated.`
+    : `Copied "${result.setup.name}" to your setups. It is yours to edit.`;
+
+  return res.status(201).json(
+    new ApiResponse(
+      201,
+      {
+        setup: result.setup,
+        archivedPrevious: result.archivedConflict,
+        replacedEmptySetup: result.purgedEmptyConflict,
+        activeSetupId: shouldActivate ? result.setup._id : req.user.activeSetupId || null,
+      },
+      message
+    )
+  );
 };
 
 const copyPublication = asyncHandler(async (req, res) => {

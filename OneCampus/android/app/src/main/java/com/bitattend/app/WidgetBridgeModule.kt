@@ -17,17 +17,7 @@ class WidgetBridgeModule(private val reactContext: ReactApplicationContext) :
   fun updateWidget(payloadJson: String) {
     val prefs = reactContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     prefs.edit().putString(KEY_PAYLOAD, payloadJson).apply()
-
-    val manager = AppWidgetManager.getInstance(reactContext)
-    val component = ComponentName(reactContext, BitAttendWidgetProvider::class.java)
-    val ids = manager.getAppWidgetIds(component)
-    if (ids.isNotEmpty()) {
-      val intent = Intent(reactContext, BitAttendWidgetProvider::class.java).apply {
-        action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-      }
-      reactContext.sendBroadcast(intent)
-    }
+    BitAttendWidgetProvider.updateAll(reactContext)
   }
 
   companion object {

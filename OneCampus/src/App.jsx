@@ -28,6 +28,7 @@ import CRStudio from '@/pages/CRStudio';
 import CRSchedule from '@/pages/CRSchedule';
 import NotFound from '@/pages/NotFound';
 import Official from '@/pages/Official';
+import SharedSetups from '@/pages/SharedSetups';
 import Calendar from '@/pages/Calendar';
 import AdminUsers from '@/pages/AdminUsers';
 import Support from '@/pages/Support';
@@ -98,6 +99,7 @@ const AttendanceTabScreen = withActiveSetup(Attendance, true);
 const CalendarTabScreen = withActiveSetup(Calendar, true);
 const TimetableTabScreen = withActiveSetup(Timetable, true);
 const OfficialScreen = withActiveSetup(Official);
+const SharedSetupsScreen = withProtected(SharedSetups);
 
 const TAB_ICONS = {
   Home: HomeIcon,
@@ -197,6 +199,7 @@ function NavigatorShell() {
         <Stack.Screen name="Onboarding" component={OnboardingScreen} />
         <Stack.Screen name="SetupDetail" component={SetupDetailScreen} getId={({ params }) => params?.setupId} />
         <Stack.Screen name="Official" component={OfficialScreen} />
+        <Stack.Screen name="SharedSetups" component={SharedSetupsScreen} getId={({ params }) => params?.codeOrId || 'list'} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="CRStudio" component={CRStudioScreen} />
         <Stack.Screen name="CRSchedule" component={CRScheduleScreen} getId={({ params }) => params?.scheduleId} />

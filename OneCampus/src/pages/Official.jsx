@@ -324,6 +324,27 @@ const Official = () => {
     );
   }
 
+  if (user?.campusMode === 'general') {
+    return (
+      <View style={[styles.page, wide && styles.pageWide]}>
+        <Panel style={{ padding: 18, gap: 10 }}>
+          <Text style={{ fontSize: 20, fontWeight: '700', color: colors.ink }}>Shared setups</Text>
+          <Text style={{ fontSize: 13.5, color: colors.muted, lineHeight: 20 }}>
+            Official CR Schedules are exclusively for BIT Mesra. For your college, you can join a classmate&apos;s timetable in 1 tap using Shared Setups.
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingTop: 4 }}>
+            <Btn primary onPress={() => navigate('/shared')}>
+              Browse &amp; join by code
+            </Btn>
+            <Btn onPress={() => navigate(ROUTES.home)}>
+              Back to home
+            </Btn>
+          </View>
+        </Panel>
+      </View>
+    );
+  }
+
   const { setup, status, joined, updates, optOuts, loading, error, noSetup } = st;
   if (noSetup) {
     return (

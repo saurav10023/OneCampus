@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Archive, ArrowRight, CalendarDays, CheckCircle2, ChevronRight, ClipboardCheck, Layers, Link2, Plus, Share2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -93,7 +93,21 @@ const Setups = () => {
     load();
   }, [load]);
 
-  const current = useMemo(() => all.find((s) => s._id === user?.activeSetupId && s.status !== "archived"), [all, user]);
+  const activeSetups = useMemo(() => all.filter((s) => s.status !== "archived"), [all]);
+  const current = useMemo(() => {
+    const explicit = activeSetups.find((s) => s._id === user?.activeSetupId);
+    if (explicit) return explicit;
+    return activeSetups.length === 1 ? activeSetups[0] : null;
+  }, [activeSetups, user?.activeSetupId]);
+
+  const autoPromotedRef = useRef("");
+  useEffect(() => {
+    if (loading || offline || activeSetups.length !== 1) return;
+    const only = activeSetups[0];
+    if (!only?._id || only._id === user?.activeSetupId || autoPromotedRef.current === only._id) return;
+    autoPromotedRef.current = only._id;
+    setupsApi.activate(only._id).then(() => refreshUser?.()).catch(() => {});
+  }, [loading, offline, activeSetups, user?.activeSetupId, refreshUser]);
   const endedSetups = useMemo(() => {
     const list = all.filter((s) => isScheduleEnded({ endDate: s.endDate, timezone: s.timezone, status: s.status }));
     return current ? [...list.filter((s) => s._id === current._id), ...list.filter((s) => s._id !== current._id)] : list;

@@ -313,7 +313,7 @@ const SubjectCard = React.memo(function SubjectCard({
           {r.id ? (
             <View style={styles.subjActions}>
               <SmallBtn icon={Calculator} label="Plan" onPress={() => onPlanSubject(r.id)} />
-              <SmallBtn icon={RefreshCw} label="Match ERP" onPress={() => onOpenErp(r)} color={colors.infoSolid} />
+              <SmallBtn icon={RefreshCw} label="Correct attendance" onPress={() => onOpenErp(r)} color={colors.infoSolid} />
             </View>
           ) : null}
         </View>
@@ -948,7 +948,7 @@ const Attendance = () => {
         />
       </View>
 
-      <Modal open={Boolean(erp)} onClose={() => setErp(null)} title={`Match college ERP: ${erp?.name || ''}`}>
+      <Modal open={Boolean(erp)} onClose={() => setErp(null)} title={`Correct attendance: ${erp?.name || ''}`}>
         <View style={{ gap: 12 }}>
           <Text style={[styles.erpDesc, { color: colors.muted }]}>
             Enter the numbers your college portal shows. We add the difference as extra classes so both match.

@@ -251,11 +251,11 @@ const SetupHeader = ({ setup, isCurrent, activating, palette, onImport, onToday,
   );
 };
 
-const SectionTabs = ({ value, onChange }) => {
+const SectionTabs = ({ tabs = TABS, value, onChange }) => {
   const { colors, dark } = useThemeTokens();
   return (
     <View style={[styles.tabs, well(colors, dark)]}>
-      {TABS.map(({ key, label, icon: Icon }) => {
+      {tabs.map(({ key, label, icon: Icon }) => {
         const on = value === key;
         const fg = on ? (dark ? colors.ink : '#FFFFFF') : colors.muted;
         return (
@@ -339,8 +339,9 @@ const SetupDetail = () => {
   const [importOpen, setImportOpen] = useState(false);
   const [importKey, setImportKey] = useState(0);
 
+  const visibleTabs = user?.campusMode === 'general' ? TABS.filter((t) => t.key !== 'official') : TABS;
   const wanted = params.get('tab');
-  const tab = TABS.some((t) => t.key === wanted) ? wanted : 'subjects';
+  const tab = visibleTabs.some((t) => t.key === wanted) ? wanted : 'subjects';
   const setTab = (key) => setParams({ tab: key }, { replace: true });
 
   const aliveRef = useRef(true);
@@ -496,7 +497,7 @@ const SetupDetail = () => {
           onDeleted={() => navigate('/setups', { replace: true })}
         />
 
-        <SectionTabs value={tab} onChange={setTab} />
+        <SectionTabs tabs={visibleTabs} value={tab} onChange={setTab} />
 
         <FadeIn key={`${tab}-${importKey}`}>
           <TabContent

@@ -43,6 +43,7 @@ import {
 } from '@/lib/attendance';
 import { triggerMarkHaptic } from '@/lib/haptics';
 import { scheduleReminderSync } from '@/lib/notifications';
+import HolidayBanner, { FreeDayBanner, collectDayHolidays, isWeekendIso } from '@/components/HolidayBanner';
 import { syncHomeWidget } from '@/lib/widgetSync';
 import { useRemainingClasses } from '@/lib/useRemainingClasses';
 import { Alert, Modal, PageHeader, PageSpinner, ProgressBar } from '@/components/Ui';
@@ -551,7 +552,11 @@ const DayBlock = ({
     criticalItems.map((c) => c.subject?.code || c.subject?.name || c.name || c.code).filter(Boolean)
   )];
   const allOff = classes.length > 0 && active.length === 0;
-  const banners = buildBanners(day);
+  const [showHolidayClasses, setShowHolidayClasses] = useState(false);
+  const dayHolidays = collectDayHolidays(day?.events || [], shown, classes);
+  const allHolidayCancelled =
+    dayHolidays.length > 0 && classes.length > 0 && classes.every((c) => c.status === 'cancelled');
+  const banners = buildBanners(day).filter((b) => !(dayHolidays.length > 0 && b.kind === 'holiday'));
   const next = variant === 'today' ? day?.nextClass : null;
   const firstTime = active.length ? active.map((c) => c.plannedStartTime).sort()[0] : null;
   const isToday = variant === 'today';
@@ -726,6 +731,13 @@ const DayBlock = ({
             <Skeleton colors={colors} />
           ) : !day ? null : (
             <>
+              <HolidayBanner
+                holidays={dayHolidays}
+                cancelledCount={allHolidayCancelled ? classes.length : 0}
+                showClasses={showHolidayClasses}
+                onToggleClasses={allHolidayCancelled ? () => setShowHolidayClasses((v) => !v) : undefined}
+              />
+
               {banners.map((b) => (
                 <Banner key={b.key} b={b} colors={colors} />
               ))}
@@ -737,61 +749,40 @@ const DayBlock = ({
               ) : null}
 
               {classes.length > 0 ? (
-                classes.map((c, idx) => {
-                  const occId = occIdOf(c);
-                  const nextId = next ? occIdOf(next) : null;
-                  return (
-                    <View
-                      key={occId || `cls-${idx}`}
-                      ref={(el) => {
-                        if (!rowRefs || !occId) return;
-                        if (el) rowRefs.current[occId] = el;
-                        else delete rowRefs.current[occId];
-                      }}
-                      collapsable={false}
-                      onLayout={(e) => {
-                        if (rowYRef && occId) rowYRef.current[occId] = e.nativeEvent.layout.y;
-                      }}
-                    >
-                      <AttendanceClassRow
-                        c={c}
-                        future={future}
-                        busy={Boolean(occId && busyId === occId)}
-                        next={Boolean(nextId && occId && occId === nextId)}
-                        onMark={onMark}
-                        onOpen={onOpen ? (cls) => onOpen(cls, shown, future) : undefined}
-                        colors={colors}
-                        advice={adviceFor ? adviceFor(c) : null}
-                      />
-                    </View>
-                  );
-                })
-              ) : (
-                <View style={[styles.emptyDay, surface(colors, dark, false, true)]}>
-                  <View style={[styles.emptyTile, { backgroundColor: tileBg(colors, dark), borderWidth: 1, borderColor: dark ? colors.line : colors.brandLine }]}>
-                    <CalendarClock size={16} color={colors.accentSoft} />
-                  </View>
-                  <View style={styles.flex1}>
-                    <Text style={[styles.emptyDayTitle, { color: colors.ink }]}>
-                      No classes {isToday ? 'today' : variant === 'tomorrow' ? 'tomorrow' : 'on this day'}
-                    </Text>
-                    <Text style={[styles.emptyDayText, { color: colors.muted }]}>
-                      {day?.nextDay
-                        ? `Next class day: ${shortDate(ymd(day.nextDay.date))} (${plural(day.nextDay.classCount, 'class')}).`
-                        : 'Add weekly classes in your timetable to see them here.'}
-                    </Text>
-                  </View>
-                  <View style={styles.noShrink}>
-                    {day?.nextDay ? (
-                      <SmallBtn colors={colors} onPress={() => onJump(ymd(day.nextDay.date))}>
-                        View
-                      </SmallBtn>
-                    ) : (
-                      <PrimaryBtn label="Timetable" onPress={() => navigate('/timetable')} />
-                    )}
-                  </View>
-                </View>
-              )}
+                (!allHolidayCancelled || showHolidayClasses) ? (
+                  classes.map((c, idx) => {
+                    const occId = occIdOf(c);
+                    const nextId = next ? occIdOf(next) : null;
+                    return (
+                      <View
+                        key={occId || `cls-${idx}`}
+                        ref={(el) => {
+                          if (!rowRefs || !occId) return;
+                          if (el) rowRefs.current[occId] = el;
+                          else delete rowRefs.current[occId];
+                        }}
+                        collapsable={false}
+                        onLayout={(e) => {
+                          if (rowYRef && occId) rowYRef.current[occId] = e.nativeEvent.layout.y;
+                        }}
+                      >
+                        <AttendanceClassRow
+                          c={c}
+                          future={future}
+                          busy={Boolean(occId && busyId === occId)}
+                          next={Boolean(nextId && occId && occId === nextId)}
+                          onMark={onMark}
+                          onOpen={onOpen ? (cls) => onOpen(cls, shown, future) : undefined}
+                          colors={colors}
+                          advice={adviceFor ? adviceFor(c) : null}
+                        />
+                      </View>
+                    );
+                  })
+                ) : null
+              ) : dayHolidays.length === 0 ? (
+                <FreeDayBanner isToday={isToday} isWeekend={isWeekendIso(shown)} />
+              ) : null}
 
               {allOff ? (
                 <Text style={[styles.outsideText, { color: colors.muted }]}>

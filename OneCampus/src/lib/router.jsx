@@ -30,6 +30,7 @@ const STACK_PATHS = {
   Register: '/register',
   Onboarding: '/onboarding/setup',
   Official: '/official',
+  SharedSetups: '/shared',
   Profile: '/profile',
   CRStudio: '/cr-studio',
   AdminUsers: '/admin/users',
@@ -41,6 +42,7 @@ const STACK_PATHS = {
 const DYNAMIC_ROUTES = [
   { name: 'SetupDetail', base: '/setups', param: 'setupId' },
   { name: 'CRSchedule', base: '/cr-studio', param: 'scheduleId' },
+  { name: 'SharedSetups', base: '/shared', param: 'codeOrId' },
 ];
 
 /* A malformed "%" in a link must not crash the app. */

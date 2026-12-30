@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Image, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { launchImageLibrary } from 'react-native-image-picker';
 import {
   AtSign,
@@ -25,19 +25,33 @@ import { useAuth } from '@/context/AuthContext';
 import { useNavigate, useSearchParams } from '@/lib/router';
 import { usePullToRefresh } from '@/ScrollToTop';
 import { changePassword } from '@/api/axios';
-import { profileApi, errMsg } from '@/api/endpoints';
+import { collegesApi, profileApi, errMsg } from '@/api/endpoints';
 import { isNetworkOfflineError } from '@/lib/offlineQueue';
 import {
   getEveningNudgeEnabled,
+  getNotificationDiagnostics,
   getPreClassRemindersEnabled,
+  openBatterySettings,
+  openExactAlarmSettings,
+  requestNotificationPermission,
+  sendTestNotification,
   setEveningNudgeEnabled,
   setPreClassRemindersEnabled,
 } from '@/lib/notifications';
 import { Alert, Badge, Button, Modal, fmtDate } from '@/components/Ui';
+import ConfirmDeleteCountdown, { DELETE_DELAY_SECONDS } from '@/components/ConfirmDeleteCountdown';
+import SearchSelect from '@/components/SearchSelect';
 import SyncStatusPill from '@/components/SyncStatusPill';
 import { AuthInput, FadeIn } from '@/components/AuthKit';
 import { useThemeTokens } from '@/styles/darkTheme';
-import { BRANCHES, SECTIONS, SECTION_HINT } from '@/lib/academic';
+import {
+  BRANCHES,
+  GENERAL_PROGRAM_OPTIONS,
+  GENERAL_SECTION_OPTIONS,
+  POPULAR_COLLEGES,
+  SECTIONS,
+  SECTION_HINT,
+} from '@/lib/academic';
 // Namespace import works with both default and named exports
 import * as GlassModule from '@/components/Glass';
 
@@ -225,7 +239,7 @@ const FIELDS = [
   { name: 'email', label: 'Email', placeholder: 'you@college.edu', icon: Mail, keyboardType: 'email-address', autoCapitalize: 'none', optional: true },
   { name: 'rollNo', label: 'Roll number', placeholder: '2023UGCS001', icon: Hash, autoCapitalize: 'characters', optional: true },
 ];
-const ALL_NAMES = [...FIELDS.map((f) => f.name), 'branch', 'section'];
+const ALL_NAMES = [...FIELDS.map((f) => f.name), 'college', 'branch', 'section'];
 
 const fromUser = (u) =>
   Object.fromEntries(ALL_NAMES.map((n) => [n, u?.[n] != null ? String(u[n]) : '']));
@@ -284,6 +298,37 @@ const Profile = () => {
   };
   usePullToRefresh(syncProfile);
 
+  const isGeneral = user?.campusMode === 'general';
+  const [extraColleges, setExtraColleges] = useState([]);
+
+  useEffect(() => {
+    if (!isGeneral) return undefined;
+    let alive = true;
+    collegesApi
+      .list()
+      .then((list) => {
+        if (alive && Array.isArray(list)) setExtraColleges(list);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isGeneral]);
+
+  const collegeOptions = useMemo(() => {
+    const seen = new Set();
+    const out = [];
+    for (const c of [...extraColleges, ...POPULAR_COLLEGES, user?.college]) {
+      const name = String(c || '').trim();
+      if (!name) continue;
+      const k = name.toLowerCase();
+      if (k === 'bit mesra, ranchi' || k === 'bit mesra' || seen.has(k)) continue;
+      seen.add(k);
+      out.push(name);
+    }
+    return out;
+  }, [extraColleges, user?.college]);
+
   const base = useMemo(() => fromUser(user), [user]);
   const [form, setForm] = useState(base);
   const [avatarFile, setAvatarFile] = useState(null);
@@ -310,11 +355,12 @@ const Profile = () => {
   const changes = useMemo(() => {
     const out = {};
     ALL_NAMES.forEach((name) => {
+      if (name === 'college' && !isGeneral) return;
       const v = (form[name] || '').trim();
       if (v !== base[name]) out[name] = v;
     });
     return out;
-  }, [form, base]);
+  }, [form, base, isGeneral]);
 
   const dirty = Object.keys(changes).length > 0 || Boolean(avatarFile) || removeAvatar;
 
@@ -407,6 +453,21 @@ const Profile = () => {
   const [showPw, setShowPw] = useState(false);
   const [preClassOn, setPreClassOn] = useState(() => getPreClassRemindersEnabled());
   const [eveningNudgeOn, setEveningNudgeOn] = useState(() => getEveningNudgeEnabled());
+  const [notifDiag, setNotifDiag] = useState(null);
+  const [testAlertMsg, setTestAlertMsg] = useState('');
+
+  const refreshNotifDiag = useCallback(async () => {
+    const diag = await getNotificationDiagnostics();
+    setNotifDiag(diag);
+  }, []);
+
+  useEffect(() => {
+    refreshNotifDiag();
+    const sub = AppState.addEventListener?.('change', (state) => {
+      if (state === 'active') refreshNotifDiag();
+    });
+    return () => sub?.remove?.();
+  }, [refreshNotifDiag]);
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
   const [pwSaving, setPwSaving] = useState(false);
   const [pwMsg, setPwMsg] = useState({ type: '', text: '' });
@@ -457,12 +518,11 @@ const Profile = () => {
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
   const [delOpen, setDelOpen] = useState(false);
-  const [delConfirm, setDelConfirm] = useState('');
-  const [deleting, setDeleting] = useState(false);
+  const [delStep, setDelStep] = useState('confirm'); // 'confirm' | 'counting' | 'deleting'
   const [delError, setDelError] = useState('');
 
   const deleteAccount = async () => {
-    setDeleting(true);
+    setDelStep('deleting');
     setDelError('');
     try {
       await profileApi.requestDeletion();
@@ -475,7 +535,7 @@ const Profile = () => {
           ? 'You are offline — reconnect to delete your account.'
           : errMsg(err, 'Could not delete the account')
       );
-      setDeleting(false);
+      setDelStep('confirm');
     }
   };
 
@@ -619,19 +679,31 @@ const Profile = () => {
             <View style={styles.formGap}>
               {msg.text ? <Alert type={msg.type || 'info'}>{msg.text}</Alert> : null}
 
-              {/* College is fixed */}
-              <View style={styles.fieldWrap}>
-                <Text style={[styles.label, { color: colors.body }]}>College</Text>
-                <View style={[styles.lockedRow, well(colors, dark)]}>
-                  <View style={[styles.iconTile, { backgroundColor: dark ? DARK.fill : colors.surface }]}>
-                    <Building2 size={16} color={colors.muted} />
+              {isGeneral ? (
+                <SearchSelect
+                  label="College / University"
+                  value={form.college}
+                  onChange={set('college')}
+                  options={collegeOptions}
+                  placeholder="Select or add your college…"
+                  searchPlaceholder="Type college name…"
+                  allowCustom
+                  customPrompt="Add college"
+                />
+              ) : (
+                <View style={styles.fieldWrap}>
+                  <Text style={[styles.label, { color: colors.body }]}>College</Text>
+                  <View style={[styles.lockedRow, well(colors, dark)]}>
+                    <View style={[styles.iconTile, { backgroundColor: dark ? DARK.fill : colors.surface }]}>
+                      <Building2 size={16} color={colors.muted} />
+                    </View>
+                    <Text style={[styles.lockedText, { color: colors.body }]} numberOfLines={1}>
+                      {user?.college || 'Not set'}
+                    </Text>
+                    <Lock size={14} color={colors.faint} />
                   </View>
-                  <Text style={[styles.lockedText, { color: colors.body }]} numberOfLines={1}>
-                    {user?.college || 'Not set'}
-                  </Text>
-                  <Lock size={14} color={colors.faint} />
                 </View>
-              </View>
+              )}
 
               {FIELDS.map((f) => (
                 <AuthInput
@@ -659,24 +731,47 @@ const Profile = () => {
                 />
               ))}
 
-              <View style={styles.fieldWrap}>
-                <Text style={[styles.label, { color: colors.body }]}>Branch</Text>
-                <View style={styles.chipWrap}>
-                  {branchOptions.map((b) => (
-                    <Chip key={b} label={b} style={styles.chipSm} selected={form.branch === b} onPress={() => set('branch')(b)} />
-                  ))}
-                </View>
-              </View>
+              {isGeneral ? (
+                <>
+                  <SearchSelect
+                    label="Degree / Program / Branch"
+                    value={form.branch}
+                    onChange={set('branch')}
+                    options={GENERAL_PROGRAM_OPTIONS}
+                    placeholder="Select degree or branch…"
+                    searchPlaceholder="Search degree or branch…"
+                  />
+                  <SearchSelect
+                    label="Section / Batch (optional)"
+                    value={form.section || 'None'}
+                    onChange={set('section')}
+                    options={GENERAL_SECTION_OPTIONS}
+                    placeholder="No Section / Single Batch"
+                    searchPlaceholder="Search section, batch, group…"
+                  />
+                </>
+              ) : (
+                <>
+                  <View style={styles.fieldWrap}>
+                    <Text style={[styles.label, { color: colors.body }]}>Branch</Text>
+                    <View style={styles.chipWrap}>
+                      {branchOptions.map((b) => (
+                        <Chip key={b} label={b} style={styles.chipSm} selected={form.branch === b} onPress={() => set('branch')(b)} />
+                      ))}
+                    </View>
+                  </View>
 
-              <View style={styles.fieldWrap}>
-                <Text style={[styles.label, { color: colors.body }]}>Section</Text>
-                <View style={styles.sectionRow}>
-                  {sectionOptions.map((o) => (
-                    <Chip key={o} label={o} flex style={styles.chipSm} selected={form.section === o} onPress={() => set('section')(o)} />
-                  ))}
-                </View>
-                <Text style={[styles.hintText, { color: colors.muted }]}>{SECTION_HINT}</Text>
-              </View>
+                  <View style={styles.fieldWrap}>
+                    <Text style={[styles.label, { color: colors.body }]}>Section</Text>
+                    <View style={styles.sectionRow}>
+                      {sectionOptions.map((o) => (
+                        <Chip key={o} label={o} flex style={styles.chipSm} selected={form.section === o} onPress={() => set('section')(o)} />
+                      ))}
+                    </View>
+                    <Text style={[styles.hintText, { color: colors.muted }]}>{SECTION_HINT}</Text>
+                  </View>
+                </>
+              )}
 
               <View style={styles.actions}>
                 {dirty ? (
@@ -729,13 +824,88 @@ const Profile = () => {
                   value={eveningNudgeOn}
                   onValueChange={(next) => {
                     setEveningNudgeOn(next);
-                    setEveningNudgeEnabled(next, user?.activeSetupId);
+                    setEveningNudgeEnabled(next, user?.activeSetupId).finally(refreshNotifDiag);
                   }}
                   accessibilityLabel="8:30 PM unmarked nudge"
                   trackColor={{ false: colors.line, true: colors.accent }}
                   thumbColor="#FFFFFF"
                 />
               </View>
+
+              {notifDiag?.supported ? (
+                <View style={{ borderTopWidth: HAIR, borderTopColor: dark ? 'rgba(255,255,255,0.08)' : colors.lineSoft, paddingTop: 10, gap: 8 }}>
+                  {!notifDiag.authorized ? (
+                    <Alert type="warning">
+                      Notifications are turned off in Android settings. Enable them to receive class alerts.
+                    </Alert>
+                  ) : null}
+
+                  {notifDiag.authorized && (!notifDiag.exactAlarm || notifDiag.batteryOptimized) ? (
+                    <Text style={{ fontSize: 12, color: colors.muted }}>
+                      {!notifDiag.exactAlarm
+                        ? 'Tip: Allow "Alarms & reminders" for exact 10-min class alerts.'
+                        : 'Tip: Set battery usage to Unrestricted so your phone does not delay alerts.'}
+                    </Text>
+                  ) : null}
+
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                    {!notifDiag.authorized ? (
+                      <Button
+                        size="sm"
+                        onPress={async () => {
+                          await requestNotificationPermission(user?.activeSetupId);
+                          await refreshNotifDiag();
+                        }}
+                      >
+                        Enable notifications
+                      </Button>
+                    ) : null}
+
+                    {notifDiag.authorized && !notifDiag.exactAlarm ? (
+                      <Button size="sm" variant="glass" onPress={openExactAlarmSettings}>
+                        Allow exact alarms
+                      </Button>
+                    ) : null}
+
+                    {notifDiag.authorized && notifDiag.batteryOptimized ? (
+                      <Button size="sm" variant="glass" onPress={openBatterySettings}>
+                        Unrestrict battery
+                      </Button>
+                    ) : null}
+
+                    <Button
+                      size="sm"
+                      variant="glass"
+                      onPress={async () => {
+                        setTestAlertMsg('');
+                        const res = await sendTestNotification();
+                        if (res.ok) {
+                          setTestAlertMsg('Test notification sent!');
+                        } else if (res.reason === 'denied') {
+                          setTestAlertMsg('Permission denied — tap Enable notifications.');
+                        } else {
+                          setTestAlertMsg('Could not send test alert on this device.');
+                        }
+                        refreshNotifDiag();
+                      }}
+                    >
+                      Send test alert
+                    </Button>
+
+                    {notifDiag.scheduledCount > 0 ? (
+                      <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                        {notifDiag.scheduledCount} scheduled
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  {testAlertMsg ? (
+                    <Text style={{ fontSize: 12, color: colors.accent, fontWeight: '600' }}>
+                      {testAlertMsg}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
           </Panel>
         </FadeIn>
@@ -867,7 +1037,7 @@ const Profile = () => {
                   label="Delete my account"
                   color={colors.badSolid}
                   onPress={() => {
-                    setDelConfirm('');
+                    setDelStep('confirm');
                     setDelError('');
                     setDelOpen(true);
                   }}
@@ -878,36 +1048,42 @@ const Profile = () => {
         </FadeIn>
       </View>
 
-      <Modal open={delOpen} onClose={() => !deleting && setDelOpen(false)} title="Delete your account?">
-        <View style={styles.formGap}>
-          <Text style={[styles.dangerText, { color: colors.body }]}>
-            Type your username <Text style={{ fontWeight: '700', color: colors.ink }}>{user?.username}</Text> to
-            confirm.
-          </Text>
-          {delError ? <Alert type="error">{delError}</Alert> : null}
-          <AuthInput
-            label="Username"
-            icon={User}
-            value={delConfirm}
-            onChangeText={setDelConfirm}
-            placeholder={user?.username}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          <View style={styles.btnRow}>
-            <Button
-              variant="danger"
-              loading={deleting}
-              disabled={delConfirm !== user?.username}
-              onPress={deleteAccount}
-            >
-              Delete account
-            </Button>
-            <Button variant="glass" disabled={deleting} onPress={() => setDelOpen(false)}>
-              Cancel
-            </Button>
+      <Modal
+        open={delOpen}
+        onClose={() => delStep !== 'deleting' && setDelOpen(false)}
+        title={delStep === 'confirm' ? 'Delete your account?' : 'Deleting your account'}
+      >
+        {delStep === 'confirm' ? (
+          <View style={styles.formGap}>
+            <Text style={[styles.dangerText, { color: colors.body }]}>
+              Your account (<Text style={{ fontWeight: '700', color: colors.ink }}>@{user?.username}</Text>) will be
+              deactivated right away. You can restore it by logging back in within the grace period.
+            </Text>
+            {delError ? <Alert type="error">{delError}</Alert> : null}
+            <View style={styles.btnRow}>
+              <Button
+                variant="danger"
+                onPress={() => {
+                  setDelError('');
+                  setDelStep('counting');
+                }}
+              >
+                Confirm delete ({DELETE_DELAY_SECONDS}s timer)
+              </Button>
+              <Button variant="glass" onPress={() => setDelOpen(false)}>
+                Cancel
+              </Button>
+            </View>
           </View>
-        </View>
+        ) : (
+          <ConfirmDeleteCountdown
+            seconds={DELETE_DELAY_SECONDS}
+            busy={delStep === 'deleting'}
+            itemLabel="my account"
+            onStop={() => setDelOpen(false)}
+            onComplete={deleteAccount}
+          />
+        )}
       </Modal>
     </View>
   );

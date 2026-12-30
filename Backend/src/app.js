@@ -1,6 +1,7 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
+import idempotencyMiddleware from './middlewares/idempotency.middleware.js';
 import './models/index.js';
 
 const app = express();
@@ -71,9 +72,9 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'Idempotency-Key'],
     // Without this the browser hides these headers from your frontend code
-    exposedHeaders: ['X-Official-Updates', 'X-Official-Status', 'X-Refreshed-Token'],
+    exposedHeaders: ['X-Official-Updates', 'X-Official-Status', 'X-Refreshed-Token', 'X-Idempotent-Replay'],
     optionsSuccessStatus: 204, // some older browsers choke on 200 with no body
     maxAge: 600, // Safari caps the preflight cache at 10 minutes
   })
@@ -137,6 +138,9 @@ app.use('/api/v1/setup/:setupId/attendance', attendanceRoutes);
 app.use('/api/v1/setup/:setupId/occurrences', occurrenceRoutes);
 app.use('/api/v1/setup/:setupId/subjects', subjectRoutes);
 app.use('/api/v1/setup/:setupId/rules', recurringRuleRoutes);
+
+// Idempotency replay & in-flight deduplication for mutating API calls
+app.use('/api/v1', idempotencyMiddleware);
 
 // ---------- CR / admin side ----------
 app.use('/api/v1/schedule-roles', scheduleRoleRoutes);

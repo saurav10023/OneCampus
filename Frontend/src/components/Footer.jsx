@@ -25,7 +25,7 @@ const COLUMNS = [
     title: "Account",
     links: [
       { to: "/profile", label: "Your profile", auth: true },
-      { to: "/cr-studio", label: "CR Studio", auth: true },
+      { to: "/cr-studio", label: "CR Studio", auth: true, bitOnly: true },
       { to: "/login", label: "Log in", guest: true },
       { to: "/register", label: "Create account", guest: true },
     ],
@@ -106,7 +106,10 @@ const Footer = () => {
     return () => io.disconnect();
   }, [shown]);
 
-  const showLink = (l) => (!l.auth || user) && (!l.guest || !user);
+  const showLink = (l) =>
+    (!l.auth || user) &&
+    (!l.guest || !user) &&
+    (!l.bitOnly || user?.campusMode !== "general");
 
   const columns = [...COLUMNS, { title: "Support", links: supportLinks, wide: true }];
 

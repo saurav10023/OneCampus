@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Lock, Plus, X } from 'lucide-react-native';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Lock, Pencil, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react-native';
 import { rulesApi, errMsg } from '@/api/endpoints';
 import { WEEKDAYS } from '@/lib/dates';
 import { Alert, Field, Modal } from '@/components/Ui';
@@ -115,7 +115,7 @@ const Btn = ({ label, onPress, disabled, busy, primary, icon: Icon }) => {
 
 /* ---------- modal ---------- */
 
-const BitAddClasses = ({ open, onClose, setupId, setup, subjects, rules, onDone }) => {
+const BitAddClasses = ({ open, onClose, setupId, setup, subjects, rules, onDone, onSwitchToCustom }) => {
   const { colors, dark } = useThemeTokens();
   const [day, setDay] = useState(today);
   const [brush, setBrush] = useState({ subjectId: '', classType: 'lecture', room: '', professor: '' });
@@ -124,7 +124,12 @@ const BitAddClasses = ({ open, onClose, setupId, setup, subjects, rules, onDone 
   const [discard, setDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
   const [overlapOk, setOverlapOk] = useState(false);
+  const [selectedRule, setSelectedRule] = useState(null);
+  const [editForm, setEditForm] = useState({ subjectId: '', classType: 'lecture', room: '', professor: '', attendanceUnits: '1' });
+  const [confirmDeleteId, setConfirmDeleteId] = useState('');
+  const [ruleBusy, setRuleBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -134,7 +139,10 @@ const BitAddClasses = ({ open, onClose, setupId, setup, subjects, rules, onDone 
     setShowDetails(false);
     setDiscard(false);
     setError('');
+    setStatusMsg('');
     setOverlapOk(false);
+    setSelectedRule(null);
+    setConfirmDeleteId('');
   }, [open]);
 
   const blocks = toBlocks(cells);
@@ -147,7 +155,7 @@ const BitAddClasses = ({ open, onClose, setupId, setup, subjects, rules, onDone 
   };
   const nameOf = (id) => {
     const s = subjects.find((x) => idOf(x) === refId(id));
-    return s?.name || id?.name || 'Subject';
+    return s?.code || s?.name || id?.code || id?.name || 'Subject';
   };
   const colorOf = (id) => subjects.find((x) => idOf(x) === refId(id))?.color || colors.accent;
   const takenBy = (i) =>
@@ -211,9 +219,69 @@ const BitAddClasses = ({ open, onClose, setupId, setup, subjects, rules, onDone 
     }
     setCells(left);
     setSaving(false);
-    if (created) onDone(created);
+    if (created) {
+      onDone(created);
+      setStatusMsg(`${created} class${created === 1 ? '' : 'es'} added. You can keep adding or editing.`);
+    }
     if (failed.length) setError(`${created} added. ${failed.join(' | ')}. Press save to retry.`);
-    else onClose();
+  };
+
+  const openEditRule = (r) => {
+    setSelectedRule(r);
+    setConfirmDeleteId('');
+    setError('');
+    setStatusMsg('');
+    setEditForm({
+      subjectId: refId(r.subjectId),
+      classType: r.classType || 'lecture',
+      room: r.room || '',
+      professor: r.professor || '',
+      attendanceUnits: String(r.attendanceUnits || 1),
+    });
+  };
+
+  const saveEditRule = async () => {
+    if (!selectedRule || ruleBusy) return;
+    setRuleBusy(true);
+    setError('');
+    try {
+      await rulesApi.update(setupId, idOf(selectedRule), {
+        subjectId: editForm.subjectId,
+        classType: editForm.classType,
+        room: editForm.room.trim(),
+        professor: editForm.professor.trim(),
+        attendanceUnits: Math.max(1, Number(editForm.attendanceUnits) || 1),
+      });
+      setSelectedRule(null);
+      setStatusMsg('Class updated.');
+      onDone?.(0);
+    } catch (e) {
+      setError(errMsg(e, 'Could not update class.'));
+    } finally {
+      setRuleBusy(false);
+    }
+  };
+
+  const deleteExistingRule = async () => {
+    if (!selectedRule || ruleBusy) return;
+    const rid = idOf(selectedRule);
+    if (confirmDeleteId !== rid) {
+      setConfirmDeleteId(rid);
+      return;
+    }
+    setRuleBusy(true);
+    setError('');
+    try {
+      await rulesApi.remove(setupId, rid, true);
+      setSelectedRule(null);
+      setConfirmDeleteId('');
+      setStatusMsg('Class deleted.');
+      onDone?.(0);
+    } catch (e) {
+      setError(errMsg(e, 'Could not delete class.'));
+    } finally {
+      setRuleBusy(false);
+    }
   };
 
   const DetailsChevron = showDetails ? ChevronUp : ChevronDown;
@@ -225,10 +293,20 @@ const BitAddClasses = ({ open, onClose, setupId, setup, subjects, rules, onDone 
         <View style={[styles.note, tinted(colors.okSolid, dark)]}>
           <CheckCircle2 size={14} color={colors.okSolid} />
           <Text style={[styles.sub, styles.flex, { color: colors.body }]}>
-            <Text style={{ fontWeight: '700', color: colors.ink }}>Recommended.</Text> Standard BIT period slots. Tap to mark or clear.
+            <Text style={{ fontWeight: '700', color: colors.ink }}>Recommended.</Text> Standard BIT period slots. Tap free slots to add, or saved slots to edit/delete.
           </Text>
+          {onSwitchToCustom ? (
+            <Pressable
+              onPress={onSwitchToCustom}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: dark ? 'rgba(255,255,255,0.08)' : colors.surface }}
+            >
+              <SlidersHorizontal size={12} color={colors.ink} />
+              <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.ink }}>Custom</Text>
+            </Pressable>
+          ) : null}
         </View>
         {error ? <Alert type="error">{error}</Alert> : null}
+        {statusMsg ? <Alert type="success">{statusMsg}</Alert> : null}
 
         {/* brush: subject */}
         <Text style={[styles.label, { color: colors.muted }]}>Subject</Text>
@@ -307,9 +385,10 @@ const BitAddClasses = ({ open, onClose, setupId, setup, subjects, rules, onDone 
           {PERIODS.map(([start, end], i) => {
             const cell = cells[`${day}-${i}`];
             const taken = takenBy(i);
+            const isOfficial = taken?.origin === 'official';
             const subject = cell?.subjectId || taken?.subjectId;
             const c = subject ? colorOf(subject) : null;
-            const Icon = taken ? Lock : cell ? X : Plus;
+            const Icon = isOfficial ? Lock : taken ? Pencil : cell ? X : Plus;
             const block = blocks.find((b) => b.day === day && i >= b.from && i <= b.to);
             const tag = !block ? '' : i === block.from ? `${unitsOf(block)}×` : '';
             return (
@@ -320,8 +399,8 @@ const BitAddClasses = ({ open, onClose, setupId, setup, subjects, rules, onDone 
                   </View>
                 ) : null}
                 <Pressable
-                  onPress={() => tap(i)}
-                  disabled={Boolean(taken) || saving}
+                  onPress={() => (taken ? !isOfficial && openEditRule(taken) : tap(i))}
+                  disabled={Boolean(isOfficial) || saving || ruleBusy}
                   accessibilityRole="button"
                   accessibilityLabel={`${t12(start)} to ${t12(end)}, ${subject ? nameOf(subject) : 'free'}`}
                   style={({ pressed }) => [
@@ -356,6 +435,56 @@ const BitAddClasses = ({ open, onClose, setupId, setup, subjects, rules, onDone 
         <Text style={[styles.meta, { color: colors.muted }]}>
           Lectures and tutorials count each period. A lab block counts as 1.
         </Text>
+
+        {selectedRule ? (
+          <View style={[styles.card, surface(colors, dark), { padding: 12, gap: 10, borderColor: colors.accent }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={[styles.itemName, { color: colors.ink }]}>
+                Edit {t12(selectedRule.startTime)} – {t12(selectedRule.endTime)}
+              </Text>
+              <Pressable onPress={() => { setSelectedRule(null); setConfirmDeleteId(''); }} hitSlop={8}>
+                <X size={16} color={colors.muted} />
+              </Pressable>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+              {subjects.map((s) => (
+                <Chip
+                  key={idOf(s)}
+                  label={s.code || s.name}
+                  dot={s.color || colors.accent}
+                  on={editForm.subjectId === idOf(s)}
+                  onPress={() => setEditForm((f) => ({ ...f, subjectId: idOf(s) }))}
+                />
+              ))}
+            </ScrollView>
+            <View style={styles.two}>
+              <View style={styles.flex}>
+                <Field label="Room" value={editForm.room} onChangeText={(v) => setEditForm((f) => ({ ...f, room: v }))} placeholder="LH-201" />
+              </View>
+              <View style={styles.flex}>
+                <Field label="Units" value={editForm.attendanceUnits} onChangeText={(v) => setEditForm((f) => ({ ...f, attendanceUnits: v }))} keyboardType="number-pad" />
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable
+                onPress={deleteExistingRule}
+                disabled={ruleBusy}
+                style={[styles.btn, { backgroundColor: '#EF4444' }]}
+              >
+                <Trash2 size={14} color="#FFFFFF" />
+                <Text style={[styles.btnText, { color: '#FFFFFF' }]}>
+                  {confirmDeleteId === idOf(selectedRule) ? 'Tap to confirm' : 'Delete'}
+                </Text>
+              </Pressable>
+              <Btn
+                primary
+                label="Save edit"
+                busy={ruleBusy}
+                onPress={saveEditRule}
+              />
+            </View>
+          </View>
+        ) : null}
 
         {discard ? (
           <View style={[styles.note, tinted(colors.badSolid, dark)]}>

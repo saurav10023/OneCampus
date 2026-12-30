@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { BellRing, CalendarDays, CalendarRange, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react-native';
+import { BellRing, CalendarDays, CalendarRange, ChevronLeft, ChevronRight, RefreshCw, Sun } from 'lucide-react-native';
 import { Badge, Button, Modal } from '@/components/Ui';
 import AttendanceClassRow, { AdviceLine, STATUSES } from '@/components/AttendanceClassRow';
+import HolidayBanner, { FreeDayBanner, collectDayHolidays, isHolidayClass, isHolidayEvent, isWeekendIso } from '@/components/HolidayBanner';
 import { adviceOf } from '@/lib/attendance';
 import { Link } from '@/lib/router';
 import { useScroll } from '@/ScrollToTop';
@@ -251,16 +252,27 @@ const CalendarSheet = ({ open, base, off, events, onPick, onClose }) => {
   const canNext = offOf(new Date(y, m, dim)) < MAX_OFF;
 
   const marked = useMemo(() => {
-    const set = new Set();
+    const hols = new Set();
+    const others = new Set();
     (events || []).forEach((e) => {
       if (!e || e.confirmed === false || !EVENT_TYPES.includes(e.type) || !e.startDate || !e.endDate) return;
       for (let d = 1; d <= dim; d += 1) {
         const iso = toIso(new Date(y, m, d));
-        if (e.startDate <= iso && e.endDate >= iso) set.add(d);
+        if (e.startDate <= iso && e.endDate >= iso) {
+          if (isHolidayEvent(e)) hols.add(d);
+          else others.add(d);
+        }
       }
     });
-    return set;
+    return { hols, others };
   }, [events, y, m, dim]);
+
+  const monthHols = useMemo(() => {
+    const prefix = `${y}-${String(m + 1).padStart(2, '0')}`;
+    return (events || []).filter(
+      (e) => e && e.confirmed !== false && isHolidayEvent(e) && e.startDate <= `${prefix}-31` && e.endDate >= `${prefix}-01`
+    );
+  }, [events, y, m]);
 
   const cells = [...Array(lead).fill(null), ...Array.from({ length: dim }, (_, i) => i + 1)];
   const selFg = dark ? '#111113' : colors.onAccent;
@@ -280,41 +292,77 @@ const CalendarSheet = ({ open, base, off, events, onPick, onClose }) => {
 
         <View style={{ flexDirection: 'row' }}>
           {WEEKDAYS.map((w, i) => (
-            <Text key={i} style={{ flex: 1, textAlign: 'center', fontSize: 11, fontWeight: '600', color: colors.muted }}>{w}</Text>
+            <Text key={i} style={{ flex: 1, textAlign: 'center', fontSize: 11, fontWeight: '600', color: i >= 5 ? colors.faint : colors.muted }}>{w}</Text>
           ))}
         </View>
 
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {cells.map((d, i) => {
-            if (d == null) return <View key={`b-${i}`} style={{ width: '14.285%', height: 44 }} />;
-            const o = offOf(new Date(y, m, d));
+            if (d == null) return <View key={`b-${i}`} style={{ width: '14.285%', height: 46 }} />;
+            const cellDate = new Date(y, m, d);
+            const o = offOf(cellDate);
             const ok = o >= 0 && o <= MAX_OFF;
             const sel = o === off;
+            const isHol = marked.hols.has(d);
+            const isOth = marked.others.has(d);
+            const isWknd = isWeekendIso(toIso(cellDate));
+            const holBg = dark ? 'rgba(245,158,11,0.16)' : 'rgba(245,158,11,0.12)';
+            const holBorder = dark ? 'rgba(251,191,36,0.38)' : 'rgba(245,158,11,0.42)';
+            const holText = dark ? '#FCD34D' : '#B45309';
+
             return (
-              <View key={d} style={{ width: '14.285%', height: 44, padding: 2 }}>
+              <View key={d} style={{ width: '14.285%', height: 46, padding: 2 }}>
                 <Pressable
                   disabled={!ok}
                   onPress={() => onPick(o)}
                   accessibilityRole="button"
-                  accessibilityLabel={`${d} ${MONTHS[m]}`}
+                  accessibilityLabel={`${d} ${MONTHS[m]}${isHol ? ', Holiday' : ''}`}
                   accessibilityState={{ selected: sel, disabled: !ok }}
                   style={({ pressed }) => [
-                    { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 12, opacity: ok ? 1 : 0.3 },
-                    sel ? selected(colors, dark) : pressed && well(colors, dark, true),
-                    o === 0 && !sel && todayRing(colors, dark),
+                    {
+                      flex: 1,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      borderRadius: 12,
+                      opacity: ok ? 1 : 0.3,
+                      borderWidth: 1,
+                      borderColor: 'transparent',
+                    },
+                    sel
+                      ? isHol
+                        ? { backgroundColor: '#F59E0B', borderColor: '#F59E0B' }
+                        : selected(colors, dark)
+                      : isHol
+                        ? { backgroundColor: holBg, borderColor: holBorder }
+                        : isWknd
+                          ? { backgroundColor: dark ? 'rgba(255,255,255,0.025)' : 'rgba(15,23,42,0.025)' }
+                          : pressed && well(colors, dark, true),
+                    o === 0 && !sel && !isHol && todayRing(colors, dark),
                   ]}
                 >
-                  <Text style={{ fontSize: 14, fontWeight: sel ? '700' : '500', color: sel ? selFg : colors.ink }}>{d}</Text>
-                  <View
+                  <Text
                     style={{
-                      width: 4,
-                      height: 4,
-                      borderRadius: 2,
-                      marginTop: 2,
-                      opacity: 1,
-                      backgroundColor: marked.has(d) && ok ? (sel && !dark ? selFg : colors.warnSolid) : 'transparent',
+                      fontSize: 13.5,
+                      fontWeight: sel || isHol ? '700' : '500',
+                      color: sel ? (isHol ? '#FFFFFF' : selFg) : isHol ? holText : isWknd ? colors.muted : colors.ink,
                     }}
-                  />
+                  >
+                    {d}
+                  </Text>
+                  <View style={{ height: 11, alignItems: 'center', justifyContent: 'center', marginTop: 1 }}>
+                    {isHol && ok ? (
+                      <Sun size={10} color={sel ? '#FFFFFF' : holText} />
+                    ) : isOth && ok ? (
+                      <View
+                        style={{
+                          width: 5,
+                          height: 5,
+                          borderRadius: 2.5,
+                          backgroundColor: sel && !dark ? selFg : colors.accent,
+                        }}
+                      />
+                    ) : null}
+                  </View>
                 </Pressable>
               </View>
             );
@@ -322,12 +370,53 @@ const CalendarSheet = ({ open, base, off, events, onPick, onClose }) => {
         </View>
 
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-          <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.warnSolid, opacity: 1 }} />
-            <Text style={{ flexShrink: 1, fontSize: 12, color: colors.muted }}>Holiday, exam or quiz</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Sun size={12} color="#F59E0B" />
+              <Text style={{ fontSize: 11.5, color: colors.muted }}>Holiday</Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent }} />
+              <Text style={{ fontSize: 11.5, color: colors.muted }}>Exam / Quiz</Text>
+            </View>
           </View>
           <Button variant="glass" size="sm" disabled={off === 0} onPress={() => onPick(0)}>Jump to today</Button>
         </View>
+
+        {monthHols.length > 0 ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {monthHols.slice(0, 4).map((h) => {
+              const prefix = `${y}-${String(m + 1).padStart(2, '0')}`;
+              const targetIso = h.startDate < `${prefix}-01` ? `${prefix}-01` : h.startDate;
+              const o = offOf(local(targetIso));
+              const ok = o >= 0 && o <= MAX_OFF;
+              return (
+                <Pressable
+                  key={h.id || `${targetIso}-${h.title}`}
+                  disabled={!ok}
+                  onPress={() => onPick(o)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: dark ? 'rgba(251,191,36,0.35)' : 'rgba(245,158,11,0.35)',
+                    backgroundColor: dark ? 'rgba(245,158,11,0.14)' : 'rgba(245,158,11,0.10)',
+                    paddingHorizontal: 9,
+                    paddingVertical: 4,
+                    opacity: ok ? 1 : 0.4,
+                  }}
+                >
+                  <Sun size={11} color={dark ? '#FCD34D' : '#B45309'} />
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: dark ? '#FCD34D' : '#B45309' }}>
+                    {fmtShort(targetIso)} · {h.title}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
 
         <Link
           to="/calendar"
@@ -488,9 +577,21 @@ export default function ScheduleCard({
   const rowYRef = useRef({});
   const listYRef = useRef(0);
   const nextId = isToday ? today?.nextClass?.id : null;
-  const dayEvents = isToday
-    ? today?.events || []
-    : (events || []).filter((e) => e && e.confirmed !== false && e.startDate <= iso && e.endDate >= iso && EVENT_TYPES.includes(e.type));
+  const dayEvents = useMemo(
+    () =>
+      isToday
+        ? today?.events || []
+        : (events || []).filter((e) => e && e.confirmed !== false && e.startDate <= iso && e.endDate >= iso && EVENT_TYPES.includes(e.type)),
+    [isToday, today?.events, events, iso]
+  );
+  const [showHolidayClasses, setShowHolidayClasses] = useState(false);
+  const dayHolidays = useMemo(
+    () => collectDayHolidays(dayEvents.length ? dayEvents : events, iso, rows || []),
+    [dayEvents, events, iso, rows]
+  );
+  const otherDayEvents = useMemo(() => dayEvents.filter((e) => !isHolidayEvent(e)), [dayEvents]);
+  const allHolidayCancelled =
+    dayHolidays.length > 0 && Array.isArray(rows) && rows.length > 0 && rows.every((c) => c.status === 'cancelled');
 
   const label = off === 0 ? 'Today' : off === 1 ? 'Tomorrow' : dayName(iso, 'long');
   const countOf = (o) => (o === 0 ? todayClasses.length : dayOf(toIso(dateAt(o)))?.classes?.length);
@@ -499,6 +600,7 @@ export default function ScheduleCard({
   const go = (o) => {
     setAsk(null);
     setDetailId(null);
+    setShowHolidayClasses(false);
     setOff(Math.max(0, Math.min(MAX_OFF, o)));
   };
   const pick = (c, s) => {
@@ -593,42 +695,85 @@ export default function ScheduleCard({
         <View style={{ flexDirection: 'row', gap: 6 }}>
           {strip.map((o) => {
             const d = dateAt(o);
+            const dIso = toIso(d);
             const on = o === off;
+            const dayCls = o === 0 ? todayClasses : dayOf(dIso)?.classes || [];
+            const hasHoliday =
+              (events || []).some((e) => e && e.confirmed !== false && isHolidayEvent(e) && e.startDate <= dIso && e.endDate >= dIso) ||
+              (dayCls.length > 0 && dayCls.every((c) => isHolidayClass(c)));
+            const holText = dark ? '#FCD34D' : '#B45309';
             return (
               <Pressable
                 key={o}
                 onPress={() => go(o)}
                 accessibilityRole="button"
-                accessibilityLabel={fmtShort(toIso(d))}
+                accessibilityLabel={fmtShort(dIso)}
                 accessibilityState={{ selected: on }}
                 style={({ pressed }) => [
-                  on ? selected(colors, dark) : well(colors, dark, pressed),
+                  on
+                    ? hasHoliday
+                      ? { backgroundColor: '#F59E0B', borderWidth: 1, borderColor: '#F59E0B' }
+                      : selected(colors, dark)
+                    : hasHoliday
+                      ? {
+                          backgroundColor: dark ? 'rgba(245,158,11,0.14)' : 'rgba(245,158,11,0.11)',
+                          borderWidth: 1,
+                          borderColor: dark ? 'rgba(251,191,36,0.35)' : 'rgba(245,158,11,0.38)',
+                        }
+                      : well(colors, dark, pressed),
                   { flex: 1, minHeight: 54, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 2 },
-                  o === 0 && !on && todayRing(colors, dark),
+                  o === 0 && !on && !hasHoliday && todayRing(colors, dark),
                 ]}
               >
-                <Text style={{ fontSize: 10.5, fontWeight: '700', textTransform: 'uppercase', color: on ? onFg : colors.muted, opacity: on ? 0.8 : 1 }}>
-                  {dayName(toIso(d)).charAt(0)}
-                </Text>
-                <Text style={{ fontSize: 14.5, fontWeight: '700', color: on ? onFg : colors.ink }}>{d.getDate()}</Text>
-                <View
+                <Text
                   style={{
-                    width: 5,
-                    height: 5,
-                    borderRadius: 2.5,
-                    opacity: 1,
-                    backgroundColor: countOf(o) ? (on ? onFg : colors.accentSoft) : 'transparent',
+                    fontSize: 10.5,
+                    fontWeight: '700',
+                    textTransform: 'uppercase',
+                    color: on ? (hasHoliday ? '#FFFFFF' : onFg) : hasHoliday ? holText : colors.muted,
+                    opacity: on ? 0.85 : 1,
                   }}
-                />
+                >
+                  {dayName(dIso).charAt(0)}
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 14.5,
+                    fontWeight: '700',
+                    color: on ? (hasHoliday ? '#FFFFFF' : onFg) : hasHoliday ? holText : colors.ink,
+                  }}
+                >
+                  {d.getDate()}
+                </Text>
+                {hasHoliday ? (
+                  <Sun size={10} color={on ? '#FFFFFF' : holText} />
+                ) : (
+                  <View
+                    style={{
+                      width: 5,
+                      height: 5,
+                      borderRadius: 2.5,
+                      opacity: 1,
+                      backgroundColor: countOf(o) ? (on ? onFg : colors.accentSoft) : 'transparent',
+                    }}
+                  />
+                )}
               </Pressable>
             );
           })}
         </View>
 
+        <HolidayBanner
+          holidays={dayHolidays}
+          cancelledCount={allHolidayCancelled ? rows.length : 0}
+          showClasses={showHolidayClasses}
+          onToggleClasses={allHolidayCancelled ? () => setShowHolidayClasses((v) => !v) : undefined}
+        />
+
         {/* Notices */}
-        {showNotices ? (
+        {otherDayEvents.length > 0 || (isToday && (note || ask)) ? (
           <View style={{ gap: 8 }}>
-            {dayEvents.map((e) => (
+            {otherDayEvents.map((e) => (
               <Notice key={e.id} tone="warn" icon={BellRing}>
                 <Text style={{ fontWeight: '700' }}>{e.title}</Text>
                 {isToday ? (e.affectsClasses ? '. Affected classes are cancelled.' : '.') : e.type ? ` (${e.type}).` : '.'}
@@ -676,36 +821,35 @@ export default function ScheduleCard({
               ))
             )
           ) : classes.length ? (
-            rows.map((c) => (
-              <View
-                key={c.id}
-                ref={(el) => {
-                  if (el) rowRefs.current[c.id] = el;
-                  else delete rowRefs.current[c.id];
-                }}
-                collapsable={false}
-                onLayout={(e) => {
-                  rowYRef.current[c.id] = e.nativeEvent.layout.y;
-                }}
-              >
-                <AttendanceClassRow
-                  c={c}
-                  future={off > 0}
-                  readOnly={!isToday}
-                  next={c.id === nextId}
-                  onMark={pick}
-                  onOpen={(x) => setDetailId(x.id)}
-                  colors={colors}
-                  advice={adviceFor(c)}
-                />
-              </View>
-            ))
-          ) : (
-            <Empty
-              title={isToday ? 'No classes today' : `No classes ${off === 1 ? 'tomorrow' : 'on ' + dayName(iso, 'long')}`}
-              sub={isToday && today?.nextDay ? `Next classes: ${fmtLong(today.nextDay.date)}, ${today.nextDay.classCount} scheduled.` : 'Enjoy the free day.'}
-            />
-          )}
+            (!allHolidayCancelled || showHolidayClasses) ? (
+              rows.map((c) => (
+                <View
+                  key={c.id}
+                  ref={(el) => {
+                    if (el) rowRefs.current[c.id] = el;
+                    else delete rowRefs.current[c.id];
+                  }}
+                  collapsable={false}
+                  onLayout={(e) => {
+                    rowYRef.current[c.id] = e.nativeEvent.layout.y;
+                  }}
+                >
+                  <AttendanceClassRow
+                    c={c}
+                    future={off > 0}
+                    readOnly={!isToday}
+                    next={c.id === nextId}
+                    onMark={pick}
+                    onOpen={(x) => setDetailId(x.id)}
+                    colors={colors}
+                    advice={adviceFor(c)}
+                  />
+                </View>
+              ))
+            ) : null
+          ) : dayHolidays.length === 0 ? (
+            <FreeDayBanner isToday={isToday} isWeekend={isWeekendIso(iso)} label={off === 1 ? 'Tomorrow' : ''} />
+          ) : null}
         </View>
 
         <Text style={{ fontSize: 12, color: colors.muted }}>

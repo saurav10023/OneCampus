@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { LayoutAnimation, Platform, Pressable, Text, UIManager, View } from 'react-native';
-import { AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronDown, Clock, MapPin, ShieldCheck, XCircle } from 'lucide-react-native';
+import { AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronDown, Clock, Coffee, MapPin, ShieldCheck, Sun, XCircle } from 'lucide-react-native';
+import { AuthContext } from '@/context/AuthContext';
+import { collectDayHolidays, isWeekendIso } from '@/components/HolidayBanner';
 import { Card, LOOKAHEAD, Pill, StatRow, addDays, dayName, fmtShort, local, mins, toIso } from './Shared';
 import { useThemeTokens } from '@/styles/darkTheme';
 
@@ -176,13 +178,18 @@ const AttentionTab = ({ subjects = [], target, defaultOpen = false }) => {
 
 
 export default function NextUpHero({ vm }) {
-  const { colors } = useThemeTokens();
-  const { today, att, official, target, days } = vm;
+  const user = useContext(AuthContext)?.user;
+  const isGeneral = !vm?.demo && user?.campusMode === 'general';
+  const { colors, dark } = useThemeTokens();
+  const { today, att, official, target, days, events = [] } = vm;
   const list = today?.classes || [];
   const next = today?.nextClass || list.find((c) => c.status === 'pending');
   const counted = list.filter((c) => c.status !== 'cancelled' && c.status !== 'not_counted');
   const done = counted.filter((c) => c.status !== 'pending').length;
   const toGo = counted.length - done;
+  const todayHolidays = collectDayHolidays(events, today?.date || '', list);
+  const isHolidayToday = !next && counted.length === 0 && todayHolidays.length > 0;
+  const isFreeDayToday = !next && counted.length === 0 && !isHolidayToday;
   const left = next && today?.now ? mins(next.start) - mins(today.now) : null;
   const when =
     left == null || left <= 0
@@ -200,55 +207,107 @@ export default function NextUpHero({ vm }) {
   }
   const aheadLabel = ahead ? (ahead.o === 1 ? 'Tomorrow' : dayName(ahead.date, 'long')) : '';
   const hero = next || ahead?.c;
-  const accent = /^#[0-9a-f]{6}$/i.test(hero?.color || '') ? hero.color : colors.accent;
+  const accent = isHolidayToday
+    ? '#F59E0B'
+    : isFreeDayToday && !ahead
+      ? '#0EA5E9'
+      : /^#[0-9a-f]{6}$/i.test(hero?.color || '')
+        ? hero.color
+        : colors.accent;
   const good = (att?.pct ?? 0) >= target;
   const nextId = next?.id;
 
   const stats = [
     { k: 'Attendance', v: att?.pct == null ? '–' : `${Math.round(att.pct)}%`, s: `target ${target}%`, color: good ? colors.okFg : colors.warnFg },
     { k: 'Marked', v: `${done}/${counted.length}`, s: toGo ? `${toGo} to go` : counted.length ? 'all done' : 'no classes' },
-    { k: 'Updates', v: String(official.unread), s: official.joined ? 'unread' : 'not joined' },
+    isGeneral
+      ? { k: 'Classes', v: `${att?.att ?? 0}/${att?.held ?? 0}`, s: 'attended' }
+      : { k: 'Updates', v: String(official.unread), s: official.joined ? 'unread' : 'not joined' },
   ];
 
   return (
     <Card style={{ padding: 18, gap: 16 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <Pill
-          dot={accent}
-          bg={next ? colors.brandBg : colors.inset}
-          fg={next ? colors.brandFg : colors.ink}
-          style={{ flexShrink: 1 }}
-        >
-          {next ? when : ahead ? `Next class, ${aheadLabel}` : "You're all done"}
-        </Pill>
+        {isHolidayToday ? (
+          <Pill
+            icon={Sun}
+            iconColor={dark ? '#FCD34D' : '#B45309'}
+            bg={dark ? 'rgba(245,158,11,0.18)' : 'rgba(245,158,11,0.14)'}
+            fg={dark ? '#FCD34D' : '#B45309'}
+            style={{ flexShrink: 1 }}
+          >
+            {todayHolidays.every((h) => h.type === 'break') ? 'Academic break today' : 'Holiday today'}
+          </Pill>
+        ) : isFreeDayToday ? (
+          <Pill
+            icon={Coffee}
+            iconColor={dark ? '#7DD3FC' : '#0369A1'}
+            bg={dark ? 'rgba(14,165,233,0.16)' : 'rgba(14,165,233,0.12)'}
+            fg={dark ? '#7DD3FC' : '#0369A1'}
+            style={{ flexShrink: 1 }}
+          >
+            {isWeekendIso(today?.date) ? 'Weekend · No classes today' : 'Free day · No classes today'}
+          </Pill>
+        ) : (
+          <Pill
+            dot={accent}
+            bg={next ? colors.brandBg : colors.inset}
+            fg={next ? colors.brandFg : colors.ink}
+            style={{ flexShrink: 1 }}
+          >
+            {next ? when : ahead ? `Next class, ${aheadLabel}` : "You're all done"}
+          </Pill>
+        )}
         {today?.date ? <Text style={{ fontSize: 12.5, color: colors.muted }}>{fmtShort(today.date)}</Text> : null}
       </View>
 
-      <View style={{ gap: 10 }}>
-        <Text style={{ fontSize: 26, fontWeight: '800', letterSpacing: -0.6, lineHeight: 31, color: colors.ink }}>
-          {hero ? hero.name : 'No more classes today'}
-        </Text>
-
-        {hero ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            <Pill icon={Clock} iconColor={colors.muted}>
-              {hero.start} to {hero.end}
-            </Pill>
-            {hero.room ? (
-              <Pill icon={MapPin} iconColor={colors.muted}>
-                {hero.room}
-              </Pill>
-            ) : null}
-            {!next && ahead ? (
+      {isHolidayToday ? (
+        <View style={{ gap: 8 }}>
+          <Text style={{ fontSize: 24, fontWeight: '800', letterSpacing: -0.5, lineHeight: 29, color: colors.ink }}>
+            {todayHolidays.map((h) => h.title).filter(Boolean).join(' · ') || 'Holiday'}
+          </Text>
+          <Text style={{ fontSize: 13.5, color: colors.body }}>
+            No regular classes count against your attendance today.
+          </Text>
+          {ahead ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               <Pill icon={CalendarDays} iconColor={colors.muted}>
-                {fmtShort(ahead.date)}
+                Next: {ahead.c.name} · {aheadLabel} {ahead.c.start}
               </Pill>
-            ) : null}
-          </View>
-        ) : (
-          <Text style={{ fontSize: 14, color: colors.muted }}>Nothing scheduled in the next two weeks.</Text>
-        )}
-      </View>
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <View style={{ gap: 10 }}>
+          <Text style={{ fontSize: 26, fontWeight: '800', letterSpacing: -0.6, lineHeight: 31, color: colors.ink }}>
+            {hero ? hero.name : 'No classes today'}
+          </Text>
+
+          {hero ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              <Pill icon={Clock} iconColor={colors.muted}>
+                {hero.start} to {hero.end}
+              </Pill>
+              {hero.room ? (
+                <Pill icon={MapPin} iconColor={colors.muted}>
+                  {hero.room}
+                </Pill>
+              ) : null}
+              {!next && ahead ? (
+                <Pill icon={CalendarDays} iconColor={colors.muted}>
+                  {fmtShort(ahead.date)}
+                </Pill>
+              ) : null}
+            </View>
+          ) : (
+            <Text style={{ fontSize: 14, color: colors.muted }}>
+              {isWeekendIso(today?.date)
+                ? 'Enjoy your weekend — nothing scheduled on your timetable.'
+                : 'Nothing scheduled in the next two weeks.'}
+            </Text>
+          )}
+        </View>
+      )}
 
       {counted.length > 0 && (
         <View>
