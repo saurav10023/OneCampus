@@ -21,7 +21,7 @@ export const DEFAULT_COLLEGE = "BIT Mesra, Ranchi";
 // created by scripts/seedCollege.js. Keep these only until Section 3 of the lifecycle is done,
 // then delete them and remove every import of them.
 export const BRANCHES = ["CSE", "AIML", "ECE", "EEE", "ME", "CE", "CHE", "BT"];
-export const SECTIONS = ["A", "B", "C", "D"];
+export const SECTIONS = ["A", "B", "C", "D", "E", "F"];
 
 // Soft-deleted accounts can be restored by logging in within this many days.
 export const ACCOUNT_DELETION_GRACE_DAYS = 10;

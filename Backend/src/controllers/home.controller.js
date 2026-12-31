@@ -31,8 +31,8 @@ export const getHomeBundle = asyncHandler(async (req, res) => {
     computeWeekData({ setup, userId, date: todayDate, weekStart: 1 }),
     getAttendance({ setup, userId, includeArchived: false }),
     listEvents(setup).catch(() => []),
-    getOfficialStatus({ user, setup }).catch(() => null),
-    listMyRoles(userId).catch(() => []),
+    user.campusMode === 'general' ? Promise.resolve(null) : getOfficialStatus({ user, setup }).catch(() => null),
+    user.campusMode === 'general' ? Promise.resolve([]) : listMyRoles(userId).catch(() => []),
     computeRangeData({ setup, userId, from: backlogFrom, to: backlogTo }).catch(() => ({ occurrences: [] })),
   ]);
 
@@ -103,8 +103,8 @@ export const getOfflineBundle = asyncHandler(async (req, res) => {
     computeWeekData({ setup, userId, date: todayDate, weekStart: 1 }),
     getAttendance({ setup, userId, includeArchived: false }),
     listEvents(setup).catch(() => []),
-    getOfficialStatus({ user, setup }).catch(() => null),
-    listMyRoles(userId).catch(() => []),
+    user.campusMode === 'general' ? Promise.resolve(null) : getOfficialStatus({ user, setup }).catch(() => null),
+    user.campusMode === 'general' ? Promise.resolve([]) : listMyRoles(userId).catch(() => []),
     computeRangeData({ setup, userId, from: rangeFrom, to: rangeTo }).catch(() => ({ occurrences: [] })),
     Subject.find({ setupId: setup._id }).sort({ nameKey: 1 }).lean(),
     RecurringRule.find({ setupId: setup._id })
